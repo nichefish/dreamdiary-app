@@ -214,7 +214,7 @@ IntelliJ Gradle 창의 `mobile` 그룹에서 실행하거나 루트에서 `.\gra
 | `mobileAndroid` | Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File app\mobile-react-native\run-android.ps1` (§5.1). 그 외 OS는 안내 메시지와 함께 실패 |
 | `mobileInstall` | `app/mobile-react-native`에서 `npm install` |
 | `mobileTypeCheck` | `mobileInstall` 후 `npm run type-check` (`tsc --noEmit`) |
-| `mobileApk` | Windows: `build-android-apk.ps1` — 실기기용 릴리스 APK를 `app/mobile-react-native/dist/`에 만듭니다 (§5.5) |
+| `mobileApk` | Windows: `build-android-apk.ps1` — 실기기용 릴리스 APK를 저장소 루트 `build/libs/`(서버 jar와 같은 곳)에 만듭니다 (§5.5) |
 | `mobileApkInstall` | Windows: `build-android-apk.ps1 -Install` — 빌드 후 USB로 연결된 폰(에뮬레이터 제외)에 `adb install -r` (§5.5) |
 
 - 모든 태스크는 **`Exec` 타입**입니다. 저장소가 configuration cache(`gradle.properties`의 `org.gradle.configuration-cache=true`)를 켜 두었으므로, 실행 단계에서 스크립트 메서드를 호출하던 `doLast { exec {} }` 방식 대신 경로와 명령을 구성 단계에서 계산하는 `Exec` 태스크로 바꿨습니다.
@@ -385,12 +385,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build-android-apk.ps1 -Ins
 4. `android/gradlew.bat`이 없으면(또는 `-CleanPrebuild`) `npx expo prebuild --platform android --no-install`. prebuild가 `package.json`을 고치므로(`Updated package.json` — scripts를 `expo run:*`로 바꾸는 등), 스크립트가 prebuild 전 내용으로 되돌립니다(Expo Go 개발용 scripts 유지).
 5. SDK CMake 3.30+를 `android/local.properties`의 `cmake.dir`로 지정합니다(아래).
 6. `gradlew :app:createBundleReleaseJsAndAssets --rerun assembleRelease -PreactNativeArchitectures=…`. Gradle은 환경 변수를 입력으로 보지 않아 API 주소만 바꾸면 JS 번들이 `UP-TO-DATE`로 건너뛰어지므로 번들 태스크는 매번 다시 실행합니다(약 30초). 네이티브 부분은 증분 빌드입니다.
-7. `android/app/build/outputs/apk/release/app-release.apk`를 `dist/dreamdiary-<app.json version>-release.apk`로 복사하고, APK 안 `assets/index.android.bundle`(Hermes 바이트코드)에 API 주소 문자열이 있는지 확인합니다. 없으면 실패로 끝냅니다. `10.0.2.2:18081`이 있으면 경고합니다.
+7. `android/app/build/outputs/apk/release/app-release.apk`를 저장소 루트 `build/libs/dreamdiary-<app.json version>-release.apk`로 복사하고, APK 안 `assets/index.android.bundle`(Hermes 바이트코드)에 API 주소 문자열이 있는지 확인합니다. 없으면 실패로 끝냅니다. `10.0.2.2:18081`이 있으면 경고합니다.
 8. `-Install`이면 adb 설치.
 
 소요 시간(이 PC): 첫 빌드 약 9분(Gradle 9.3.1·NDK 다운로드 포함, 경로 길이 문제로 한 번 실패) + 7분, 이후 재빌드 약 30~40초.
 
-> **CNG(Continuous Native Generation):** `android/`·`ios/`는 `app.json` 기준으로 prebuild가 생성하는 산출물이라 `app/mobile-react-native/.gitignore`에 넣었습니다(`/android/`, `/ios/`). 네이티브 설정은 `app.json`·config plugin으로만 바꿉니다. `dist/`도 무시 대상입니다.
+> **CNG(Continuous Native Generation):** `android/`·`ios/`는 `app.json` 기준으로 prebuild가 생성하는 산출물이라 `app/mobile-react-native/.gitignore`에 넣었습니다(`/android/`, `/ios/`). 네이티브 설정은 `app.json`·config plugin으로만 바꿉니다. APK는 저장소 루트 `build/libs/`(루트 `.gitignore`의 build 대상)에 떨어지며, `gradlew clean`을 하면 jar와 함께 지워집니다.
 
 > **서명:** Expo prebuild 템플릿의 `release` 빌드는 `android/app/debug.keystore`(공용 Android Debug 인증서, `CN=Android Debug`)로 서명됩니다. 개인 사이드로드에는 충분하지만 스토어 배포용이 아니며, 같은 공용 키라 보안상 배포용으로 쓰지 않습니다. 템플릿 키가 같으므로 다시 prebuild해도 서명은 같아 `install -r` 업데이트가 됩니다. 다른 키로 서명된 같은 패키지(`com.dreamdiary.mobile`)가 폰에 있으면 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`이 나므로 기존 앱을 삭제하고 설치합니다(로그인 정보도 지워짐).
 
@@ -402,7 +402,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build-android-apk.ps1 -Ins
 2. **USB 디버깅 켜기**: 설정 → 개발자 옵션 → **USB 디버깅** 켬.
 3. USB 케이블로 PC에 연결 → 폰에 뜨는 **"USB 디버깅을 허용하시겠습니까?"** 에서 이 PC의 RSA 키를 **허용**(항상 허용 체크). USB 모드는 "파일 전송"이 안정적입니다.
 4. PC에서 확인: `adb devices` → `<시리얼>    device` (`unauthorized`면 3번 다시, 목록에 없으면 케이블·Samsung USB 드라이버 확인).
-5. 설치: `.\gradlew.bat mobileApkInstall` 또는 `build-android-apk.ps1 -Install`(이미 빌드했으면 `adb -s <시리얼> install -r app\mobile-react-native\dist\dreamdiary-0.1.0-release.apk`도 됨). 폰에 Play 프로텍트 경고가 뜨면 "무시하고 설치"를 고릅니다(디버그 서명 앱).
+5. 설치: `.\gradlew.bat mobileApkInstall` 또는 `build-android-apk.ps1 -Install`(이미 빌드했으면 `adb -s <시리얼> install -r build\libs\dreamdiary-0.1.0-release.apk`도 됨). 폰에 Play 프로텍트 경고가 뜨면 "무시하고 설치"를 고릅니다(디버그 서명 앱).
    - USB 없이 설치하려면 APK를 폰으로 옮겨 파일 앱에서 열고 "출처를 알 수 없는 앱 설치"를 그 앱에 허용합니다.
 6. 폰 **Tailscale 앱 켜기**(PC와 같은 계정, Connected). 앱 실행 전에 폰 브라우저로 `http://<PC-Tailscale-IP>:18081`이 열리는지 확인하면 좋습니다(§2.3).
 7. PC 백엔드 실행·방화벽(§3) 확인 후 앱 **DreamDiary** 실행 → 로그인.
@@ -419,7 +419,7 @@ PC Tailscale IP가 바뀌면(기기 재등록 등) 다시 빌드해 설치합니
    powershell -NoProfile -ExecutionPolicy Bypass -File .\build-android-apk.ps1 -Install -Serial <시리얼>  # 기기가 여러 대일 때
    ```
    (또는 `.\gradlew.bat mobileApkInstall`). 스크립트는 빌드 후 `emulator-*`가 아닌 기기가 **한 대일 때만** 자동으로 고르고, 없거나 여러 대면 멈추고 안내합니다. `-Serial`을 주면 그 기기(에뮬레이터 포함)에 설치합니다.
-2. **USB 없이**: `dist\dreamdiary-<버전>-release.apk`를 폰으로 옮겨(메신저·클라우드·케이블 파일 복사) 파일 앱에서 열고 **업데이트**를 누릅니다. 처음이면 그 파일 앱에 "출처를 알 수 없는 앱 설치"를 허용합니다.
+2. **USB 없이**: `build\libs\dreamdiary-<버전>-release.apk`를 폰으로 옮겨(메신저·클라우드·케이블 파일 복사) 파일 앱에서 열고 **업데이트**를 누릅니다. 처음이면 그 파일 앱에 "출처를 알 수 없는 앱 설치"를 허용합니다.
 
 **서명이 다르면 덮어 설치가 안 됩니다.** 폰에 `앱이 설치되지 않음`(adb는 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, 스크립트는 "서명이 다른 기존 앱을 폰에서 삭제한 뒤 다시 설치하세요")이 뜨면 기존 앱을 삭제한 뒤 설치해야 하고, 이때 **로그인 정보와 앱 데이터가 지워집니다**.
 
@@ -516,7 +516,7 @@ npm.cmd run android
 | `app/mobile-react-native/run-android.bat` | `run-android.ps1` 실행 래퍼 |
 | `app/mobile-react-native/build-android-apk.ps1` | 실기기용 로컬 릴리스 APK 빌드·설치 스크립트 (UTF-8 BOM, §5.5) |
 | `app/mobile-react-native/android/` | prebuild 생성 네이티브 프로젝트 (커밋하지 않음, `local.properties`에 `cmake.dir`) |
-| `app/mobile-react-native/dist/` | 빌드한 APK (`dreamdiary-<버전>-release.apk`, 커밋하지 않음) |
+| `build/libs/` (저장소 루트) | 빌드한 APK (`dreamdiary-<버전>-release.apk`, 커밋하지 않음) |
 | `gradle/mobile.gradle` | Gradle `mobile` 태스크 (`mobileAndroid`·`mobileApk`·`mobileApkInstall`·`mobileInstall`·`mobileTypeCheck`) |
 | `app/mobile-react-native/README.md` | 패키지 개요 |
 | `app/mobile-react-native/eas.json` | EAS 프로필 |
@@ -539,6 +539,6 @@ npm.cmd run android
 
 ### APK 공개 다운로드 배포
 
-`build-android-apk.ps1 -Publish`는 빌드·번들 주소 검증 후 공개 저장소 `nichefish/dreamdiary-app`의 `mobile-preview` 사전 릴리스에 APK를 게시한다. 현재 파일을 게시할 때는 `publish-android-apk.ps1 -ApkPath ./dist/dreamdiary-0.1.0-release.apk`를 실행한다. 인증은 Git Credential Manager의 github.com 자격을 사용한다. 토큰·서명 키·환경 파일은 게시 대상에 포함하지 않는다.
+`build-android-apk.ps1 -Publish`는 빌드·번들 주소 검증 후 공개 저장소 `nichefish/dreamdiary-app`의 `mobile-preview` 사전 릴리스에 APK를 게시한다. 현재 파일을 게시할 때는 `publish-android-apk.ps1 -ApkPath ../../build/libs/dreamdiary-0.1.0-release.apk`를 실행한다. 인증은 Git Credential Manager의 github.com 자격을 사용한다. 토큰·서명 키·환경 파일은 게시 대상에 포함하지 않는다.
 
 파일명은 앱 버전·APK 파일 시각(UTC)·SHA-256 접두사를 포함한다. 기존 파일을 덮어쓰지 않으며 같은 파일이 있으면 다운로드 검증으로 완료한다. 성공은 인증 없이 실제 APK를 내려받아 크기·SHA-256을 확인한 뒤 출력하는 HTTPS 주소로 판정한다. 사용자는 이 주소를 휴대폰 브라우저에서 열어 다운로드·업데이트 설치한다. APK는 공개되며 앱의 서버 주소·권한·접속 조건은 APK에 포함된 설정을 따른다. 릴리스는 로컬 작업트리 개발 APK의 배포 공간이다.

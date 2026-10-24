@@ -8,7 +8,7 @@
 #   에뮬레이터용 .env(10.0.2.2) 는 그대로 두고 쓸 수 있다.
 # - android/ 가 없으면 npx expo prebuild 로 만든다(CNG, android/ 는 .gitignore).
 # - 서명: Expo prebuild 템플릿의 release 는 debug keystore 로 서명된다(개인 사이드로드용).
-# - 결과: dist/dreamdiary-<버전>-release.apk. 번들에 API 주소가 들어갔는지 확인한다.
+# - 결과: <저장소 루트>/build/libs/dreamdiary-<버전>-release.apk (서버 jar와 같은 곳). 번들에 API 주소가 들어갔는지 확인한다.
 
 param(
     # 예: http://100.70.88.5:18081  (생략 시 tailscale ip -4 로 자동)
@@ -245,7 +245,7 @@ if (-not (Test-Path $builtApk)) { throw "APK 를 찾지 못했습니다: $builtA
 
 $appJson = [System.IO.File]::ReadAllText((Join-Path $mobileDir "app.json"), $utf8) | ConvertFrom-Json
 $version = $appJson.expo.version
-$distDir = Join-Path $mobileDir "dist"
+$distDir = Join-Path (Split-Path (Split-Path $mobileDir -Parent) -Parent) "build\libs"
 New-Item -ItemType Directory -Force $distDir | Out-Null
 $apk = Join-Path $distDir "dreamdiary-$version-release.apk"
 Copy-Item $builtApk $apk -Force
