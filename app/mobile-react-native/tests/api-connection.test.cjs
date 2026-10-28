@@ -26,7 +26,7 @@ function client(fetch) {
     setTimeout(callback, delay) { assert.equal(delay, 15000); timers.set(++timerId, callback); return timerId; },
     clearTimeout(id) { timers.delete(id); }, fetch,
     require(name) {
-      if (name === "../config/env") return { API_BASE_URL: "http://example.invalid" };
+      if (name === "../config/env") return { API_BASE_URL: "http://example.invalid", getApiGeneration: () => 0 };
       if (name === "../auth/accessToken") return {
         getAccessToken: () => null, clearAccessToken: () => { clearedTokens++; },
         captureAccessTokenFromResponse() {}
@@ -148,6 +148,7 @@ function auth(c, getAuthInfo, overrides = {}) {
         useRef(initial) { const i = cursor++; if (!(i in slots)) slots[i] = { current: initial }; return slots[i]; }
       };
       if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
+      if (name === "../config/env") return { getApiGeneration: () => 0 };
       if (name === "../api/client") return c.api;
       if (name === "../api/dreamDiaryApi") return { getAuthInfo, refreshAccessToken: async () => {}, login() {}, logout() {} };
       if (name === "../auth/accessToken") return { hydrateAccessTokenFromSecureStore: async () => {}, clearAccessToken: async () => {} };

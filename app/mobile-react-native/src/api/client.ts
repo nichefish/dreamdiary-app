@@ -1,4 +1,4 @@
-import { API_BASE_URL } from "../config/env";
+import { API_BASE_URL, getApiGeneration } from "../config/env";
 import {
   captureAccessTokenFromResponse,
   clearAccessToken,
@@ -69,11 +69,11 @@ let _onUnauthorized: (() => void) | null = null;
 /** AuthContext 가 마운트 시 등록, 언마운트 시 해제 */
 export function setUnauthorizedHandler(handler: () => void): () => void {
   _onUnauthorized = handler;
-  return () => { _onUnauthorized = null; };
+  return () => { if (_onUnauthorized === handler) _onUnauthorized = null; };
 }
 
-function buildUrl(path: string, query?: RequestOptions["query"]) {
-  const url = new URL(path, API_BASE_URL);
+function buildUrl(path: string, query?: RequestOptions["query"], baseUrl = API_BASE_URL) {
+  const url = new URL(path, baseUrl);
 
   Object.entries(query ?? {}).forEach(([key, value]) => {
     if (value === undefined || value === null) return;
@@ -108,14 +108,39 @@ function getResponseErrorMessage(responseBody: unknown, status: number): string 
   return `요청 처리 중 오류가 발생했습니다. (${status})`;
 }
 
+/** 서버 전환은 전송을 중단하며, 이미 서버에 도달한 쓰기의 결과는 재전송하지 않는다. */
+const activeRequests = new Map<AbortController, () => void>();
+export function cancelServerRequests(): void {
+  console.info("[API] server switch cancels requests", { count: activeRequests.size });
+  for (const cancel of activeRequests.values()) cancel();
+}
+
+/** 이전 서버의 응답은 인증·토큰·화면 상태에 적용하지 않는다. */
+export class ApiServerChangedError extends Error {
+  constructor() { super("접속 서버가 변경됐습니다."); this.name = "ApiServerChangedError"; }
+}
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { query, headers, body, captureAccessToken, expectedErrorStatuses, signal, ...init } = options;
   // FormData 전송 시 Content-Type 을 직접 지정하지 않는다.
   // fetch 가 multipart/form-data + boundary 를 자동으로 설정한다.
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   const token = getAccessToken();
+  const generation = getApiGeneration();
+  const baseUrl = API_BASE_URL;
+  const assertCurrent = () => {
+    if (generation !== getApiGeneration()) {
+      console.info("[API] previous server response discarded", { path });
+      throw new ApiServerChangedError();
+    }
+  };
 
   const controller = new AbortController();
+  const cancelled = new Promise<never>((_, reject) => {
+    activeRequests.set(controller, () => {
+      controller.abort();
+      reject(new ApiServerChangedError());
+    });
+  });
   const writeRequest = !["GET", "HEAD"].includes((init.method ?? "GET").toUpperCase());
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -131,7 +156,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   });
   try {
     const operation = async () => {
-      const response = await fetch(buildUrl(path, query), {
+      const response = await fetch(buildUrl(path, query, baseUrl), {
         credentials: "include",
         ...init,
         signal: controller.signal,
@@ -146,12 +171,15 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         }
       });
 
+      assertCurrent();
       if (timedOut) throw new ApiConnectionError("timeout", writeRequest);
       if (captureAccessToken && response.ok) {
-        void captureAccessTokenFromResponse(response);
+        await captureAccessTokenFromResponse(response);
+        assertCurrent();
       }
 
       const responseBody = await parseResponse(response);
+      assertCurrent();
       if (timedOut) throw new ApiConnectionError("timeout", writeRequest);
 
       if (!response.ok) {
@@ -170,8 +198,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
       return responseBody as T;
     };
-    return await Promise.race([operation(), deadline]);
+    return await Promise.race([operation(), deadline, cancelled]);
   } catch (error) {
+    assertCurrent();
     if (timedOut || error instanceof ApiConnectionError) {
       console.warn("[API] request timed out", { path, method: init.method ?? "GET" });
       throw error instanceof ApiConnectionError ? error : new ApiConnectionError("timeout", writeRequest);
@@ -182,6 +211,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     }
     throw error;
   } finally {
+    activeRequests.delete(controller);
     clearTimeout(timer);
     signal?.removeEventListener("abort", cancel);
   }
