@@ -32,8 +32,8 @@ journal_day.journal_date
 | content_type | kind | weight | 이유 |
 | --- | --- | ---: | --- |
 | `JOURNAL_DIARY` | `DIARY` | `1.00` | 기준 개인 기록 |
-| `JOURNAL_DREAM` | `DREAM` | `1.30` | 상징/감정/해석 밀도가 높아 semantic query에서 중요 (`JournalEntryEmbeddingQueueService.resolveRetrievalWeight`) |
-| `JOURNAL_NOTE` | `NOTE` | `0.85` | 외부 현실/메모 성격이 강해 기본 회상에서는 약간 낮춤 (`JournalEntryEmbeddingQueueService.resolveRetrievalWeight`) |
+| `JOURNAL_DREAM` | `DREAM` | `1.30` | 상징/감정/해석 밀도가 높아 semantic query에서 중요 (`JournalEntryEmbeddingDocumentBuilder.resolveRetrievalWeight`) |
+| `JOURNAL_NOTE` | `NOTE` | `0.85` | 외부 현실/메모 성격이 강해 기본 회상에서는 약간 낮춤 (`JournalEntryEmbeddingDocumentBuilder.resolveRetrievalWeight`) |
 
 이 값은 embedding vector를 변형하지 않는다. 검색 결과 ranking 단계에서 score multiplier로 사용한다.
 
@@ -119,3 +119,7 @@ Quality Eval 리포트에는 실측 시점 `ollamaHealth`가 포함됩니다. he
 리포트에는 `SKIPPED` row 사유 샘플(최대 20건)도 포함됩니다.
 
 Admin UI **AI Embedding Backfill** 섹션의 **Refresh** 시 Ollama 상태 배너를 함께 갱신하고, **Quality Eval** 버튼으로 동일 API를 호출합니다.
+
+## 문서 생성과 큐 상태 소유권
+
+`JournalEntryEmbeddingDocumentBuilder`는 초기화된 엔트리·챕터에서 분류·검색 가중치·임베딩 본문·payload JSON·SHA-256·벡터화 가능 여부를 생성한다. 큐 서비스는 DB 조회·연관 데이터 초기화·트랜잭션·상태 전이와 생성 결과 저장을 담당한다. 본문 라벨과 순서, 태그 중복 제거 순서, payload 필드 순서·null 표현·직렬화 방식, UTF-8 SHA-256 계산 계약을 유지한다.
