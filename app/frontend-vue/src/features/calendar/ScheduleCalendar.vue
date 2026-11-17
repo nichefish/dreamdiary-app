@@ -367,12 +367,13 @@
   </div>
 </template>
 
-<script setup lang="ts">
+<script setup lang="ts">import { useScheduleEditor } from "@/features/calendar/composables/useScheduleEditor";
+
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { swalConfirm, swalAlert } from "@/shared/utils/swal";
 import { bindSingleDatePicker, destroySingleDatePicker } from "@/shared/utils/flatpickrSingleDate";
 import type { Instance as FlatpickrInstance } from "flatpickr/dist/types/instance";
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import FullCalendar from "@fullcalendar/vue3";
 import dayGridPlugin from "@fullcalendar/daygrid";
@@ -391,7 +392,6 @@ import {
   queryRangeFromVisible,
   type ScheduleDetail,
   type ScheduleFilter,
-  type ScheduleForm,
   type ScheduleListRow,
   type ScheduleQueryRange,
 } from "@/features/calendar/stores/schedule";
@@ -415,6 +415,12 @@ let endDtFp: FlatpickrInstance | null = null;
 let anchorDtFp: FlatpickrInstance | null = null;
 
 const today = new Date();
+const { submitting, isPrivateRegist, showEndDate, registForm, filteredCodeOptions, isVacationRegist, resetRegistForm, addParticipant, removeParticipant, onScheduleCodeChange, submitRegist } = useScheduleEditor({
+  initialDate: formatDate(today),
+  syncEndDate: (value) => { endDtFp?.setDate(value, false); },
+  closeRegist,
+  reloadActiveView,
+});
 const queryRange = ref<ScheduleQueryRange>(queryRangeForMonth(today));
 const anchorDateText = ref(formatDate(today));
 /**
@@ -425,22 +431,8 @@ const anchorDateText = ref(formatDate(today));
  */
 const listAllMonths = ref(false);
 const searchKeyword = ref("");
-const submitting = ref(false);
-const isPrivateRegist = ref(false);
-const showEndDate = ref(true);
 const detail = ref<ScheduleDetail | null>(null);
 const viewMode = ref<"calendar" | "list">("calendar");
-
-const registForm = reactive<ScheduleForm>({
-  scheduleCd: "",
-  vcatnCd: "",
-  title: "",
-  content: "",
-  bgnDt: formatDate(today),
-  endDt: formatDate(today),
-  privateYn: "N",
-  prtcpntList: [],
-});
 
 const filterItems = computed<Array<{ key: keyof ScheduleFilter; label: string }>>(() => [
   { key: "myPaprChk", label: t("schedule.filter.my-only") },
@@ -450,12 +442,6 @@ const filterItems = computed<Array<{ key: keyof ScheduleFilter; label: string }>
   { key: "tlcmmtChk", label: t("schedule.filter.remote") },
   { key: "prvtChk", label: t("schedule.private") },
 ]);
-
-const filteredCodeOptions = computed(() => {
-  const excluded = ["HOLYDAY", "CEREMONY", "TLCMMT"];
-  if (!isPrivateRegist.value) return scheduleStore.codeOptions;
-  return scheduleStore.codeOptions.filter((item) => !excluded.includes(item.code));
-});
 
 const detailTitle = computed(() => {
   if (!detail.value) return "";
@@ -467,7 +453,6 @@ const detailTitle = computed(() => {
 const isDetailHolyday = computed(() => detail.value?.scheduleCd === scheduleStore.holyDayCode);
 /** 공휴일이 아니면서 서버가 현재 사용자를 작성자로 판정한 일정만 수정·삭제할 수 있다. */
 const canManageDetail = computed(() => Boolean(detail.value?.isCreatedBy) && !isDetailHolyday.value);
-const isVacationRegist = computed(() => registForm.scheduleCd === scheduleStore.bootstrap.vcatnCd);
 const isDetailVacation = computed(() => detail.value?.scheduleCd === scheduleStore.bootstrap.vcatnCd);
 const detailVacationName = computed(() => {
   const vcatnCd = detail.value?.vcatnCd;
@@ -662,20 +647,6 @@ async function onEventClick(arg: EventClickArg) {
   }
 }
 
-function resetRegistForm(isPrivate: boolean, source?: ScheduleDetail) {
-  isPrivateRegist.value = isPrivate;
-  registForm.id = source?.id;
-  registForm.scheduleCd = source?.scheduleCd ?? "";
-  registForm.vcatnCd = source?.vcatnCd ?? "";
-  registForm.title = source?.title ?? "";
-  registForm.content = source?.content ?? "";
-  registForm.bgnDt = source?.bgnDt ?? formatDate(today);
-  registForm.endDt = source?.endDt ?? source?.bgnDt ?? formatDate(today);
-  registForm.privateYn = isPrivate ? "Y" : source?.privateYn ?? "N";
-  registForm.prtcpntList = [...(source?.prtcpntList ?? [])];
-  showEndDate.value = registForm.scheduleCd !== scheduleStore.holyDayCode;
-}
-
 /** 레거시 _initDatepickers(cF.datepicker.singleDatePicker #bgnDt/#endDt) 동등 — 모달 열 때마다 재초기화한다. */
 function attachRegistDatePickers(): void {
   destroyRegistDatePickers();
@@ -715,56 +686,6 @@ function closeRegist() {
 
 function closeDetail() {
   detailModal?.hide();
-}
-
-function addParticipant() {
-  registForm.prtcpntList.push({ username: "" });
-}
-
-function removeParticipant(index: number) {
-  registForm.prtcpntList.splice(index, 1);
-}
-
-function onScheduleCodeChange() {
-  showEndDate.value = registForm.scheduleCd !== scheduleStore.holyDayCode;
-  if (!isVacationRegist.value) registForm.vcatnCd = "";
-  if (!showEndDate.value) {
-    registForm.endDt = registForm.bgnDt;
-    // 종료일을 프로그램으로 덮어쓴 경우 flatpickr 표시값도 동기화한다 (재표시 시 불일치 방지).
-    endDtFp?.setDate(registForm.endDt ?? "", false);
-  }
-}
-
-async function submitRegist() {
-  if (!registForm.scheduleCd || !registForm.title || !registForm.bgnDt) {
-    void swalAlert(t("schedule.validate.required"));
-    return;
-  }
-  if (isVacationRegist.value && !registForm.vcatnCd) {
-    void swalAlert(t("schedule.validate.vacation-type"));
-    return;
-  }
-  if (showEndDate.value && registForm.endDt && registForm.endDt < registForm.bgnDt) {
-    void swalAlert(t("schedule.validate.date-range"));
-    return;
-  }
-  if (!await swalConfirm(registForm.id ? t("schedule.confirm.edit") : t("schedule.confirm.register"))) return;
-
-  submitting.value = true;
-  try {
-    const message = await scheduleStore.saveSchedule({
-      ...registForm,
-      endDt: showEndDate.value ? registForm.endDt : registForm.bgnDt,
-      prtcpntList: registForm.prtcpntList.filter((item) => item.username),
-    });
-    closeRegist();
-    await swalAlert(message);
-    await reloadActiveView();
-  } catch (error) {
-    void swalAlert(error instanceof Error ? error.message : t("schedule.save.failure"));
-  } finally {
-    submitting.value = false;
-  }
 }
 
 async function modifyDetail() {
