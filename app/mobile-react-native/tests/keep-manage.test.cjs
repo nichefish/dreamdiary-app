@@ -15,7 +15,7 @@ class ApiError extends Error { constructor(message, status, body) { super(messag
 /** 실제 API 모듈에 가짜 request 만 넣는다. */
 function api(request) {
   const module = { exports: {} };
-  vm.runInNewContext(transpile(path.resolve(__dirname, "../src/api/dreamDiaryApi.ts")), {
+  vm.runInNewContext(transpile(path.resolve(__dirname, "../src/api/keepApi.ts")), {
     module, exports: module.exports, Error, Number, JSON, console: { info() {}, warn() {}, error() {} },
     require(name) {
       if (name === "./client") return { ApiError, request };

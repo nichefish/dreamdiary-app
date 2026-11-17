@@ -3,7 +3,7 @@ import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import * as Crypto from "expo-crypto";
-import { registerKeepReminderDevice, unregisterKeepReminderDevice } from "../api/dreamDiaryApi";
+import { registerKeepReminderDevice, unregisterKeepReminderDevice } from "../api/keepReminderApi";
 import { KeepPushError, KeepPushRegistration, type KeepNativeToken } from "./keepPushRegistration";
 
 export const KEEP_REMINDER_CHANNEL_ID = "keep-reminder";

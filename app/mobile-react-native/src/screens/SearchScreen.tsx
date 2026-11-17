@@ -13,12 +13,8 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import {
-  getJournalDayTagCatalog,
-  getJournalEntryTagCatalog,
-  searchEntries,
-  type TagCloudItem
-} from "../api/dreamDiaryApi";
+import { getJournalDayTagCatalog, getJournalEntryTagCatalog, type TagCloudItem } from "../api/tagApi";
+import { searchEntries } from "../api/journalDayApi";
 import { colors } from "../theme/colors";
 import { stripHtml } from "../utils/text";
 import { buildResultListCopyText } from "../utils/journalCopy";

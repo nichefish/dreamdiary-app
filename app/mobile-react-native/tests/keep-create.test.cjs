@@ -96,7 +96,7 @@ test("말머리를 고르면 웹 등록 모달과 같은 prefixId 필드에 ID �
 test("입력 길이·실재 날짜·Project 검증은 요청 전에 실패", async () => {
   let requests = 0;
   const { createKeep } = modules(async () => { requests++; return { rslt: true, rsltObj: { id: FIXTURE_ID } }; })
-    .load("api/dreamDiaryApi.ts");
+    .load("api/keepApi.ts");
   const invalid = [
     { title: " " }, { title: "가".repeat(101) },
     { title: FIXTURE_TITLE, dateText: "가".repeat(201) },
@@ -121,7 +121,7 @@ test("등록은 multipart POST 한 번으로 전송하고 새 서버 ID 반환",
   const fixture = { id: FIXTURE_ID, title: FIXTURE_TITLE };
   const { createKeep } = modules(async (url, options) => {
     calls.push({ url, options }); return { rslt: true, rsltObj: fixture };
-  }).load("api/dreamDiaryApi.ts");
+  }).load("api/keepApi.ts");
   assert.equal(await createKeep({ title: FIXTURE_TITLE }), fixture);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, "/api/prospective/keeps");
@@ -133,7 +133,7 @@ test("등록은 multipart POST 한 번으로 전송하고 새 서버 ID 반환",
 test("HTTP 200 업무 실패·401·전송 오류는 자동 재전송 없이 전달", async () => {
   for (const failure of [{ rslt: false, message: FIXTURE_ERROR }, null]) {
     let calls = 0;
-    const { createKeep } = modules(async () => { calls++; return failure; }).load("api/dreamDiaryApi.ts");
+    const { createKeep } = modules(async () => { calls++; return failure; }).load("api/keepApi.ts");
     await assert.rejects(createKeep({ title: FIXTURE_TITLE }), (error) =>
       error.status === 200 && (failure == null || error.message === FIXTURE_ERROR));
     assert.equal(calls, 1);
@@ -141,7 +141,7 @@ test("HTTP 200 업무 실패·401·전송 오류는 자동 재전송 없이 전�
   for (const status of [401, undefined]) {
     const error = Object.assign(new Error(FIXTURE_ERROR), { status });
     let calls = 0;
-    const { createKeep } = modules(async () => { calls++; throw error; }).load("api/dreamDiaryApi.ts");
+    const { createKeep } = modules(async () => { calls++; throw error; }).load("api/keepApi.ts");
     await assert.rejects(createKeep({ title: FIXTURE_TITLE }), (received) => received === error);
     assert.equal(calls, 1);
   }
@@ -150,7 +150,7 @@ test("HTTP 200 업무 실패·401·전송 오류는 자동 재전송 없이 전�
 test("성공 응답의 새 ID 누락·비정상 ID는 결과 확인 오류이며 POST를 반복하지 않음", async () => {
   for (const item of [null, {}, { id: 0 }, { id: -1 }, { id: 1.5 }, { id: "101" }]) {
     let calls = 0;
-    const { createKeep } = modules(async () => { calls++; return { rslt: true, rsltObj: item }; }).load("api/dreamDiaryApi.ts");
+    const { createKeep } = modules(async () => { calls++; return { rslt: true, rsltObj: item }; }).load("api/keepApi.ts");
     await assert.rejects(createKeep({ title: FIXTURE_TITLE }), (error) =>
       error.status === 200 && error.message.includes("목록을 확인"));
     assert.equal(calls, 1);

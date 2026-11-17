@@ -1,7 +1,7 @@
 import { expireFromDateText } from "../../utils/keepQuickAdd";
 import type { KeepEditSubmit, KeepEditDraft } from "../../utils/keepEdit";
 import { useEffect, useRef, useState } from "react";
-import { getKeepDetail, getKeepPrefixOptions, getKeepProjects, getKeepTagCategoryMap, modifyKeep, toggleKeepState } from "../../api/dreamDiaryApi";
+import { getKeepDetail, getKeepPrefixOptions, getKeepProjects, getKeepTagCategoryMap, modifyKeep, toggleKeepState } from "../../api/keepApi";
 import { isUnauthorizedError } from "../../api/client";
 import { notifyBrief } from "../journal/JournalCopyShareBar";
 import { keepHasState, type KeepItem, type KeepPrefixOption, type KeepProject } from "../../types/prospectiveKeep";

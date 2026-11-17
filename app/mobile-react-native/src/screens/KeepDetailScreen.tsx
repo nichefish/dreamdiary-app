@@ -16,7 +16,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { deleteKeep, getKeepDetail } from "../api/dreamDiaryApi";
+import { deleteKeep, getKeepDetail } from "../api/keepApi";
 import { useKeepEdit } from "../components/keep/useKeepEdit";
 import { notifyBrief } from "../components/journal/JournalCopyShareBar";
 import { confirmKeepDelete, keepManageFailureMessage } from "../utils/keepManage";

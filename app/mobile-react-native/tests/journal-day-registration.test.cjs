@@ -48,7 +48,7 @@ function hookHarness(request) {
   const { useJournalDay } = loadModule("hooks/useJournalDay.ts", {
     react,
     "@react-navigation/native": { useFocusEffect() {} },
-    "../api/dreamDiaryApi": { getDailyJournalDay: request },
+    "../api/journalDayApi": { getDailyJournalDay: request },
     "../api/client": { isUnauthorizedError: (e) => e.status === 401 },
     "../types/journalDay": {
       dayHasEntries: () => false,
@@ -141,10 +141,10 @@ test("조용한 새로고침은 현재 데이터를 유지하고 등록 버튼�
 function registrationApi(request) {
   class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
   const dates = loadModule("utils/date.ts", {});
-  return loadModule("api/dreamDiaryApi.ts", {
+  return loadModule("api/journalDayApi.ts", {
     "./client": { request, ApiError },
     "../utils/date": dates,
-    // Keep 등록 FormData 변환은 저널 일자 등록 경로에서 쓰지 않는다 (dreamDiaryApi 가 import 만 한다)
+    // Keep 등록 FormData 변환은 저널 일자 등록 경로에서 쓰지 않는다 (journalDayApi 가 import 만 한다)
     "../utils/keepFormData": { toKeepFormData() { throw new Error("unused in journal day registration"); }, toKeepEditFormData() { throw new Error("unused in journal day registration"); } },
     "../utils/keepTags": { normalizeKeepTagCategoryMap: (raw) => raw ?? {} }
   }).registerJournalDay;
@@ -209,7 +209,7 @@ function modalHarness(register) {
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": native,
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
-    "../../api/dreamDiaryApi": { registerJournalDay: register },
+    "../../api/journalDayApi": { registerJournalDay: register },
     "../../api/client": { isUnauthorizedError: (e) => e.status === 401 },
     "../../theme/colors": { colors: {} },
     "../../utils/date": { formatDateDots: (date) => date.replaceAll("-", ".") }

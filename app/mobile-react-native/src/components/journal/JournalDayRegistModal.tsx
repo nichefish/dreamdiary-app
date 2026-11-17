@@ -12,7 +12,7 @@ import {
   View
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { registerJournalDay } from "../../api/dreamDiaryApi";
+import { registerJournalDay } from "../../api/journalDayApi";
 import { isUnauthorizedError } from "../../api/client";
 import { colors } from "../../theme/colors";
 import { formatDateDots } from "../../utils/date";

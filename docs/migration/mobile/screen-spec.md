@@ -724,7 +724,7 @@ Keep(`prospective`) 쓰기는 2단계의 첫 대상으로 따로 계획한다(§
 
 ### 6.1 모바일이 사용하는 조회 API
 
-| 용도 | 요청 | 함수 (`src/api/dreamDiaryApi.ts`) |
+| 용도 | 요청 | 함수 (`src/api/` 기능별 모듈) |
 |---|---|---|
 | 일자 등록 | `POST /api/journal/days` (multipart, §5.2.1) | `registerJournalDay` |
 | 일별 조회 | `GET /api/journal/days?viewType=DAILY&stdrdDt=YYYY-MM-DD&showDiaries=true&showDreams=true` | `getDailyJournalDay` |
@@ -953,3 +953,18 @@ Keep 읽기 5개는 HTTP 200이어도 `rslt=false`면 `message`로 `ApiError`를
 ## Keep 서버 리마인드 수신 상태
 
 ✓ ‘나’ 화면은 Keep 리마인드의 수신 준비·확인 중·권한 거부·등록 오류를 표시한다. 오류·거부에서 `수신 상태 다시 확인`을 제공하며 규칙은 서버의 고정 정책을 따른다. 등록 실패는 Keep의 조회·저장과 인증을 차단하지 않는다. 로그아웃은 서버 기기 해제 확인 후 인증을 정리한다. 해제 실패는 로그인 상태를 유지하고 안내를 표시한다. 알림 대상 목록 화면과 진입 계약은 Prospective screen-spec·interaction-spec이 소유한다.
+
+### 모바일 API 모듈 소유권
+
+API 호출자는 기능별 모듈을 직접 참조한다. `client.ts`가 인증 토큰·HTTP·연결 오류 처리를 담당하고, 각 모듈은 요청 구성·응답 해석·기능별 검증을 담당한다.
+
+| 모듈 (`src/api/`) | 소유 기능 |
+|---|---|
+| `authApi.ts` | 인증 정보·로그인·토큰 갱신·로그아웃 |
+| `journalDayApi.ts` | 일자 등록·일간/주간/월간·태그별 일자 조회·엔트리 검색 |
+| `tagApi.ts` | 태그 클라우드·카탈로그·프로필 및 관련 타입 |
+| `journalThreadApi.ts` | 스레드·소속 엔트리·기간 요약 및 관련 타입 |
+| `journalAnnualApi.ts` | 연간 결산 |
+| `keepApi.ts` | Keep 등록·조회·수정·삭제·상태·소속·선택지 |
+| `menuApi.ts` | 사용자 메뉴 |
+| `keepReminderApi.ts` | 알림 기기 등록/해제·알림 대상 Keep 조회 |

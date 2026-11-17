@@ -129,7 +129,7 @@ test("저장 중 메뉴 선택·Android 뒤로·배경 닫기를 잠금", () => 
 function api(request) {
   class ApiError extends Error { constructor(message, status, body) { super(message); this.status = status; this.body = body; } }
   const module = { exports: {} };
-  const source = ts.transpileModule(fs.readFileSync(path.resolve(__dirname, "../src/api/dreamDiaryApi.ts"), "utf8"), {
+  const source = ts.transpileModule(fs.readFileSync(path.resolve(__dirname, "../src/api/keepApi.ts"), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText;
   vm.runInNewContext(source, {

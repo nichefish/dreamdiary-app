@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
-import { getWeeklyJournalDays } from "../api/dreamDiaryApi";
+import { getWeeklyJournalDays } from "../api/journalDayApi";
 import type { JournalDay } from "../types/journalDay";
 import { isUnauthorizedError } from "../api/client";
 

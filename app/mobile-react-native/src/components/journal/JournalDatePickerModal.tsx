@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { getMonthlyJournalDays } from "../../api/dreamDiaryApi";
+import { getMonthlyJournalDays } from "../../api/journalDayApi";
 import { isUnauthorizedError } from "../../api/client";
 import { dayHasEntries } from "../../types/journalDay";
 import { colors } from "../../theme/colors";

@@ -109,3 +109,17 @@
 3. `TagCloudItem`에 `tagClass`·`textClass` 보존 (Med) — 태그 클라우드 포팅 1단계 전제.
 4. 로그인 오류 `<br>` 정리 + `rsltMap`(중복 로그인·비밀번호 재설정) 흐름 (Med) — 인증 워크스트림과 조율.
 5. `JournalEntry.threadList`·`tag` 타입 추가 (Med) — 스레드 칩 포팅 전제.
+### 모바일 API 모듈 소유권
+
+API 호출자는 기능별 모듈을 직접 참조한다. `client.ts`가 인증 토큰·HTTP·연결 오류 처리를 담당하고, 각 모듈은 요청 구성·응답 해석·기능별 검증을 담당한다.
+
+| 모듈 (`src/api/`) | 소유 기능 |
+|---|---|
+| `authApi.ts` | 인증 정보·로그인·토큰 갱신·로그아웃 |
+| `journalDayApi.ts` | 일자 등록·일간/주간/월간·태그별 일자 조회·엔트리 검색 |
+| `tagApi.ts` | 태그 클라우드·카탈로그·프로필 및 관련 타입 |
+| `journalThreadApi.ts` | 스레드·소속 엔트리·기간 요약 및 관련 타입 |
+| `journalAnnualApi.ts` | 연간 결산 |
+| `keepApi.ts` | Keep 등록·조회·수정·삭제·상태·소속·선택지 |
+| `menuApi.ts` | 사용자 메뉴 |
+| `keepReminderApi.ts` | 알림 기기 등록/해제·알림 대상 Keep 조회 |

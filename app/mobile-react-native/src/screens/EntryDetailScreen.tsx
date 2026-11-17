@@ -9,7 +9,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/AppNavigator";
-import { getJournalEntryThreads } from "../api/dreamDiaryApi";
+import { getJournalEntryThreads } from "../api/journalThreadApi";
 import { isUnauthorizedError } from "../api/client";
 import { colors } from "../theme/colors";
 import { stripHtml } from "../utils/text";

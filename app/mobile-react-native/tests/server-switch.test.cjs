@@ -233,7 +233,7 @@ test("인증 복원 대기 중 서버 전환은 새 서버 조회·토큰 삭제
   const { api } = apiClient(env, async () => response());
   const c = component("context/AuthContext.tsx", {
     "../config/env": env, "../api/client": api,
-    "../api/dreamDiaryApi": { getAuthInfo: async () => { calls.push("auth"); return { rslt: true, rsltObj: { username: FIXTURE_OWNER } }; } },
+    "../api/authApi": { getAuthInfo: async () => { calls.push("auth"); return { rslt: true, rsltObj: { username: FIXTURE_OWNER } }; } },
     "../auth/accessToken": { hydrateAccessTokenFromSecureStore: () => gate.promise, clearAccessToken: async () => calls.push("clear") },
     "react-native": { AppState: {} }, "expo-notifications": {},
     "../notifications/keepPush": { keepPushRegistration: {} }, "../notifications/keepPushRegistration": { IDLE_KEEP_PUSH: {} }

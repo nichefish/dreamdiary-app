@@ -150,7 +150,7 @@ function auth(c, getAuthInfo, overrides = {}) {
       if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
       if (name === "../config/env") return { getApiGeneration: () => 0 };
       if (name === "../api/client") return c.api;
-      if (name === "../api/dreamDiaryApi") return { getAuthInfo, refreshAccessToken: async () => {}, login() {}, logout() {} };
+      if (name === "../api/authApi") return { getAuthInfo, refreshAccessToken: async () => {}, login() {}, logout() {} };
       if (name === "../auth/accessToken") return { hydrateAccessTokenFromSecureStore: async () => {}, clearAccessToken: async () => {} };
       if (name === "react-native") return { AppState: {} };
       if (name === "expo-notifications") return {};
@@ -200,7 +200,7 @@ test("푸시 해제 실패는 서버 로그아웃·로컬 토큰 정리 없이 �
     "../notifications/keepPush": { keepPushRegistration: {
       sync: async () => {}, setOwner() {}, detachForLogout: async () => { calls.push("detach"); throw new Error(FIXTURE_DETACH_ERROR); }
     } },
-    "../api/dreamDiaryApi": { getAuthInfo: async () => ({ rslt: true, rsltObj: fixtureUser }), refreshAccessToken: async () => {},
+    "../api/authApi": { getAuthInfo: async () => ({ rslt: true, rsltObj: fixtureUser }), refreshAccessToken: async () => {},
       logout: async () => calls.push("logout") },
     "../auth/accessToken": { hydrateAccessTokenFromSecureStore: async () => {}, clearAccessToken: async () => calls.push("clear") }
   });
@@ -216,7 +216,7 @@ test("푸시 해제 확인 후 서버 로그아웃과 로컬 토큰 정리 순�
     "../notifications/keepPush": { keepPushRegistration: {
       sync: async () => {}, detachForLogout: async () => calls.push("detach"), setOwner() {}
     } },
-    "../api/dreamDiaryApi": { getAuthInfo: async () => ({ rslt: true, rsltObj: { username: FIXTURE_OWNER } }), refreshAccessToken: async () => {},
+    "../api/authApi": { getAuthInfo: async () => ({ rslt: true, rsltObj: { username: FIXTURE_OWNER } }), refreshAccessToken: async () => {},
       logout: async () => calls.push("logout") },
     "../auth/accessToken": { hydrateAccessTokenFromSecureStore: async () => {}, clearAccessToken: async () => calls.push("clear") }
   });

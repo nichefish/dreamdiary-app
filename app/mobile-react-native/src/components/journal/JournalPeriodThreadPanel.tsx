@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { getJournalPeriodThreadSummary, type ThreadPeriodQuery } from "../../api/dreamDiaryApi";
+import { getJournalPeriodThreadSummary, type ThreadPeriodQuery } from "../../api/journalThreadApi";
 import { isUnauthorizedError } from "../../api/client";
 import type { RootStackParamList } from "../../navigation/AppNavigator";
 import { openThreadResult } from "../../navigation/threadResult";

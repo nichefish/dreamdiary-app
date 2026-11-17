@@ -1,10 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import {
-  getAuthInfo,
-  login as apiLogin,
-  logout as apiLogout,
-  refreshAccessToken
-} from "../api/dreamDiaryApi";
+import { getAuthInfo, login as apiLogin, logout as apiLogout, refreshAccessToken } from "../api/authApi";
 import { ApiError, ApiConnectionError, ApiServerChangedError, setUnauthorizedHandler } from "../api/client";
 import {
   clearAccessToken,

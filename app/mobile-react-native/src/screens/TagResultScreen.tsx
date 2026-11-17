@@ -10,12 +10,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import {
-  getJournalDayTagYears,
-  getTagProfile,
-  searchEntries,
-  searchJournalDaysByTag
-} from "../api/dreamDiaryApi";
+import { getJournalDayTagYears, searchEntries, searchJournalDaysByTag } from "../api/journalDayApi";
+import { getTagProfile } from "../api/tagApi";
 import { isUnauthorizedError } from "../api/client";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { navigateToDailyHub } from "../navigation/dailyHub";

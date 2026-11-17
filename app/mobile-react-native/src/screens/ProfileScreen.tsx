@@ -11,7 +11,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
 import { useAuth } from "../context/AuthContext";
-import { getMonthlyJournalDays } from "../api/dreamDiaryApi";
+import { getMonthlyJournalDays } from "../api/journalDayApi";
 import { colors } from "../theme/colors";
 import type { JournalDay } from "../types/journalDay";
 import { chapterEntries, dayHasEntries, dreamEntriesFromDay } from "../types/journalDay";

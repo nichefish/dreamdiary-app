@@ -73,7 +73,7 @@ function harness(overrides = {}) {
         if (name.endsWith("/config/env")) return { API_BASE_URL: "https://example.invalid/" };
         if (name === "react-native-safe-area-context") return { SafeAreaView: "SafeAreaView" };
         if (name === "@react-navigation/native") return { usePreventRemove: (enabled, callback) => { prevent = { enabled, callback }; } };
-        if (name.endsWith("/dreamDiaryApi")) return api;
+        if (name.endsWith("/keepApi")) return api;
         if (name.endsWith("/client")) return { ApiError, isUnauthorizedError: (e) => e.status === 401 };
         if (name.endsWith("/JournalCopyShareBar")) return { notifyBrief() {}, copyTextToClipboard() {}, shareText() {} };
         if (!name.startsWith(".")) throw new Error("Unexpected dependency: " + name);

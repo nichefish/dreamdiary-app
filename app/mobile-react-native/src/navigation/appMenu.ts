@@ -1,6 +1,6 @@
 import { CommonActions } from "@react-navigation/native";
 import type { NavigationProp, ParamListBase } from "@react-navigation/native";
-import { getUserMenus } from "../api/dreamDiaryApi";
+import { getUserMenus } from "../api/menuApi";
 import { isUnauthorizedError } from "../api/client";
 import type { MenuDto } from "../types/menu";
 

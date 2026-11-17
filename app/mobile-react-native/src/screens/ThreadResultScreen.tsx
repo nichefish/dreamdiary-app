@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { getJournalThread, getJournalThreadEntries } from "../api/dreamDiaryApi";
+import { getJournalThread, getJournalThreadEntries } from "../api/journalThreadApi";
 import { isUnauthorizedError } from "../api/client";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { navigateToDailyHub } from "../navigation/dailyHub";

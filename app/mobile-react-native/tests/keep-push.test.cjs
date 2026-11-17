@@ -233,7 +233,7 @@ function native(overrides = {}, environment = { EXPO_PUBLIC_EXPO_PROJECT_ID: FIX
     "react-native": { Platform: { OS: "android" } }, "expo-notifications": notifications,
     "expo-secure-store": { getItemAsync: async () => stored, setItemAsync: async (_, value) => { stored = value; } },
     "expo-crypto": { randomUUID: () => FIXTURE_ID },
-    "../api/dreamDiaryApi": { registerKeepReminderDevice: async (...args) => calls.push(["register", ...args]), unregisterKeepReminderDevice: async (...args) => calls.push(["unregister", ...args]) },
+    "../api/keepReminderApi": { registerKeepReminderDevice: async (...args) => calls.push(["register", ...args]), unregisterKeepReminderDevice: async (...args) => calls.push(["unregister", ...args]) },
     "./keepPushRegistration": registrationModule.api
   }, environment);
   h.api.keepPushRegistration.setOwner(FIXTURE_OWNER);

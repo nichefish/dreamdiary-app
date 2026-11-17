@@ -2,12 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import {
-  getJournalDayTagCloud,
-  getJournalEntryTagCloud,
-  type TagCloudItem,
-  type TagCloudPeriod
-} from "../../api/dreamDiaryApi";
+import { getJournalDayTagCloud, getJournalEntryTagCloud, type TagCloudItem, type TagCloudPeriod } from "../../api/tagApi";
 import { isUnauthorizedError } from "../../api/client";
 import type { RootStackParamList } from "../../navigation/AppNavigator";
 import { openTagResult } from "../../navigation/tagResult";
