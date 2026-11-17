@@ -12,6 +12,8 @@ import io.nicheblog.dreamdiary.feature.ai.prompt.IntentPromptResolver;
 import io.nicheblog.dreamdiary.feature.ai.prompt.SystemPromptBuilder;
 import io.nicheblog.dreamdiary.feature.ai.person.PersonSnapshotService;
 import io.nicheblog.dreamdiary.feature.ai.person.PersonSynthesisHybridService;
+import io.nicheblog.dreamdiary.feature.ai.person.PersonSynthesisResponseBuilder;
+import io.nicheblog.dreamdiary.feature.ai.person.PersonSynthesisPromptBuilder;
 import io.nicheblog.dreamdiary.feature.ai.rag.RagSearchFacade;
 import io.nicheblog.dreamdiary.global.util.MessageUtils;
 import org.junit.jupiter.api.BeforeAll;
@@ -48,10 +50,12 @@ class ChatOrchestratorTest {
         final RagSearchFacade ragSearchFacade = new RagSearchFacade(null, ollama);
         final PersonFocusResolver personFocusResolver = new PersonFocusResolver(null, null, ragSearchFacade);
         final PersonSnapshotService personSnapshotService = new PersonSnapshotService(personFocusResolver);
+        final PersonSynthesisResponseBuilder responseBuilder =
+                new PersonSynthesisResponseBuilder(personSnapshotService, personFocusResolver);
+        final PersonSynthesisPromptBuilder promptBuilder =
+                new PersonSynthesisPromptBuilder(personSnapshotService, personFocusResolver, responseBuilder);
         final PersonSynthesisHybridService personSynthesisHybridService = new PersonSynthesisHybridService(
-                ollama,
-                personSnapshotService,
-                personFocusResolver
+                ollama, responseBuilder, promptBuilder
         );
         final ResponseGuardService responseGuardService = new ResponseGuardService(personSnapshotService);
         final IntentPromptResolver intentPromptResolver = new IntentPromptResolver();
@@ -76,6 +80,8 @@ class ChatOrchestratorTest {
                 ollama,
                 ragContextService,
                 personSynthesisHybridService,
+                responseBuilder,
+                promptBuilder,
                 responseGuardService,
                 systemPromptBuilder,
                 intentPromptResolver,
@@ -124,12 +130,9 @@ class ChatOrchestratorTest {
      */
     @Test
     void stripInternalRecordCitations_shouldRemoveBracketIndexes() throws Exception {
-        final ChatOrchestrator service = newService();
-        final Method method = ChatOrchestrator.class.getDeclaredMethod("stripInternalRecordCitations", String.class);
-        method.setAccessible(true);
 
-        final String cleaned = (String) method.invoke(
-                service,
+
+        final String cleaned = io.nicheblog.dreamdiary.feature.ai.response.InternalRecordCitationCleaner.stripInternalRecordCitations(
                 "예를 들어, [2] 기록에서는 개입도가 높았습니다."
         );
 
