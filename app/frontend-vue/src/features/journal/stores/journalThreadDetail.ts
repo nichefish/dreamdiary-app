@@ -3,7 +3,7 @@ import { apiGet, apiPost, apiDelete } from "@/shared/api/client";
 import { assertAuthenticatedBeforeModal } from "@/shared/auth/sessionPing";
 import { swalConfirm, swalAlert, swalRequestError, swalAjaxResult } from "@/shared/utils/swal";
 import type { JournalEntryDto, RelatedContentItem } from "@/features/journal/stores/journal";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { setLifecycle as setAttachableLifecycle } from "@/features/attachable/api/attachableActions";
 import type {
   JournalThreadDto,
   JournalThreadRegistModel,
@@ -316,9 +316,8 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
    * 목록·상세 로컬 모델을 즉시 맞추고, 상세가 열려 있으면 상세를 재조회한다.
    */
   async function setLifecycle(id: number, lifecycleKey: string): Promise<boolean> {
-    const attachableStore = useAttachableModalStore();
     try {
-      const result = await attachableStore.setLifecycle({
+      const result = await setAttachableLifecycle({
         id,
         contentType: "JOURNAL_THREAD",
         lifecycleKey,

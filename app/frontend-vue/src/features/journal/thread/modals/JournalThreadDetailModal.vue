@@ -142,14 +142,14 @@
 import { ref, watch, onMounted, computed } from "vue";
 import { Modal } from "bootstrap";
 import { useJournalThreadStore } from "@/features/journal/stores/journalThread";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { useHistoryModalStore } from "@/features/attachable/stores/historyModal";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import JournalThreadDetailContent from "@/features/journal/thread/components/JournalThreadDetailContent.vue";
 import type { CopyReflectionMode } from "@/features/journal/utils/journalCopyReflection";
 import { copyThreadDetail, downloadThreadDetail } from "@/features/journal/utils/journalThreadExport";
 
 const store = useJournalThreadStore();
-const attachableStore = useAttachableModalStore();
+const historyStore = useHistoryModalStore();
 const { t } = useLocaleStore();
 
 /** 현재 스레드에 본문 변경 이력이 하나 이상 존재하는지 여부. */
@@ -202,7 +202,7 @@ function openModify(): void {
 function openHistory(): void {
   const id = store.detailModel?.id;
   if (!id) return;
-  void attachableStore.openHistory(store.detailModel?.contentType ?? "JOURNAL_THREAD", id);
+  void historyStore.openHistory(store.detailModel?.contentType ?? "JOURNAL_THREAD", id);
 }
 
 /** 스레드 소속 엔트리 중 하나라도 리플렉션이 있으면 true (▾ 드롭다운 노출 조건). */

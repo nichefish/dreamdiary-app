@@ -196,7 +196,7 @@ import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useBoardPostStore } from "@/features/board/stores/boardPost";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { useCommentModalStore } from "@/features/attachable/stores/commentModal";
 import type { BoardPostDto } from "@/features/board/stores/boardPost";
 import { isMetronicMenuEventTarget, reinitMetronicAfterDom } from "@/shared/utils/metronicReinit";
 import TagCloud, { type TagCloudTag } from "@/shared/ui/tag/TagCloud.vue";
@@ -209,7 +209,7 @@ const { t } = useLocaleStore();
 const route = useRoute();
 const router = useRouter();
 const store = useBoardPostStore();
-const attachableStore = useAttachableModalStore();
+const commentStore = useCommentModalStore();
 const tagContextMenuStore = useTagContextMenuStore();
 const { tagProfileAction } = useTagProfileAction();
 
@@ -283,6 +283,6 @@ function hasPostTags(post: BoardPostDto): boolean {
 function openCommentList(post: BoardPostDto): void {
   const contentType = post.contentType ?? store.boardKey;
   if (!post.id || !contentType) return;
-  void attachableStore.openCommentList(post.id, contentType);
+  void commentStore.openCommentList(post.id, contentType);
 }
 </script>

@@ -23,7 +23,7 @@
         <!--begin::Modal Body-->
         <div class="modal-body modal-mbl-body my-5">
           <!--begin::로딩-->
-          <div v-if="attachableStore.tagProfileLoading" class="d-flex justify-content-center py-10">
+          <div v-if="tagProfileStore.tagProfileLoading" class="d-flex justify-content-center py-10">
             <span class="spinner-border text-primary" role="status"></span>
           </div>
           <!--end::로딩-->
@@ -64,7 +64,7 @@
                     :disabled="!hasTagCategory"
                   >
                     <option
-                      v-for="option in attachableStore.tagProfileTextClassOptions"
+                      v-for="option in tagProfileStore.tagProfileTextClassOptions"
                       :key="option.code"
                       :value="option.code"
                       :class="option.description"
@@ -92,7 +92,7 @@
                   >
                     <option value="">{{ tagDefaultLabel }}</option>
                     <option
-                      v-for="option in attachableStore.tagProfileTextClassOptions"
+                      v-for="option in tagProfileStore.tagProfileTextClassOptions"
                       :key="option.code"
                       :value="option.code"
                       :class="option.description"
@@ -216,7 +216,7 @@
 import { swalConfirm, swalRequestError, swalAjaxResult } from "@/shared/utils/swal";
 import { ref, computed, watch, onMounted } from "vue";
 import { Modal } from "bootstrap";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { useTagProfileModalStore } from "@/features/attachable/stores/tagProfileModal";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 
 /**
@@ -226,14 +226,14 @@ import { useLocaleStore } from "@/shared/i18n/stores/locale";
  */
 const emit = defineEmits<{ success: [contentType: string] }>();
 
-const attachableStore = useAttachableModalStore();
+const tagProfileStore = useTagProfileModalStore();
 const { t } = useLocaleStore();
 
 const modalEl = ref<HTMLElement | null>(null);
 const submitting = ref(false);
 let bsModal: InstanceType<typeof Modal> | null = null;
 
-const model = computed(() => attachableStore.tagProfileModel);
+const model = computed(() => tagProfileStore.tagProfileModel);
 
 
 const hasTagCategory = computed(() => {
@@ -242,7 +242,7 @@ const hasTagCategory = computed(() => {
 });
 
 function findTextClass(code: string): string {
-  return attachableStore.tagProfileTextClassOptions.find((o) => o.code === code)?.description ?? "";
+  return tagProfileStore.tagProfileTextClassOptions.find((o) => o.code === code)?.description ?? "";
 }
 
 const categoryTextClass = computed(() => findTextClass(model.value.categoryTextClassCd));
@@ -293,26 +293,26 @@ onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value);
     modalEl.value.addEventListener("hidden.bs.modal", () => {
-      attachableStore.closeTagProfile();
+      tagProfileStore.closeTagProfile();
     });
   }
 
   /* TEXT_CLASS_CD 코드 목록 초기 로드 */
-  void attachableStore.loadTagProfileTextClassOptions();
+  void tagProfileStore.loadTagProfileTextClassOptions();
 
   /* window.JournalDayTagProfileVueApp 브리지 등록 */
   const queued = (window as any).JournalDayTagProfileVueApp as { pendingPayload?: unknown } | undefined;
   (window as any).JournalDayTagProfileVueApp = {
     mounted: true,
-    open: (payload: Record<string, unknown>) => attachableStore.openTagProfile(payload),
+    open: (payload: Record<string, unknown>) => tagProfileStore.openTagProfile(payload),
   };
   if (queued?.pendingPayload) {
-    attachableStore.openTagProfile(queued.pendingPayload as Record<string, unknown>);
+    tagProfileStore.openTagProfile(queued.pendingPayload as Record<string, unknown>);
   }
 });
 
 watch(
-  () => attachableStore.tagProfileOpen,
+  () => tagProfileStore.tagProfileOpen,
   (isOpen) => {
     if (isOpen) bsModal?.show();
     else bsModal?.hide();
@@ -320,7 +320,7 @@ watch(
 );
 
 function close() {
-  attachableStore.closeTagProfile();
+  tagProfileStore.closeTagProfile();
 }
 
 /** 태그 프로필 저장 */
@@ -329,7 +329,7 @@ async function onSave() {
   if (!confirmed) return;
   submitting.value = true;
   try {
-    const result = await attachableStore.saveTagProfile();
+    const result = await tagProfileStore.saveTagProfile();
     if (result.rslt) {
       close();
       await swalAjaxResult({
@@ -358,7 +358,7 @@ async function onDelete() {
   if (!confirmed) return;
   submitting.value = true;
   try {
-    const result = await attachableStore.deleteTagProfile();
+    const result = await tagProfileStore.deleteTagProfile();
     if (result.rslt) {
       close();
       await swalAjaxResult({

@@ -19,14 +19,14 @@
         <!--begin::Modal Body-->
         <div class="modal-body modal-mbl-body my-5">
           <!--begin::로딩-->
-          <div v-if="attachableStore.commentRegistLoading" class="d-flex justify-content-center py-10">
+          <div v-if="commentStore.commentRegistLoading" class="d-flex justify-content-center py-10">
             <span class="spinner-border text-primary" role="status"></span>
           </div>
           <!--end::로딩-->
           <template v-else>
             <label class="mb-2 text-gray-700 fs-6 fw-bolder" for="comment_reg_content">{{ t("common.content") }}</label>
             <!--begin::본문-->
-            <RichEditor v-model="attachableStore.commentContent" :height="300" />
+            <RichEditor v-model="commentStore.commentContent" :height="300" />
             <!--end::본문-->
           </template>
         </div>
@@ -68,14 +68,14 @@ import { ref, watch, onMounted } from "vue";
 import RichEditor from "@/shared/ui/editor/RichEditor.vue";
 import { Modal } from "bootstrap";
 import axios from "axios";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { useCommentModalStore } from "@/features/attachable/stores/commentModal";
 import { useJournalStore } from "@/features/journal/stores/journal";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { useRoute } from "vue-router";
 import { refreshJournalEntryHostForRoute } from "@/features/journal/utils/journalEntryHostRefresh";
 import { useJournalThreadStore } from "@/features/journal/stores/journalThread";
 
-const attachableStore = useAttachableModalStore();
+const commentStore = useCommentModalStore();
 const journalStore = useJournalStore();
 const threadStore = useJournalThreadStore();
 const { t } = useLocaleStore();
@@ -85,7 +85,7 @@ const modalEl = ref<HTMLElement | null>(null);
 const submitting = ref(false);
 let bsModal: InstanceType<typeof Modal> | null = null;
 const { closeArmed, requestSafeClose, resetSafeClose } = useSafeModalClose(() => {
-  attachableStore.closeCommentRegist();
+  commentStore.closeCommentRegist();
 });
 
 onMounted(() => {
@@ -94,13 +94,13 @@ onMounted(() => {
     /* bootstrap 이벤트로 store 와 상태를 동기화한다 */
     modalEl.value.addEventListener("hidden.bs.modal", () => {
       resetSafeClose();
-      attachableStore.closeCommentRegist();
+      commentStore.closeCommentRegist();
     });
   }
 });
 
 watch(
-  () => attachableStore.commentRegistOpen,
+  () => commentStore.commentRegistOpen,
   (isOpen) => {
     if (isOpen) {
       resetSafeClose();
@@ -111,28 +111,28 @@ watch(
 
 function close() {
   resetSafeClose();
-  attachableStore.closeCommentRegist();
+  commentStore.closeCommentRegist();
 }
 
 /** 댓글 등록/수정 처리. 신규 시 /api/comments, 수정 시 /api/comment/{id} 로 multipart POST. */
 async function submit() {
-  if (!attachableStore.commentContent.trim()) {
+  if (!commentStore.commentContent.trim()) {
     void swalAlert(t("comment.content.required"));
     return;
   }
-  const isModify = !!attachableStore.commentId;
+  const isModify = !!commentStore.commentId;
   const confirmed = await swalConfirm(isModify ? t("common.confirm.mdf") : t("common.confirm.reg"));
   if (!confirmed) return;
 
   submitting.value = true;
   try {
     const fd = new FormData();
-    if (attachableStore.commentId) fd.append("id", String(attachableStore.commentId));
-    fd.append("refId", String(attachableStore.commentRefId));
-    fd.append("refContentType", attachableStore.commentRefContentType);
-    fd.append("content", attachableStore.commentContent);
+    if (commentStore.commentId) fd.append("id", String(commentStore.commentId));
+    fd.append("refId", String(commentStore.commentRefId));
+    fd.append("refContentType", commentStore.commentRefContentType);
+    fd.append("content", commentStore.commentContent);
 
-    const url = isModify ? `/api/comment/${attachableStore.commentId}` : "/api/comments";
+    const url = isModify ? `/api/comment/${commentStore.commentId}` : "/api/comments";
     const res = await axios.post(url, fd, {
       headers: { "Content-Type": "multipart/form-data" },
     });
@@ -144,7 +144,7 @@ async function submit() {
         successFallback: isModify ? t("common.result.modified") : t("common.result.registered"),
       });
       void refreshJournalEntryHostForRoute(journalStore, threadStore, route);
-      if (attachableStore.commentRefContentType === "JOURNAL_THREAD") {
+      if (commentStore.commentRefContentType === "JOURNAL_THREAD") {
         void threadStore.fetchList(threadStore.currentPage);
       }
     } else {

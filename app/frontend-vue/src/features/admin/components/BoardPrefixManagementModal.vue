@@ -35,7 +35,7 @@
                   >
                     <option value="">{{ t("prefix.color.default") }}</option>
                     <option
-                      v-for="option in attachableStore.tagProfileTextClassOptions"
+                      v-for="option in tagProfileStore.tagProfileTextClassOptions"
                       :key="option.code"
                       :value="option.code"
                       :class="option.description"
@@ -113,7 +113,7 @@ import { computed, reactive, ref } from "vue";
 import axios from "axios";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { swalConfirm } from "@/shared/utils/swal";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { useTagProfileModalStore } from "@/features/attachable/stores/tagProfileModal";
 import {
   useBoardPrefixesStore,
   type BoardPrefix,
@@ -122,7 +122,7 @@ import {
 const store = useBoardPrefixesStore();
 const { t } = useLocaleStore();
 const editing = ref(false);
-const attachableStore = useAttachableModalStore();
+const tagProfileStore = useTagProfileModalStore();
 const form = reactive<BoardPrefix>({ name: "", textClassCd: "", sortOrder: 0 });
 
 /**
@@ -130,11 +130,11 @@ const form = reactive<BoardPrefix>({ name: "", textClassCd: "", sortOrder: 0 });
  * 태그 프로필 모달과 같은 규약으로, select 자체에 선택 색을 입혀 현재 색이 바로 보이게 한다.
  */
 const colorSelectClass = computed(() =>
-  attachableStore.tagProfileTextClassOptions.find((o) => o.code === form.textClassCd)?.description ?? ""
+  tagProfileStore.tagProfileTextClassOptions.find((o) => o.code === form.textClassCd)?.description ?? ""
 );
 
 /* 색 선택지는 태그 프로필과 같은 TEXT_CLASS_CD 목록을 쓴다. 스토어가 1회만 조회해 캐시한다. */
-void attachableStore.loadTagProfileTextClassOptions();
+void tagProfileStore.loadTagProfileTextClassOptions();
 
 const modalTitle = computed(() => t("board.group.prefix.title").replace("{boardName}", store.boardName));
 

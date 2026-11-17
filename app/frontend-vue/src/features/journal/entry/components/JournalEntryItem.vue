@@ -577,7 +577,9 @@ import { swalAlert, swalConfirm } from "@/shared/utils/swal";
 import { computed, watch, nextTick, provide } from "vue";
 import { useRoute } from "vue-router";
 import { useJournalModalStore } from "@/features/journal/stores/journalModal";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { useRelatedContentModalStore } from "@/features/attachable/stores/relatedContentModal";
+import { useCommentModalStore } from "@/features/attachable/stores/commentModal";
+import { useHistoryModalStore } from "@/features/attachable/stores/historyModal";
 import { useEntryCopy } from "@/features/journal/entry/composables/useEntryCopy";
 import { useEntryThreadMembership } from "@/features/journal/entry/composables/useEntryThreadMembership";
 import { useEntryLifecycleState } from "@/features/journal/entry/composables/useEntryLifecycleState";
@@ -618,7 +620,9 @@ const props = defineProps<{
 }>();
 
 const modalStore = useJournalModalStore();
-const attachableStore = useAttachableModalStore();
+const historyStore = useHistoryModalStore();
+const commentStore = useCommentModalStore();
+const relatedContentStore = useRelatedContentModalStore();
 const { openJournalTagMenu } = useJournalTagMenu();
 const journalStore = useJournalStore();
 const threadStore = useJournalThreadStore();
@@ -797,13 +801,13 @@ function openModify() {
 function openCommentRegist() {
   if (!guardAxisWrite()) return;
   if (!props.entry.id || !props.entry.contentType) return;
-  attachableStore.openCommentRegist(props.entry.id, props.entry.contentType);
+  commentStore.openCommentRegist(props.entry.id, props.entry.contentType);
 }
 
 /** 인라인 댓글 수정 — 기존 CommentRegistModal 수정 모드를 재사용한다. */
 function onEditComment(id: number): void {
   if (!guardAxisWrite()) return;
-  void attachableStore.openCommentModify(id);
+  void commentStore.openCommentModify(id);
 }
 
 /** 인라인 댓글 삭제 — 확인 후 삭제하고 스크롤 없이 호스트를 재조회한다. */
@@ -811,7 +815,7 @@ async function onDeleteComment(id: number): Promise<void> {
   if (!guardAxisWrite()) return;
   if (!await swalConfirm(t("comment.delete.confirm"))) return;
   try {
-    if (await attachableStore.deleteComment(id)) {
+    if (await commentStore.deleteComment(id)) {
       await swalAlert(t("common.result.deleted"));
       void scrollAfterFetch(undefined, { scroll: false });
     }
@@ -823,7 +827,7 @@ async function onDeleteComment(id: number): Promise<void> {
 /** 이력 모달 열기 */
 function openHistory() {
   if (!props.entry.id || !props.entry.contentType) return;
-  void attachableStore.openHistory(props.entry.contentType, props.entry.id, {
+  void historyStore.openHistory(props.entry.contentType, props.entry.id, {
     writeLocked: !axisWritable.value,
   });
 }
@@ -832,7 +836,7 @@ function openHistory() {
 function openRelated() {
   if (!guardAxisWrite()) return;
   if (!props.entry.id || !props.entry.contentType) return;
-  attachableStore.openRelated(props.entry.contentType, props.entry.id);
+  relatedContentStore.openRelated(props.entry.contentType, props.entry.id);
 }
 
 /** 이 엔트리가 속한 스레드 목록 · 소속 토글 · 새 스레드 생성 · 상세 열기 전체를 캡슐화. */

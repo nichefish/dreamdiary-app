@@ -26,7 +26,7 @@
 </template>
 
 <script setup lang="ts">
-import type { FileRecord } from "@/features/attachable/stores/attachableModal";
+import type { FileRecord } from "@/features/attachable/stores/fileListModal";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 
 const { t } = useLocaleStore();

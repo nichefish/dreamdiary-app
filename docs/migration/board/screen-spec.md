@@ -57,9 +57,9 @@
 | 등록 모달 열기 | 뷰 툴바(`BoardPostViewToolbar`) 등록 버튼 클릭 | `store.openRegist()` | 등록 모달 오픈 |
 | 게시글 상세 이동 | 제목 링크 클릭 | `board`/`id`/`notionPageId`로 상세 이동 | 상세 페이지 이동 |
 | 상세 모달 열기 | `bi-stickies` 아이콘 클릭 | `useBoardPostStore.openDetail(id)` | 상세 모달 오픈 |
-| 댓글 모달 | 댓글 수 클릭 | `attachableStore.openCommentList(id, contentType)` | 댓글 목록 모달 |
-| 파일 모달 | 첨부파일 아이콘 클릭 | `attachableStore.openFileList(fileGroupId)` | 파일 목록 모달 |
-| 태그 상세 | 태그 클릭 | `attachableStore.openTagProfile(payload)` | 태그 상세 모달 |
+| 댓글 모달 | 댓글 수 클릭 | `commentStore.openCommentList(id, contentType)` | 댓글 목록 모달 |
+| 파일 모달 | 첨부파일 아이콘 클릭 | `fileListStore.openFileList(fileGroupId)` | 파일 목록 모달 |
+| 태그 상세 | 태그 클릭 | `tagProfileStore.openTagProfile(payload)` | 태그 상세 모달 |
 
 ### Data Displayed
 

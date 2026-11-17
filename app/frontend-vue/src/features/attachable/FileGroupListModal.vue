@@ -14,7 +14,7 @@
         <!--begin::Modal Body-->
         <div class="modal-body modal-mbl-body my-5">
           <!--begin::로딩-->
-          <div v-if="attachableStore.fileListLoading" class="d-flex justify-content-center my-5">
+          <div v-if="fileListStore.fileListLoading" class="d-flex justify-content-center my-5">
             <span class="spinner-border text-primary" role="status"></span>
           </div>
           <!--end::로딩-->
@@ -22,7 +22,7 @@
           <table v-else class="table align-middle table-row-dashed fs-small gy-3 table-fixed hoverTable mb-3">
             <tbody>
               <tr
-                v-for="file in attachableStore.fileList"
+                v-for="file in fileListStore.fileList"
                 :key="file.id"
                 class="bg-hover-secondary cursor-pointer"
                 @click="fileDownload(file.fileGroupId, file.id)"
@@ -42,7 +42,7 @@
                   </div>
                 </td>
               </tr>
-              <tr v-if="!attachableStore.fileListLoading && attachableStore.fileList.length === 0">
+              <tr v-if="!fileListStore.fileListLoading && fileListStore.fileList.length === 0">
                 <td colspan="3" class="text-center text-muted py-5">{{ t('attach.modal.empty') }}</td>
               </tr>
             </tbody>
@@ -69,10 +69,10 @@
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { ref, watch, onMounted } from "vue";
 import { Modal } from "bootstrap";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { useFileListModalStore } from "@/features/attachable/stores/fileListModal";
 
 const { t } = useLocaleStore();
-const attachableStore = useAttachableModalStore();
+const fileListStore = useFileListModalStore();
 
 const modalEl = ref<HTMLElement | null>(null);
 let bsModal: InstanceType<typeof Modal> | null = null;
@@ -82,13 +82,13 @@ onMounted(() => {
     bsModal = new Modal(modalEl.value);
     /* bootstrap 이벤트로 store 와 상태를 동기화한다 */
     modalEl.value.addEventListener("hidden.bs.modal", () => {
-      attachableStore.closeFileList();
+      fileListStore.closeFileList();
     });
   }
 });
 
 watch(
-  () => attachableStore.fileListOpen,
+  () => fileListStore.fileListOpen,
   (isOpen) => {
     if (isOpen) bsModal?.show();
     else bsModal?.hide();
@@ -96,7 +96,7 @@ watch(
 );
 
 function close(): void {
-  attachableStore.closeFileList();
+  fileListStore.closeFileList();
 }
 
 /** 파일 다운로드 */

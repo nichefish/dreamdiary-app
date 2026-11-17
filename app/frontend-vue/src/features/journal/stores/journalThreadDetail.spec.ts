@@ -24,8 +24,8 @@ vi.mock("@/shared/utils/swal", () => ({
   swalAjaxResult: (...args: unknown[]) => swalAjaxResult(...args),
 }));
 
-vi.mock("@/features/attachable/stores/attachableModal", () => ({
-  useAttachableModalStore: () => ({ setLifecycle: vi.fn() }),
+vi.mock("@/features/attachable/api/attachableActions", () => ({
+  setLifecycle: vi.fn(),
 }));
 
 const mockedGet = vi.mocked(axios.get);

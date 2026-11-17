@@ -321,7 +321,8 @@ import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { isPrimaryContentTargetedReflection } from "@/features/journal/utils/journalReflectionThread";
 import { useJournalModalStore } from "@/features/journal/stores/journalModal";
 import { useAuthStore } from "@/shared/auth/stores/auth";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { useCommentModalStore } from "@/features/attachable/stores/commentModal";
+import { useHistoryModalStore } from "@/features/attachable/stores/historyModal";
 import {
   useJournalThreadMembershipStore,
   type ThreadOption,
@@ -362,7 +363,8 @@ const props = withDefaults(defineProps<{
 const { t } = useLocaleStore();
 const modalStore = useJournalModalStore();
 const authStore = useAuthStore();
-const attachableStore = useAttachableModalStore();
+const historyStore = useHistoryModalStore();
+const commentStore = useCommentModalStore();
 const membershipStore = useJournalThreadMembershipStore();
 const threadStore = useJournalThreadStore();
 const journalStore = useJournalStore();
@@ -504,13 +506,13 @@ function openEdit(): void {
 function openCommentRegist(): void {
   if (!guardWrite()) return;
   if (!props.reflection.id) return;
-  attachableStore.openCommentRegist(props.reflection.id, contentType.value);
+  commentStore.openCommentRegist(props.reflection.id, contentType.value);
 }
 
 /** 인라인 댓글 수정 — 기존 CommentRegistModal 수정 모드를 재사용한다. */
 function onEditComment(id: number): void {
   if (!guardWrite()) return;
-  void attachableStore.openCommentModify(id);
+  void commentStore.openCommentModify(id);
 }
 
 /** 인라인 댓글 삭제 — 확인 후 삭제하고 호스트를 재조회한다. */
@@ -518,7 +520,7 @@ async function onDeleteComment(id: number): Promise<void> {
   if (!guardWrite()) return;
   if (!await swalConfirm(t("comment.delete.confirm"))) return;
   try {
-    if (await attachableStore.deleteComment(id)) {
+    if (await commentStore.deleteComment(id)) {
       await swalAlert(t("common.result.deleted"));
       void refreshHost();
     }
@@ -529,7 +531,7 @@ async function onDeleteComment(id: number): Promise<void> {
 
 function openHistory(): void {
   if (!props.reflection.id) return;
-  void attachableStore.openHistory(contentType.value, props.reflection.id, {
+  void historyStore.openHistory(contentType.value, props.reflection.id, {
     writeLocked: !canWrite.value,
   });
 }

@@ -48,7 +48,7 @@
 **일자 필터 모달 i18n**: 제목·결과 건수·연도/전체 연도·연월 구분선·필터 추가/제거·일자 새 창 tooltip·빈 상태·닫기와 조회 실패 fallback은 현재 locale의 클라이언트 카탈로그를 사용한다. locale 변경은 선택 메타/태그·AND 필터·모든 필터 제거 시 빈 결과·연도 변경 시 필터 유지 계약을 변경하지 않는다. 태그 입력 검색의 placeholder·카테고리 선택·미존재 태그 알림 문구는 엔트리 검색 키(`journal.entry.search.tag.*`, `journal.entry.search.category.*`)를 재사용한다.
 
 **댓글 내용 렌더**: 저널 댓글은 `CommentRegistModal`의 `RichEditor`(TinyMCE)로 작성하므로 내용은 HTML이다. 따라서 표시도 엔트리 본문·스레드 상세와 동일하게 `v-html="cmt.markdownContent || cmt.content || ''"`(서버 `CommentMapstruct`가 `MarkdownUtils.markdown(content)`로 채우는 정규화 `markdownContent`)로 렌더한다. 엔트리 인라인(`JournalEntryItem`)·리플렉션 인라인(`JournalReflectionItem`)·`CommentListModal` 모두 텍스트 보간(`{{ }}`)이 아니라 이 방식을 쓴다 — 텍스트 보간이면 `<p>` 등 HTML 태그가 리터럴 텍스트로 노출된다.
-**댓글 인라인 관리**: 엔트리(JournalEntryItem)·리플렉션(JournalReflectionItem) 인라인 댓글 각 행에 수정·삭제 아이콘 버튼을 항상 표시한다(앱 액션 버튼 관례, hover 아님). 게이트는 엔트리=`axisWritable`(완결축 쓰기 잠금), 리플렉션=`canWrite`(대상 일자 소유권 `isOwnedBy`). 수정은 `attachableStore.openCommentModify(id)`로 기존 CommentRegistModal 수정 모드를 재사용하고, 삭제는 현재 locale 확인창 후 `attachableStore.deleteComment(id)`(`DELETE /api/comment/{id}`) → 엔트리는 `scrollAfterFetch(undefined, { scroll: false })`, 리플렉션은 `refreshHost()`로 스크롤 없이 호스트를 재조회해 삭제를 반영한다.
+**댓글 인라인 관리**: 엔트리(JournalEntryItem)·리플렉션(JournalReflectionItem) 인라인 댓글 각 행에 수정·삭제 아이콘 버튼을 항상 표시한다(앱 액션 버튼 관례, hover 아님). 게이트는 엔트리=`axisWritable`(완결축 쓰기 잠금), 리플렉션=`canWrite`(대상 일자 소유권 `isOwnedBy`). 수정은 `commentStore.openCommentModify(id)`로 기존 CommentRegistModal 수정 모드를 재사용하고, 삭제는 현재 locale 확인창 후 `commentStore.deleteComment(id)`(`DELETE /api/comment/{id}`) → 엔트리는 `scrollAfterFetch(undefined, { scroll: false })`, 리플렉션은 `refreshHost()`로 스크롤 없이 호스트를 재조회해 삭제를 반영한다.
 **스레드 소속 등록 서버 경계**: `POST /api/journal/threads/{id}/entries`는 소속 행을 조회·복원·저장하기 전에 대상 스레드와 엔트리가 모두 존재하고 현재 사용자 소유인지 검증한다. 엔트리가 없으면 not found, 타인 소유이면 access denied로 응답하며, 두 실패 모두 기존 소속 조회·복원·INSERT를 수행하지 않는다. 변경 전에는 스레드 소유권만 검사해 직접 API 요청으로 타인 엔트리 소속 행이 만들어질 수 있었고, 변경 후에는 서버 쓰기 경계에서 이를 차단한다.
 
 **스레드 소속 후보 계약**: `GET /api/journal/threads/candidates?entryId=...&keyword=...&prefixId=...&includeResolved=...&limit=...`는 현재 사용자 소유 스레드만 경량 후보로 반환한다. nullable 단일 `prefixId`는 같은 Prefix를 직접 참조하는 스레드만 남기며, 선택 가능한 Prefix는 로그인 사용자의 `(PERSONAL, user_id, JOURNAL_THREAD)` Scope에 속해야 한다. 정렬은 현재 엔트리 소속 여부 → 가장 최근 활성 소속 `created_at` → 활성 소속 수 → 스레드 수정·생성 시각 → ID 역순이며, 소프트 삭제된 소속은 집계하지 않는다. 제목 검색과 말머리 필터는 정렬 전에 후보 집합을 좁히고, `limit`는 서버에서 1~20으로 보정한다. 기본은 완료(`RESOLVED`) 스레드를 제외하고, `includeResolved=true`일 때만 포함한다. 라이프사이클 행이 없으면 `OPEN`으로 본다. 응답 각 후보에 nullable 단일 `PrefixDto prefix`와 `lifecycleKey`를 실어 보내며 Prefix 이름·색으로 말머리를 표시한다. 별도 사용 시각 컬럼이 없으므로 「최근 사용」은 최근 활성 소속 추가 시각으로 정의한다. 「스레드에 추가」 서브메뉴는 진입한 엔트리 ID로 매번 후보를 조회하며 다른 엔트리로 전환하면 이전 필터와 후보·「완료 포함」토글을 비운다. 제목 입력은 250ms debounce, 말머리 변경·「완료 포함」토글은 즉시 재조회한다. 요청 순번으로 늦게 끝난 이전 엔트리 응답을 폐기하고, 같은 엔트리의 재조회 실패는 직전 성공 후보를 보존하면서 오류를 별도 표시한다. 「새 스레드로 시작」은 말머리(nullable `prefixId`)와 제목을 받아 `POST /api/journal/threads`로 생성한 뒤 현재 엔트리를 소속시킨다. 서브메뉴 말머리 필터가 있으면 생성 폼 기본값으로 쓴다. 소속 추가·해제·새 스레드 생성 성공 후 현재 메뉴가 같은 엔트리를 가리킬 때 후보를 다시 조회해 체크와 랭킹을 갱신한다. 같은 성공 후 `JournalThreadStore.refreshPeriodSummary()`로 태그클라우드 아래 기간별 스레드 요약도 마지막 조회 조건으로 재조회해 새로 소속된 스레드와 건수 변화를 반영한다. 요약이 마운트된 월간·주간에서만 실제 재조회가 일어나며(store가 마지막 조회 조건 보유), 요약 화면 이탈 시 조건을 비워 비활성 재조회를 막는다. 소속 추가·해제·새 스레드 생성 성공 후에는 `refreshJournalEntryHostForRoute`로 호스트(배경 일자/스레드 상세/검색)를 재조회해 엔트리의 스레드 칩을 갱신하되, 일자 카드 `scrollIntoView`는 생략(`scrollAfterFetch(undefined, { scroll: false })`)해 사용자 스크롤 위치를 유지한다. (상태·라이프사이클 변경 등 다른 호출부는 기본 스크롤 유지.) 「스레드에 추가」 서브메뉴는 `data-kt-menu-placement="right-start"`(상단 기준)로 열어 후보 목록 변경 시 아래로 자라게 하여 맨 위 검색 입력이 커서 밖으로 밀려 hover 서브메뉴가 닫히는 것을 막고, 후보 목록(`.thread-candidate-list`)은 `max-height` 240px·`overflow-y:auto`로 높이 상한을 고정해 목록 변경에 따른 서브메뉴 재배치를 차단한다.
@@ -360,7 +360,7 @@ const weekRangeLabel = computed(() => {
 
 **태그 설정 액션**:
 - `GET /api/tags/{tagId}/profile?contentType=...` 로 기존 프로필 조회
-- `attachableStore.openTagProfile(...)` 로 태그 프로필 모달 오픈
+- `tagProfileStore.openTagProfile(...)` 로 태그 프로필 모달 오픈
 - 모달의 `cloudSizeLock`은 저장 후 sized 태그클라우드 크기를 MAX면 `ts-9`, MIN이면 `ts-1`로 고정한다(AUTO는 빈도 산출). 엔트리 본문 태그줄에는 적용하지 않는다.
 - 저장된 `JOURNAL_DREAM` 태그 프로필 본문은 목록/검색/상세의 꿈 엔트리 본문 아래에 표시된다. 일기(`JOURNAL_DIARY`) 태그 프로필은 설정 모달과 태그 색상 의미에만 사용하고, 엔트리 본문 아래에는 표시하지 않는다.
 - 저장·삭제 성공 알림 확인 후 화면 갱신: 월간/주간/일간 등에서는 `refreshJournalDaysForRoute` + contentType 대응 `fetchTagCloud`(`JOURNAL_DAY`→day, `JOURNAL_DIARY`→diary, `JOURNAL_DREAM`→dream). 결산 상세(`annual-detail`)에서는 `fetchTagRows(yy, activeSection)`로 결산 태그클라우드를 재조회한다. 검색 팝업(`journal-entry-search`)에서는 일자/클라우드 재조회 없이 `registerJournalEntrySearchHost`로 등록된 `loadEntries()`를 `refreshJournalEntryHostForRoute`가 호출한다(태그 프로필 `success` 경로의 `loadEntries`도 유지). 스레드 상세가 열려 있으면 route와 무관하게 열린 상세와 소속 엔트리를 먼저 재조회하고, 검색·결산·일자 배경도 각 기존 경로로 갱신한다.
@@ -445,13 +445,13 @@ const weekRangeLabel = computed(() => {
 
 **우측 액션 영역 구조**:
 - 본문 최종수정 glance 아이콘 (⋯ 밖, 액션 영역 첫 요소, `hasHistory` 즉 `entry.history?.historyTriggeredAt` 있을 때만 노출) → 클릭 액션 없는 `text-muted` `bi-info-circle`. hover 네이티브 `title`로 `history.last-modified`(=본문 최종수정일시 `historyTriggeredAt`) 표시. 값은 본문(content)이 실제로 달라진 저장에서만 갱신되며 재정렬·태그·상태·댓글 변경은 미반영한다(전체 리비전은 ⋯ 메뉴 「이력」→`HistoryModal`). 터치기기는 hover가 없어 ⋯ 메뉴 이력이 대체 경로다.
-- 댓글 등록 버튼 (⋯ 밖, 단독 버튼) → `attachableStore.openCommentRegist(id, contentType)`
+- 댓글 등록 버튼 (⋯ 밖, 단독 버튼) → `commentStore.openCommentRegist(id, contentType)`
 - 복사 split 버튼 (⋯ 밖) → 주 버튼(`bi-copy`)은 `copyEntry('full')`(전체/해석 포함), 주 버튼 옆에 항상 붙는 ▾ 캐럿(`bi-caret-down-fill`)이 `data-kt-menu` 드롭다운을 열어 상단 「보류 해석 제외 복사」(`copyEntry('no-pending')`, 보류만 제외)와 「본문만 복사」(`copyEntry('body')`, 해석 제외)를 제공한다(3단계 모드는 「복사 범위 모드」 참조). 리플렉션이 없으면 세 결과가 같다. 본문 포맷은 날짜(요일)·`htmlToPlainText(content)` 평문(`content` = TinyMCE HTML 원문, 브라우저 파서로 엔티티 디코딩 후 HTML 제거). 성공 토스트는 범위를 명시한다(`journal.copy.full.success`/`journal.copy.no-pending.success`/`journal.copy.body.success`, 리플렉션 없으면 `common.copy.success`). 드롭다운 하단에는 구분선 다음으로 「링크 복사」(`copyEntryLink`, `bi-link-45deg`, `journal.entry.copy-link`)를 두어 해당 엔트리 딥링크(`/journal/daily?stdrdDt=...&entryId=...`)를 클립보드에 복사한다. 이 링크 복사는 복사 계열로 묶여 이 드롭다운 안에서만 제공하며, 액션 영역 상단에 단독 버튼으로 두지 않는다.
 - ⋯ 드롭다운:
   - 헤더: contentLabel (일기/꿈)
   - 수정 → `contentType === JOURNAL_REFLECTION` 이면 `openReflectionRegist({ id })`, 그 외 `openEntryModify(id)`
-  - 이력 → `attachableStore.openHistory(contentType, id)`
-  - 관련 글 추가 (지정 꿈꾼 이름 없을 때만 — `hasDreamerName(entry)` false) → `attachableStore.openRelated(contentType, id)`
+  - 이력 → `historyStore.openHistory(contentType, id)`
+  - 관련 글 추가 (지정 꿈꾼 이름 없을 때만 — `hasDreamerName(entry)` false) → `relatedContentStore.openRelated(contentType, id)`
   - 구분선
   - 라이프사이클 서브메뉴 (OPEN/PENDING/RESOLVED radio) → `PUT /api/lifecycles { id, contentType, lifecycleKey, cacheContext }`
   - 상태 서브메뉴 toggle → `POST /api/states { id, contentType, stateKey, cacheContext }`

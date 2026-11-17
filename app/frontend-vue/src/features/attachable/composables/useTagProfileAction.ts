@@ -1,6 +1,6 @@
 import axios from "axios";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { useTagProfileModalStore } from "@/features/attachable/stores/tagProfileModal";
 import type { TagContextMenuAction, TagContextMenuPayload } from "@/shared/ui/tag/tagContextMenu";
 
 /**
@@ -13,7 +13,7 @@ import type { TagContextMenuAction, TagContextMenuPayload } from "@/shared/ui/ta
  */
 export function useTagProfileAction() {
   const { t } = useLocaleStore();
-  const attachableStore = useAttachableModalStore();
+  const tagProfileStore = useTagProfileModalStore();
 
   /**
    * 「태그 설정」 메뉴 항목을 만든다.
@@ -45,9 +45,9 @@ export function useTagProfileAction() {
       const res = await axios.get(`/api/tags/${payload.tagId}/profile`, {
         params: { contentType: payload.contentType },
       });
-      attachableStore.openTagProfile({ ...(res.data?.rsltObj ?? {}), ...base });
+      tagProfileStore.openTagProfile({ ...(res.data?.rsltObj ?? {}), ...base });
     } catch {
-      attachableStore.openTagProfile(base);
+      tagProfileStore.openTagProfile(base);
     }
   }
 

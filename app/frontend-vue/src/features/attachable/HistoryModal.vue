@@ -14,7 +14,7 @@
         <!--begin::Modal Body-->
         <div class="modal-body modal-mbl-body my-5">
           <!--begin::로딩-->
-          <div v-if="attachableStore.historyLoading" class="d-flex justify-content-center my-5">
+          <div v-if="historyStore.historyLoading" class="d-flex justify-content-center my-5">
             <span class="spinner-border text-primary" role="status"></span>
           </div>
           <!--end::로딩-->
@@ -23,10 +23,10 @@
             <div class="d-flex justify-content-between align-items-center mb-5">
               <div class="fs-7 text-muted">
                 {{ t('history.last-modified') }}
-                <span class="text-gray-700">{{ attachableStore.historyTriggeredAt || '-' }}</span>
+                <span class="text-gray-700">{{ historyStore.historyTriggeredAt || '-' }}</span>
               </div>
               <button
-                v-if="attachableStore.historyList.length > 0 && !attachableStore.historyWriteLocked"
+                v-if="historyStore.historyList.length > 0 && !historyStore.historyWriteLocked"
                 type="button"
                 class="btn btn-sm btn-light-danger"
                 :title="t('history.delete-all.tooltip')"
@@ -40,9 +40,9 @@
 
             <!--begin::이력 목록-->
             <div class="d-flex flex-column gap-4">
-              <template v-if="attachableStore.historyList.length > 0">
+              <template v-if="historyStore.historyList.length > 0">
                 <div
-                  v-for="item in attachableStore.historyList"
+                  v-for="item in historyStore.historyList"
                   :key="item.id"
                   class="card card-bordered shadow-sm"
                 >
@@ -83,7 +83,7 @@
                         </button>
                         <!--end::복사 버튼-->
                         <button
-                          v-if="!attachableStore.historyWriteLocked"
+                          v-if="!historyStore.historyWriteLocked"
                           type="button"
                           class="btn btn-sm btn-light-primary"
                           :title="t('history.restore.tooltip')"
@@ -93,7 +93,7 @@
                           {{ t('history.restore.btn') }}
                         </button>
                         <button
-                          v-if="!attachableStore.historyWriteLocked"
+                          v-if="!historyStore.historyWriteLocked"
                           type="button"
                           class="btn btn-sm btn-light-danger"
                           :title="t('history.delete.tooltip')"
@@ -163,13 +163,13 @@ import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { swalConfirm, swalAlert, swalFire } from "@/shared/utils/swal";
 import { ref, watch, onMounted } from "vue";
 import { Modal } from "bootstrap";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { useHistoryModalStore } from "@/features/attachable/stores/historyModal";
 
 /** 성공 시 상위 컴포넌트에 알린다 (목록 갱신 등 후속 처리 위임). */
 const { t } = useLocaleStore();
 const emit = defineEmits<{ success: [] }>();
 
-const attachableStore = useAttachableModalStore();
+const historyStore = useHistoryModalStore();
 
 const modalEl = ref<HTMLElement | null>(null);
 let bsModal: InstanceType<typeof Modal> | null = null;
@@ -179,13 +179,13 @@ onMounted(() => {
     bsModal = new Modal(modalEl.value);
     /* bootstrap 이벤트로 store 와 상태를 동기화한다 */
     modalEl.value.addEventListener("hidden.bs.modal", () => {
-      attachableStore.closeHistory();
+      historyStore.closeHistory();
     });
   }
 });
 
 watch(
-  () => attachableStore.historyOpen,
+  () => historyStore.historyOpen,
   (isOpen) => {
     if (isOpen) bsModal?.show();
     else bsModal?.hide();
@@ -193,13 +193,13 @@ watch(
 );
 
 function close() {
-  attachableStore.closeHistory();
+  historyStore.closeHistory();
 }
 
 /** 이력 복원 처리. 성공 시 상위 컴포넌트에 알린다. */
 async function onRestore(historyId: number | string) {
   if (!await swalConfirm(t("history.restore.confirm"))) return;
-  const ok = await attachableStore.restoreHistory(historyId);
+  const ok = await historyStore.restoreHistory(historyId);
   if (ok) {
     close();
     emit("success");
@@ -211,7 +211,7 @@ async function onRestore(historyId: number | string) {
 /** 이력 단건 삭제 처리. store 에서 목록을 직접 갱신하므로 모달을 닫지 않는다. */
 async function onDelete(historyId: number | string) {
   if (!await swalConfirm(t("history.delete.confirm"))) return;
-  const ok = await attachableStore.deleteHistory(historyId);
+  const ok = await historyStore.deleteHistory(historyId);
   if (!ok) void swalFire({ icon: "error", text: t("history.delete.failure") });
 }
 
@@ -244,7 +244,7 @@ async function copyHistory(item: { markdownContent?: string; previewContent?: st
 /** 이력 전체 삭제 처리. 성공 시 상위 컴포넌트에 알린다. */
 async function onClear() {
   if (!await swalConfirm(t("history.delete-all.confirm"))) return;
-  const ok = await attachableStore.clearHistory();
+  const ok = await historyStore.clearHistory();
   if (ok) {
     close();
     emit("success");

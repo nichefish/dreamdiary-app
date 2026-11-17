@@ -28,7 +28,7 @@
         </div>
 
         <div class="modal-body modal-mbl-body my-5">
-          <div v-if="attachableStore.tagListLoading" class="d-flex justify-content-center py-10">
+          <div v-if="tagListStore.tagListLoading" class="d-flex justify-content-center py-10">
             <span class="spinner-border text-primary" role="status"></span>
           </div>
           <div v-else-if="visibleTagGroups.length === 0" class="d-flex-center min-h-150px text-muted">
@@ -77,11 +77,11 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted } from "vue";
 import { Modal } from "bootstrap";
-import { useAttachableModalStore, type TagListItem } from "@/features/attachable/stores/attachableModal";
+import { useTagListModalStore, type TagListItem } from "@/features/attachable/stores/tagListModal";
 import { useJournalModalStore } from "@/features/journal/stores/journalModal";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 
-const attachableStore = useAttachableModalStore();
+const tagListStore = useTagListModalStore();
 const journalModalStore = useJournalModalStore();
 const { t } = useLocaleStore();
 
@@ -89,7 +89,7 @@ const modalEl = ref<HTMLElement | null>(null);
 let bsModal: InstanceType<typeof Modal> | null = null;
 
 const visibleTagGroups = computed(() =>
-  Object.entries(attachableStore.tagGroupMap)
+  Object.entries(tagListStore.tagGroupMap)
     .map(([category, tags]) => ({ category, tags }))
     .filter((group) => group.tags.length > 0)
 );
@@ -98,13 +98,13 @@ onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value);
     modalEl.value.addEventListener("hidden.bs.modal", () => {
-      attachableStore.closeTagList();
+      tagListStore.closeTagList();
     });
   }
 });
 
 watch(
-  () => attachableStore.tagListOpen,
+  () => tagListStore.tagListOpen,
   (isOpen) => {
     if (isOpen) bsModal?.show();
     else bsModal?.hide();
@@ -112,7 +112,7 @@ watch(
 );
 
 function close() {
-  attachableStore.closeTagList();
+  tagListStore.closeTagList();
 }
 
 function openTagDetail(tag: TagListItem) {

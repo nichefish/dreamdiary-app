@@ -92,7 +92,7 @@
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { swalConfirm, swalAlert } from "@/shared/utils/swal";
 import { ref, computed, nextTick } from "vue";
-import type { FileRecord } from "@/features/attachable/stores/attachableModal";
+import type { FileRecord } from "@/features/attachable/stores/fileListModal";
 
 interface NewFileItem { idx: number; name: string; }
 interface ExistingFileItem extends FileRecord { deleted: boolean; }

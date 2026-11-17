@@ -28,7 +28,7 @@ Import alias: `@/features/...`, `@/shared/...`, `@/app/...`, `@metronic/...`(→
 |------|----------|-------------------|------|
 | 리치 에디터 | `shared/ui/editor/RichEditor.vue` | TinyMCE | 저널·게시판 등록 모달. TinyMCE 런타임·플러그인·스킨은 `RichEditor` 최초 렌더 시 단일 공유 Promise로 로드하고 준비 중에는 spinner를 표시하며, 로드 실패는 앱 런타임 상태와 콘솔에 기록한다. placeholder(`rich-editor.placeholder`), 이미지·접기 섹션 버튼 tooltip, 새 섹션 기본 문구, 이미지 검증·업로드 실패 문구는 에디터 초기화 시점 locale의 클라이언트 카탈로그를 사용한다. 작성 중 내용·커서 보존을 위해 locale 변경만으로 열린 TinyMCE 인스턴스를 재생성하지 않는다. 모달 안 code/link 등 `.tox-tinymce-aux`는 `TINYMCE_AUX_Z`(6190)로 Bootstrap 모달 위에 표시하며, `draggable_modal=true`로 소스 코드·링크·표 등 TinyMCE 모달을 헤더 드래그로 이동할 수 있다. `.tox-tinymce-aux`로의 focusin은 `installModalStacking`이 capture 단계에서 가로채 Bootstrap 모달 FocusTrap의 포커스 회수를 면제해, 모달 안에서 find/replace 등 다이얼로그 입력창 타이핑이 막히지 않는다. 선택적 `enableTemplates` prop 을 켜면 툴바에 `tmplat` 메뉴버튼(드롭다운)을 노출하고, 열 때마다 `GET /api/tmplats/active`(활성 템플릿)를 조회해 선택 시 커서 위치에 `mceInsertContent`로 비파괴 삽입한다. 기본값 false 라 다른 사용처의 툴바·동작은 변하지 않는다. |
 | 태그 입력 | `shared/ui/tag/TagifyEditor.vue` + `shared/utils/tagifyHelper.ts` | Tagify | ✓ 카테고리·메타 2단계 흐름. Tagify 런타임과 기본 스타일은 `TagifyEditor` 최초 렌더 시 단일 공유 Promise로 로드하고 준비 중에는 spinner를 표시하며, 로드 실패는 앱 런타임 상태와 콘솔에 기록한다. 카테고리·메타 값 placeholder, 태그 삭제 접근성 레이블, 직접입력 선택지는 현재 locale의 클라이언트 카탈로그를 사용한다. helper는 번역 레이블을 옵션으로 주입받으며 locale 변경 시 Tagify 인스턴스를 재생성하지 않고 기존 태그·draft·포커스를 보존한다. 자동완성은 `categoryMap` 태그명 prefix를 영문 대소문자 구분 없이 비교하고 카탈로그의 원래 표기를 후보·저장에 유지한다. dropdown은 `document.body`에 append 하고 Bootstrap 모달보다 높은 z-index로 표시한다. |
-| 댓글 목록/등록 | `features/attachable/CommentListModal.vue` 등 | `list_comment`, `CommentList.modal` | `useAttachableModalStore.openCommentList` |
+| 댓글 목록/등록 | `features/attachable/CommentListModal.vue` 등 | `list_comment`, `CommentList.modal` | `useCommentModalStore.openCommentList` |
 | 파일 그룹 | `FileGroupListModal.vue`, `FileGroupDetail.vue`, `FileGroupSection.vue` | `list_file_group` | `openFileList`. 다운로드 레이블과 파일 크기 단위는 현재 locale의 클라이언트 카탈로그를 사용하며 다운로드 URL·클릭 흐름은 유지한다. |
 | 이력 | `HistoryModal.vue` | — | `openHistory`. 각 이력 카드에 텍스트 복사 버튼(`bi bi-copy`) 구현 완료 |
 | 태그 목록/프로필 | `JournalTagListModal.vue` 등 | `list_tag` | `openTagList`, `openTagProfile` |
@@ -50,7 +50,7 @@ Import alias: `@/features/...`, `@/shared/...`, `@/app/...`, `@metronic/...`(→
 
 화면 위치/제목/설명 표시는 breadcrumb가 담당한다. 각 화면 본문 상단에는 breadcrumb와 중복되는 page title 또는 메뉴 설명을 별도로 렌더링하지 않고, 필요한 액션 버튼만 둔다.
 
-`useAttachableModalStore` (`features/attachable/stores/attachableModal.ts`) 주요 API: `openCommentRegist`, `openCommentModify`, `openCommentList`, `openHistory`, `openRelated`, `openTagList`, `openTagProfile`, `openFileList`.
+`useTagListModalStore`는 태그 목록, `useTagProfileModalStore`는 태그 프로필과 공유 색상 선택지를 소유한다. 상태·라이프사이클 요청은 `features/attachable/api/attachableActions.ts`의 `toggleState`·`setLifecycle`을 사용한다.
 `RelatedContentAddModal.vue`의 제목·필드·옵션·검색 상태·검증·결과 메시지는 현재 locale의 클라이언트 카탈로그를 사용하며, 저장 API가 서버 `message`를 반환하면 그 값을 우선 표시한다. 연결 대상 검색은 선택 유형을 `DIARY|DREAM`으로 변환해 통합 `GET /api/journal/entries`를 호출하고 제목 또는 본문 일치 결과를 최신순 최대 8건 표시한다. 요청 실패는 오류 메시지로 표시해 정상 0건과 구분한다. `openRelated`는 일반 관련글(RELATED) 전용이다.
 현재 `RelatedContentAddModal.vue`와 `/api/related` API는 일기·꿈 사이의 직접 관련글 1단계 연결을 구현한다. 엔트리 관련글 행의 직접 관계 해제도 **구현 완료(✓)**다.
 `TagProfileModal.vue`의 제목·필드·선택지·버튼·확인·결과 메시지는 현재 locale의 클라이언트 카탈로그를 사용하며, 저장·삭제 API가 서버 `message`를 반환하면 그 값을 우선 표시한다. 크기 고정(`cloudSizeLock`)은 태그클라우드에서 MAX면 `ts-9`, MIN이면 `ts-1`로 고정하며(AUTO는 빈도 산출) 엔트리 본문 태그줄에는 적용하지 않는다.
@@ -300,7 +300,7 @@ Vue SPA는 빌드가 성공했더라도 라우팅, 동적 import, 렌더링, 전
 
 | attachable 영역 | Vue 기준 |
 |-----------------|----------|
-| 댓글 등록/수정 | `useAttachableModalStore.openCommentRegist/openCommentModify` + `CommentRegistModal.vue` |
+| 댓글 등록/수정 | `useCommentModalStore.openCommentRegist/openCommentModify` + `CommentRegistModal.vue` |
 | 댓글 목록 | `openCommentList` + `CommentListModal.vue` |
 | 이력 | `openHistory` + `HistoryModal.vue`. 각 이력 카드에 텍스트 복사 버튼 구현 완료 |
 | 관련글 추가 | `openRelated` + `RelatedContentAddModal.vue` — RELATED 직접 연결 ✓ |
@@ -316,7 +316,7 @@ Vue SPA는 빌드가 성공했더라도 라우팅, 동적 import, 렌더링, 전
 | 콘텐츠 연결 모델 | ✓ | 개인 저널과 게시글은 `prefix_content(ref_id, ref_content_type, prefix_id)` attachable 연결로 콘텐츠당 활성 Prefix 0..1을 표현한다. 게시글의 `ref_content_type`은 동적 boardKey이며 Prefix 선택은 공통 연결 모델에서 관리한다. |
 | Prefix 관리 서비스 | ✓ | 개인·게시판이 참조하는 PrefixScope 공통 경계에서 비활성 포함 이름 중복 금지, `sort_order,id` 정렬, 색 의미 코드와 Scope 소속을 서버에서 검증한다. 색은 hex 가 아니라 태그 프로필과 같은 `TEXT_CLASS_CD` 어휘(`prefix.text_class_cd`)로 저장하며, 렌더 클래스는 `TextClass.toCssClass()`(`text-<소문자 코드>`)가 해석해 `PrefixDto.textClass` 로 내려간다. 어휘를 공유하므로 말머리도 태그와 같은 테마 색을 따른다. 개인 API는 `/api/my/prefixes`, 게시판 관리자 API는 `/api/board/groups/{id}/prefixes`다. |
 | 게시판 GLOBAL Scope | ✓ | 게시판 ID로 boardKey를 확정하고 첫 Prefix 등록 시 `GLOBAL + boardKey` Scope를 lazy 생성한다. 게시판별 목록은 독립적이며 다른 게시판에 변경을 전파하지 않는다. |
-| 개인 Prefix 관리 UI | ✓ | 내 설정 `/my/prefixes` 초기 화면의 작은 `저널` 도메인 헤더 아래 Scope 존재 여부와 무관한 `일기 챕터 / 노트 챕터 / 일기 / 꿈 / 노트` 고정 5행을 표시한다. 화면 카탈로그는 도메인 그룹별 대상 배열로 구성해 다른 도메인을 같은 형식으로 아래에 추가할 수 있고, 영속 Prefix 구조는 바꾸지 않는다. 행을 누르면 실제 `JOURNAL_CHAPTER_DIARY / JOURNAL_CHAPTER_NOTE / JOURNAL_DIARY / JOURNAL_DREAM / JOURNAL_NOTE`별 공통 관리 모달(`PersonalPrefixManageModal`, `contentType` prop)을 열어 이름·색·정렬·활성 상태를 관리하며(색은 태그 프로필 모달과 같은 `TEXT_CLASS_CD` select 로 고르고 자유 hex 입력은 두지 않는다. 선택지는 `/api/code/items?groupCode=TEXT_CLASS_CD` 를 쓰는 `attachableStore.tagProfileTextClassOptions` 를 공유하며, 각 option 과 select 자체에 해당 색 클래스를 입혀 현재 색이 보이게 한다) 서버 응답을 store SSOT로 사용한다. 초기 화면은 목록과 말머리 미리보기를 조회하지 않고, 모달 마운트 시 해당 `contentType` 목록만 조회하며 모달 종료 시 목록과 진행 중 조회를 비우고 늦은 이전 응답을 폐기한다. 관리 등록·수정·활성 변경 성공 시 해당 `contentType`의 공통 활성 선택지 캐시만 무효화하고 모달은 `changed`를 발생시키며, 다음 소비 화면 진입이 서버 확정 목록을 다시 조회한다. 스레드 말머리(`JOURNAL_THREAD`)는 같은 모달을 저널 스레드 목록 말머리 탭 행에서 열어 관리하고, 목록 화면은 `changed`에서 선택지와 목록을 곧바로 다시 조회한다. 챕터의 attachable 정체성은 `JOURNAL_CHAPTER`를 유지하되 일기 챕터와 노트 챕터는 서로 다른 개인 Scope를 사용한다. 시스템 요약(`summaryYn=Y`)과 DREAM 챕터는 Prefix를 갖지 않는다. 일기·꿈·노트 엔트리도 각각의 개인 Prefix 목록을 등록·수정·조회·표시에 사용한다. NOTE 엔트리는 공통 `journal_entry`의 실제 연결 타입 `JOURNAL_DIARY`를 유지하되 선택 Scope만 소속 NOTE 챕터에서 `JOURNAL_NOTE`로 확정한다. |
+| 개인 Prefix 관리 UI | ✓ | 내 설정 `/my/prefixes` 초기 화면의 작은 `저널` 도메인 헤더 아래 Scope 존재 여부와 무관한 `일기 챕터 / 노트 챕터 / 일기 / 꿈 / 노트` 고정 5행을 표시한다. 화면 카탈로그는 도메인 그룹별 대상 배열로 구성해 다른 도메인을 같은 형식으로 아래에 추가할 수 있고, 영속 Prefix 구조는 바꾸지 않는다. 행을 누르면 실제 `JOURNAL_CHAPTER_DIARY / JOURNAL_CHAPTER_NOTE / JOURNAL_DIARY / JOURNAL_DREAM / JOURNAL_NOTE`별 공통 관리 모달(`PersonalPrefixManageModal`, `contentType` prop)을 열어 이름·색·정렬·활성 상태를 관리하며(색은 태그 프로필 모달과 같은 `TEXT_CLASS_CD` select 로 고르고 자유 hex 입력은 두지 않는다. 선택지는 `/api/code/items?groupCode=TEXT_CLASS_CD` 를 쓰는 `tagProfileStore.tagProfileTextClassOptions` 를 공유하며, 각 option 과 select 자체에 해당 색 클래스를 입혀 현재 색이 보이게 한다) 서버 응답을 store SSOT로 사용한다. 초기 화면은 목록과 말머리 미리보기를 조회하지 않고, 모달 마운트 시 해당 `contentType` 목록만 조회하며 모달 종료 시 목록과 진행 중 조회를 비우고 늦은 이전 응답을 폐기한다. 관리 등록·수정·활성 변경 성공 시 해당 `contentType`의 공통 활성 선택지 캐시만 무효화하고 모달은 `changed`를 발생시키며, 다음 소비 화면 진입이 서버 확정 목록을 다시 조회한다. 스레드 말머리(`JOURNAL_THREAD`)는 같은 모달을 저널 스레드 목록 말머리 탭 행에서 열어 관리하고, 목록 화면은 `changed`에서 선택지와 목록을 곧바로 다시 조회한다. 챕터의 attachable 정체성은 `JOURNAL_CHAPTER`를 유지하되 일기 챕터와 노트 챕터는 서로 다른 개인 Scope를 사용한다. 시스템 요약(`summaryYn=Y`)과 DREAM 챕터는 Prefix를 갖지 않는다. 일기·꿈·노트 엔트리도 각각의 개인 Prefix 목록을 등록·수정·조회·표시에 사용한다. NOTE 엔트리는 공통 `journal_entry`의 실제 연결 타입 `JOURNAL_DIARY`를 유지하되 선택 Scope만 소속 NOTE 챕터에서 `JOURNAL_NOTE`로 확정한다. |
 | 게시판 Prefix 관리 UI | ✓ | `BoardPrefixManagementModal.vue`와 `stores/boardPrefixes.ts`가 게시판 관리 행 문맥에서 boardKey별 비활성 포함 Prefix를 관리한다. Scope ID·공유·연결 변경 UI는 노출하지 않는다. |
 | 스레드 소비 | ✓ | DTO·저장·목록·후보·상세·내보내기·Vue 편집/필터/표시는 단일 `prefix`/`prefixId` 계약을 사용한다. 쓰기 MapStruct는 읽기용 중첩 `prefix`를 무시하고 서버가 검증한 `prefixId`만 FK에 반영한다. 비활성 과거 Prefix는 표시를 유지하고 신규 선택은 거부한다. |
 | 게시판 소비 | ✓ | 게시글 DTO·저장·목록·상세·Vue 편집/필터/표시는 `GLOBAL + boardKey` Scope의 단일 `prefix`/`prefixId` 계약을 사용한다. 선택은 `prefix_content`에 저장하고 `PrefixEmbed`로 조립하며 검색도 같은 연결을 사용한다. 활성 선택지만 신규 선택하고 비활성 과거 Prefix는 표시·동일 선택 유지를 허용한다. |
@@ -346,3 +346,9 @@ Vue SPA는 빌드가 성공했더라도 라우팅, 동적 import, 렌더링, 전
 ## 모바일 인증과 Keep 푸시 연결
 
 ✓ `AuthProvider`는 인증 소유자에 맞춰 Keep 푸시 등록을 연결하고 수신 상태를 인증 오류와 분리해 제공한다. 로그아웃은 실행 중 등록의 종료·기기 해제를 확인한 후 기존 서버 로그아웃과 로컬 토큰 정리를 수행한다. 해제 실패는 인증을 보존한다. 전역 401은 등록 인증 세대를 즉시 무효화한다. `NavigationContainer`의 ready·state change는 인증 후 대기 알림 진입을 재개한다.
+
+✓ 관련 글 연결 모달은 `useRelatedContentModalStore` (`features/attachable/stores/relatedContentModal.ts`)가 상태·검색·선택·검증·저장을 소유한다. 엔트리의 관련 글 추가와 `RelatedContentAddModal`은 이 store를 직접 사용한다. 열기 전 인증 확인, 출처와 같은 대상 유형 기본값, 검색 실패와 빈 결과 구분, 자기 자신 연결 금지 및 저장 결과 계약을 유지한다.
+
+✓ 댓글 등록/수정·목록은 `useCommentModalStore`, 이력 조회·복원·삭제는 `useHistoryModalStore`, 첨부파일 목록은 `useFileListModalStore`가 각 상태와 액션을 소유한다. 호출 화면과 모달은 전용 store에 직접 연결하며, 열기 전 인증 확인·닫기 초기화·이력 쓰기 잠금·인증 만료 오류 전파·호스트 갱신 책임을 유지한다. `CommentListItem`·`HistoryItem`·`FileRecord` 타입은 각 전용 store에서 제공한다.
+
+✓ 태그 목록·프로필 호출자는 각 전용 store에 직접 연결한다. 개인·게시판 말머리 관리의 TEXT_CLASS_CD 선택지는 태그 프로필 store의 동일 상태와 최초 로드 함수를 공유한다. 상태·라이프사이클 액션은 HTTP 요청·결과 변환·인증 만료 전파를 담당하고 모달 상태와 호스트 갱신은 호출자가 소유한다.
