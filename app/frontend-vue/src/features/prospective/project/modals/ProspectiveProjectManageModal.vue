@@ -31,6 +31,22 @@
             </button>
           </div>
 
+          <div class="border-bottom mb-3 overflow-auto">
+            <ul class="nav nav-tabs nav-line-tabs flex-nowrap border-0 mb-0">
+              <li v-for="tab in prefixTabs" :key="tab.key" class="nav-item">
+                <button type="button" class="nav-link text-nowrap" :class="{ active: prefixScope === tab.key }"
+                  :disabled="store.saving" @click="prefixScope = tab.key">{{ tab.label }}</button>
+              </li>
+            </ul>
+          </div>
+          <div class="d-flex align-items-center gap-2 mb-4">
+            <label for="project-lifecycle-filter" class="fs-7">{{ t("common.lifecycle") }}</label>
+            <select id="project-lifecycle-filter" v-model="lifecycleScope"
+              class="form-select form-select-sm form-select-solid w-auto" :disabled="store.saving">
+              <option value="">{{ t("journal.thread.filter.all-lifecycles") }}</option>
+              <option v-for="option in lifecycleOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
+            </select>
+          </div>
           <ProspectiveProjectEditorForm
             v-if="editing && form.id == null"
             v-model:title="form.title"
@@ -48,9 +64,9 @@
           <div v-if="store.loading" class="text-center text-muted py-8">
             <span class="spinner-border spinner-border-sm me-2"></span>{{ t("common.loading") }}
           </div>
-          <div v-else-if="!store.projects.length" class="text-muted text-center py-8">{{ t("prospective.project.empty") }}</div>
+          <div v-else-if="!filteredProjects.length" class="text-muted text-center py-8">{{ t("prospective.project.empty") }}</div>
           <template v-else>
-            <template v-for="(project, index) in store.projects" :key="project.id">
+            <template v-for="(project, index) in filteredProjects" :key="project.id">
               <div
                 class="d-flex align-items-center gap-3 border-bottom py-3 px-2 rounded"
                 :class="{ 'bg-light-primary': editing && form.id === project.id }"
@@ -65,8 +81,8 @@
                   <div v-if="project.description" class="text-muted fs-8 text-truncate">{{ project.description }}</div>
                   <div class="text-muted fs-9">{{ t("prospective.project.keep-count").replace("{0}", String(keepCounts[project.id] ?? 0)) }}</div>
                 </div>
-                <button type="button" class="btn btn-sm btn-icon btn-light" :title="t('prospective.project.move-up')" :disabled="index === 0 || store.saving" @click="move(index, -1)"><i class="bi bi-arrow-up"></i></button>
-                <button type="button" class="btn btn-sm btn-icon btn-light" :title="t('prospective.project.move-down')" :disabled="index === store.projects.length - 1 || store.saving" @click="move(index, 1)"><i class="bi bi-arrow-down"></i></button>
+                <button type="button" class="btn btn-sm btn-icon btn-light" :title="t('prospective.project.move-up')" :disabled="filtersActive || index === 0 || store.saving" @click="move(index, -1)"><i class="bi bi-arrow-up"></i></button>
+                <button type="button" class="btn btn-sm btn-icon btn-light" :title="t('prospective.project.move-down')" :disabled="filtersActive || index === store.projects.length - 1 || store.saving" @click="move(index, 1)"><i class="bi bi-arrow-down"></i></button>
                 <!-- Project 행 동작은 Keep·저널 목록과 같은 Metronic 컨텍스트 메뉴를 사용한다. -->
                 <div class="d-flex justify-content-end">
                   <button
@@ -193,6 +209,36 @@ const form = reactive<{ id?: number; title: string; description: string; prefixI
 /** Project 말머리 활성 선택지. 관리 모달 저장 뒤 KeepPage가 강제 재조회하면 즉시 반영된다. */
 const prefixOptions = computed(() => personalPrefixOptionsStore.optionsFor(PROJECT_PREFIX_CONTENT_TYPE));
 const prefixLoadFailed = computed(() => personalPrefixOptionsStore.hasFailed(PROJECT_PREFIX_CONTENT_TYPE));
+/** 모달 안에서 전체 목록을 말머리·라이프사이클의 교집합으로 투영하며 전역 정렬은 보존한다. */
+const prefixScope = ref("");
+const lifecycleScope = ref("");
+const prefixTabs = computed(() => [
+  { key: "", label: t("journal.thread.prefix.tab.all") },
+  ...prefixOptions.value.map((prefix) => ({ key: String(prefix.id), label: prefix.name })),
+  { key: "NONE", label: t("journal.thread.prefix.tab.none") },
+]);
+const filtersActive = computed(() => prefixScope.value !== "" || lifecycleScope.value !== "");
+const filteredProjects = computed(() => store.projects.filter((project) => {
+  const prefixId = project.prefixId ?? project.prefix?.id ?? null;
+  const matchesPrefix = prefixScope.value === ""
+    || (prefixScope.value === "NONE" ? prefixId == null : String(prefixId) === prefixScope.value);
+  return matchesPrefix && (lifecycleScope.value === "" || store.lifecycleKeyOf(project) === lifecycleScope.value);
+}));
+/** 필터 전환은 편집값을 보존하고 열린 메뉴만 닫는다. 숨겨진 행을 포함한 순서 변경은 잠근다. */
+watch([prefixScope, lifecycleScope], () => {
+  closeProjectMenus();
+  console.debug("[ProspectiveProjectManageModal] filters changed", {
+    prefixScope: prefixScope.value, lifecycleScope: lifecycleScope.value, count: filteredProjects.value.length,
+  });
+});
+/** 서버가 확인한 최신 활성 목록에서 선택 말머리가 빠지면 전체 범위로 맞춘다. */
+watch(() => personalPrefixOptionsStore.hasLoaded(PROJECT_PREFIX_CONTENT_TYPE) ? prefixOptions.value : null, (options) => {
+  if (options && prefixScope.value !== "" && prefixScope.value !== "NONE"
+    && !options.some((prefix) => String(prefix.id) === prefixScope.value)) {
+    console.info("[ProspectiveProjectManageModal] selected prefix unavailable; selecting all");
+    prefixScope.value = "";
+  }
+});
 /** 수정 중 Project의 기존 비활성 말머리. 활성 목록에 없으면 선택 유지용 옵션으로만 노출한다. */
 const inactivePrefix = computed(() => {
   const current = form.id == null ? null : store.projects.find((project) => project.id === form.id)?.prefix ?? null;
@@ -206,7 +252,7 @@ const lifecycleOptions = computed(() => [
   { key: "DROPPED", label: t("lifecycle.dropped"), activeClass: "text-muted" },
 ] as const);
 /** 행 추가·삭제·재정렬 뒤 동적으로 바뀐 컨텍스트 메뉴를 다시 바인딩한다. */
-const projectRowSignature = computed(() => store.projects.map((project) => project.id).join(","));
+const projectRowSignature = computed(() => filteredProjects.value.map((project) => project.id).join(","));
 
 function beginNew(): void {
   closeProjectMenus();
@@ -313,6 +359,10 @@ function lifecycleBadgeClass(lifecycleKey: string): string {
 }
 
 async function move(index: number, delta: number): Promise<void> {
+  if (filtersActive.value) {
+    console.debug('[ProspectiveProjectManageModal] reorder blocked while filtering');
+    return;
+  }
   const next = index + delta;
   if (next < 0 || next >= store.projects.length) return;
   const orderedIds = store.projects.map((project) => project.id);
