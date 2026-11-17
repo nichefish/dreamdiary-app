@@ -1,5 +1,7 @@
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { defineStore } from "pinia";
+
+import { useJournalStore } from "./journal";
 
 const STORAGE_KEY_VISIBLE = "journal_aside_visible";
 /** 저널 Pinpoint 고정 기간 — 브라우저 localStorage 전용(서버·Pinia 영속 아님) */
@@ -71,6 +73,23 @@ function writeStoredPinpoint(snapshot: PinpointSnapshot | null): void {
 
 export const useJournalAsideStore = defineStore("journalAside", () => {
   const visible = ref<boolean>(readStoredVisible());
+  const journalStore = useJournalStore();
+  /** aside 달력 탐색 연월. 본문 조회 기간과 독립적이며 store 수명 동안 유지한다. */
+  const calendarYy = ref(journalStore.yy);
+  const calendarMnth = ref(journalStore.mnth);
+
+  /** 달력 표시 연월만 변경한다. 목록 조회 기간과 Pinpoint 스냅샷은 보존한다. */
+  function setCalendarMonth(yy: number, mnth: number): void {
+    calendarYy.value = yy;
+    calendarMnth.value = mnth;
+    console.debug("[journalAside] calendar month changed", { yy, mnth });
+  }
+
+  /** 본문 기간 이동은 달력을 조회 연월에 맞춘다. aside 표시 여부와 독립적으로 감시한다. */
+  watch(
+    () => [journalStore.yy, journalStore.mnth, journalStore.viewType, journalStore.dailyStdrdDt, journalStore.weekStartDt],
+    () => setCalendarMonth(journalStore.yy, journalStore.mnth),
+  );
 
   const initialPinpoint = readStoredPinpoint();
   /** Pinpoint — 고정된 뷰 유형 (null: 미고정) */
@@ -128,6 +147,9 @@ export const useJournalAsideStore = defineStore("journalAside", () => {
 
   return {
     visible,
+    calendarYy,
+    calendarMnth,
+    setCalendarMonth,
     pinnedViewType,
     pinnedYy,
     pinnedMnth,

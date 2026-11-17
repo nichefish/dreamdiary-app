@@ -833,3 +833,13 @@ interface KeepRow {
 | `JournalAsideYyMnthSection` | `JournalAside.vue` (연/월/TODAY/Week/Pinpoint) |
 | `JournalAsideEntryFilters` | `JournalAside.vue` (블록 D 제외 — 이식 대상 아님) |
 | `JournalAsideKeepCard` | `JournalAsideKeepCard.vue` (카드 헤더·활성 목록 API·라이프사이클·삭제·등록 모달 호출) |
+
+### 일간·주간 기간 복원과 aside 동기화
+
+✓ 일간 URL의 `stdrdDt`를 복원할 때 해당 날짜의 연월을, 주간 URL의 `weekStartDt`를 복원할 때 주 시작일의 연월을 목록 조회 전에 journal store에 반영한다. 본문 기간 복원은 aside 달력 표시 연월도 이 연월로 맞춘다. 주간 선택일이 복원한 주 밖이면 주 시작일을 선택하고, 같은 주에 속한 사용자 선택일은 유지한다. Pinpoint 복귀는 저장한 연월도 반영하므로 같은 URL에서 aside 표시 월만 이동한 경우에도 저장 기간의 달력으로 돌아온다. 필터와 Pinpoint 저장 스냅샷은 유지한다.
+
+✓ 본문 조회 연월은 `journalStore.yy/mnth`, aside 달력 표시 연월은 `journalAsideStore.calendarYy/calendarMnth`가 소유한다. 일간의 달력 연월 탐색은 표시 연월만 변경한다. 날짜·주·뷰 이동은 달력을 조회 연월에 맞추며, 같은 날짜 선택·TODAY·Pinpoint 복귀도 달력 표시를 맞춘다. aside 닫기·재열기는 탐색 월을 유지한다. 필터 재조회는 현재 일간 기준일을 전송한다. Pinpoint 저장과 뷰 전환은 본문 조회 기간을 기준으로 한다. 공휴일 조회는 달력 표시 연월을 사용한다.
+
+✓ 날짜 기간 해석은 `journalPeriod.resolveJournalPeriod`, 상태 반영은 `applyJournalPeriod`가 담당한다. 일간·주간·월간·달력의 최초 표시와 저장 후 재조회는 `refreshJournalDaysForRoute`에서 같은 기간을 해석·반영하고 목록을 한 번 조회한다. URL 생성은 `journalPeriodRoute`를 사용하고, aside 표시 월 탐색·라우팅·HTTP·스크롤은 각 호출자가 담당한다.
+
+✓ 일자 목록 조회는 보기 타입 전체에서 마지막으로 시작한 요청만 목록·오류·로딩 종료·메뉴 재바인딩을 반영한다. 미니 달력 공휴일 조회도 마지막 요청만 결과 또는 실패 시 빈 목록을 반영한다. 이전 요청의 성공·실패는 로그를 남기고 상태 반영을 생략한다. HTTP 요청 횟수와 재시도 정책은 유지한다.

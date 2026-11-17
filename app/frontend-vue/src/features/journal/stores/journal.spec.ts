@@ -253,3 +253,50 @@ describe("fetchTagCloud 요청 경합 가드", () => {
     expect(store.tagCloud.dayTagList).toEqual([makeTag(1, "숲")]);
   });
 });
+
+/** 가상 일자 요청의 응답 순서를 제어해 목록·오류·로딩 소유권을 검증한다. */
+describe("fetchDays 요청 순서", () => {
+  const FIXTURE_DATE_A = "2024-02-28";
+  const FIXTURE_DATE_B = "2024-02-29";
+  function request() {
+    let resolve!: (value: { data: { rslt: boolean; rsltList?: unknown[]; message?: string } }) => void;
+    let reject!: (reason: Error) => void;
+    const promise = new Promise<{ data: { rslt: boolean; rsltList?: unknown[]; message?: string } }>((a, b) => { resolve = a; reject = b; });
+    return { promise, resolve, reject };
+  }
+  beforeEach(() => {
+    vi.stubGlobal("localStorage", makeLocalStorageStub());
+    setActivePinia(createPinia());
+    mockedGet.mockReset();
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it("이전 날짜의 늦은 성공이 최신 목록을 덮지 않는다", async () => {
+    const store = useJournalStore(), a = request(), b = request();
+    mockedGet.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise);
+    const first = store.fetchDays({ viewType: "DAILY", stdrdDt: FIXTURE_DATE_A });
+    const last = store.fetchDays({ viewType: "DAILY", stdrdDt: FIXTURE_DATE_B });
+    b.resolve({ data: { rslt: true, rsltList: [{ stdrdDt: FIXTURE_DATE_B }] } }); await last;
+    a.resolve({ data: { rslt: true, rsltList: [{ stdrdDt: FIXTURE_DATE_A }] } }); await first;
+    expect(store.dayList.map(day => day.stdrdDt)).toEqual([FIXTURE_DATE_B]);
+    expect(store.error).toBeNull();
+    expect(mockedGet).toHaveBeenCalledTimes(2);
+  });
+  it("이전 요청 실패와 종료가 최신 요청의 로딩·오류를 바꾸지 않는다", async () => {
+    const store = useJournalStore(), a = request(), b = request();
+    mockedGet.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise);
+    const first = store.fetchDays(), last = store.fetchDays();
+    a.reject(new Error("fixture stale failure")); await first;
+    expect(store.loading).toBe(true); expect(store.error).toBeNull();
+    b.resolve({ data: { rslt: false, message: "fixture latest failure" } }); await last;
+    expect(store.loading).toBe(false); expect(store.error).toBe("fixture latest failure");
+  });
+  it("달력 전환 뒤 이전 목록의 soft-fail을 폐기한다", async () => {
+    const store = useJournalStore(), a = request(), b = request();
+    mockedGet.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise);
+    const first = store.fetchDays({ viewType: "LIST" }), last = store.fetchDays({ viewType: "CAL" });
+    b.resolve({ data: { rslt: true, rsltList: [{ id: "fixture-calendar-event" }] } }); await last;
+    a.resolve({ data: { rslt: false, message: "fixture stale failure" } }); await first;
+    expect(store.calEventList).toEqual([{ id: "fixture-calendar-event" }]);
+    expect(store.error).toBeNull();
+  });
+});

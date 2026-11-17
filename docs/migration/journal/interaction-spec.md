@@ -38,7 +38,7 @@
 | 툴바 floating·aside 열기 | `JournalDayViewToolbar` 전체와 열린 저널 일자 aside의 상단선이 고정 앱 헤더 아래에서 sticky로 일치하고, 툴바는 별도 그림자 없이 하단 경계만 사용. aside 숨김 시 우측 끝 버튼이 `asideStore.show()` 호출. 모바일은 본문 우상단 전용 버튼 유지 | ✓ |
 | 어사이드 목록 키워드 필터 | `JournalAside.vue` `diaryKeyword` / `dreamKeyword` → `fetchDays()` (목록 축소) | ✓ — 툴바 `openSearchTab` 전체검색과 분리 (`vue-screen-overview.md` 필터·검색 정책) |
 | 등록/수정 후 확인·스크롤 | 일자/챕터/엔트리 등 submit 성공 → 성공 알림 OK 이후 저장 위치 scrollIntoView(일간 일자 저장은 sticky 툴바·날짜 네비 유지를 위해 스크롤 생략·`stdrdDt` query 동기화). 엔트리는 성공 알림 전 목록/상세 DOM을 먼저 준비하고, OK 이후에는 스크롤만 수행한다. 월간/주간 화면은 재조회 중 기존 목록 DOM을 유지한다. 챕터는 저장된 챕터 DOM(`#journal-chapter-{id}`)을 우선 탐색하고 없으면 일자 카드로 fallback. 신규 엔트리 등록 후에는 완료 자동 접힘·서버 COLLAPSED 여부와 무관하게 대상 챕터를 현재 화면에서 일회성으로 펼치며, 신규 Reflection 등록은 같은 저장 응답의 Reflection ID에 `requestReflectionCreatedCollapse`로 일회성 로컬 접힘을 심어 챕터 펼침·부모 expand signal보다 우선한다, 수정 저장에는 적용하지 않고 서버 접힘 상태도 변경하지 않는다. | ✓ |
-| 상태/라이프사이클 변경 후 갱신 | 상태 토글·라이프사이클 설정 서버 반영 후 `refreshJournalEntryHostForRoute`가 `detailOpen`을 전경 판단 기준으로 사용한다. 스레드 상세가 열려 있으면 상세·집계 태그·소속 엔트리를 다시 조회하고, 배경이 주간/월간/일간(탭·팝업 모두)이면 `refreshJournalDaysForRoute`도 실행하되 배경 스크롤은 하지 않는다. 배경이 검색 팝업(`journal-entry-search`)이면 등록된 `loadEntries`로 로컬 결과(스레드 칩 포함)를 함께 재조회한다. 상세가 닫힌 주간/월간/일간 route는 기존 목록 갱신 → `#journal-day-{stdrdDt}` scrollIntoView를 유지한다. **일간(`journal-daily`/`journal-daily-tab`)** 은 `route.query.stdrdDt`(없으면 항목 `stdrdDt`)로 `viewType=DAILY`·`yy`/`mnth` 파생 조회 — 무파라미터 `fetchDays()`는 스토어 기본 월(오늘)로 재조회되어 날짜가 어긋남. 라이프사이클 설정(`setLifecycle`)은 이 재조회를 **await 한 뒤** 방금 지정한 키로 `journalStore.patchEntryLifecycle`(dayList in-place)를 얹어, 서버 목록 캐시의 간헐적 staleness 로 재조회가 옛 lifecycle 을 돌려줘도 화면 접힘/펼침이 즉시 확정 반영되게 한다(cascade 는 재조회가 정합화) | ✓ |
+| 상태/라이프사이클 변경 후 갱신 | 상태 토글·라이프사이클 설정 서버 반영 후 `refreshJournalEntryHostForRoute`가 `detailOpen`을 전경 판단 기준으로 사용한다. 스레드 상세가 열려 있으면 상세·집계 태그·소속 엔트리를 다시 조회하고, 배경이 주간/월간/일간(탭·팝업 모두)이면 `refreshJournalDaysForRoute`도 실행하되 배경 스크롤은 하지 않는다. 배경이 검색 팝업(`journal-entry-search`)이면 등록된 `loadEntries`로 로컬 결과(스레드 칩 포함)를 함께 재조회한다. 상세가 닫힌 주간/월간/일간 route는 기존 목록 갱신 → `#journal-day-{stdrdDt}` scrollIntoView를 유지한다. **일간(`journal-daily`/`journal-daily-tab`)** 은 `route.query.stdrdDt`(없으면 항목 `stdrdDt`)로 조회한다. 어사이드 필터·정렬·초기화에서 일자를 전달하지 않으면 스토어의 현재 일간 기준일을 쓰며, 연월은 같은 날짜에서 파생한다. 라이프사이클 설정(`setLifecycle`)은 이 재조회를 **await 한 뒤** 방금 지정한 키로 `journalStore.patchEntryLifecycle`(dayList in-place)를 얹어, 서버 목록 캐시의 간헐적 staleness 로 재조회가 옛 lifecycle 을 돌려줘도 화면 접힘/펼침이 즉시 확정 반영되게 한다(cascade 는 재조회가 정합화) | ✓ |
 | 챕터 일자 변경 | `JournalChapterRegistModal.vue` — 수정 모드+비DREAM 한정, 날짜 picker + 챕터 일자 변경 버튼, 현재 locale 확인창 사용, `POST /api/journal/chapter/{id}/move` 호출. 응답 `message`를 우선 표시하고 없으면 현재 locale fallback을 사용한 뒤 `fetchDays` + 신 일자 scrollIntoView | ✓ |
 | 챕터 소유권 표시 | `JournalChapterItem.vue` — API `isCreatedBy`; 타인 작성 시 배지·쓰기 버튼 숨김; 클라이언트 차단 경고는 현재 locale 카탈로그 사용, 수정/삭제/이동 API 거부 시 서버 `msg.rslt.not-owner` (403) alert | ✓ |
 | 챕터 resolved (파생) | 챕터 자체 resolved 상태 없음. Vue `allEntriesResolved` → 루트 `.is-all-resolved`(PENDING의 `.is-all-pending`과 동형). 접힘·펼침 초록 inset/배경은 이 클래스 기준으로 표시한다. 중요·참조 상태선은 하위 DOM `:has`로 조합한다. 접힘 바: 완료 1px 초록·중요 2px 빨강·참조 4px 노랑(엔트리 `$journal-paired-states` 와 동일). 단독 우선 중요>참조>완료; 중요+완료·중요+참조·삼중 조합 다중선. DB 마이그레이션: `lifecycle` 테이블 `ref_content_type='JOURNAL_CHAPTER'` RESOLVED 레코드 소프트 삭제 | ✓ |
@@ -98,7 +98,7 @@ function toggleSort() {
 **트리거 B — 돌아가기** (`<i class="bi bi-reply-all">`):
 1. `if (asideStore.pinnedYy == null || asideStore.pinnedMnth == null) return`
 2. viewType별 `router.replace` 복원 — 일간 `{ name: "journal-daily-tab", query: { stdrdDt } }`, 주간 `{ name: "journal-weekly", query: { weekStartDt } }`, 월간 `{ name: "journal-monthly", query: { yy, mnth } }`
-3. 대상 뷰의 route query watch가 목록을 재조회
+3. 달력 표시 연월을 저장 기간으로 맞추고 대상 뷰의 route query watch가 목록을 재조회
 
 **상태 저장 위치**: `useJournalAsideStore` + 브라우저 `localStorage` 키 `journal_day_pinpoint` (`{ viewType, yy, mnth, weekStartDt?, stdrdDt? }` JSON; 이전 `{ yy, mnth }` 스키마는 월간 고정으로 호환). 서버·계정 설정에 저장하지 않음. 새로고침·재방문 시 복원.
 
@@ -224,8 +224,8 @@ const weekRangeLabel = computed(() => {
 
 `JournalAside.vue`는 연도 `<select>`(`onYyChange`)와 월간 목록의 월 제목 드롭다운, CAL/META의 월 버튼 그리드로 연/월을 이동한다. 연도 목록은 현재 연도 → 2010년까지 역순이며 2010년은 `"~2010"` 레이블을 쓴다.
 
-- **연도 변경** (`onYyChange`): `store.gotoYyMnth(newYy, store.mnth)`.
-- **월 변경** (월 그리드 버튼): `store.gotoYyMnth(store.yy, newMnth)`.
+- **연도 변경** (`onYyChange`): `gotoYyMnth(newYy, asideStore.calendarMnth)`.
+- **월 변경** (월 그리드 버튼): `gotoYyMnth(asideStore.calendarYy, newMnth)`.
 
 **DAILY/WEEKLY viewType 미니 달력**:
 - `store.viewType === 'DAILY'` 일 때 월 그리드(1~12월) 대신 `JournalAsideMiniCalendar` 컴포넌트를 렌더한다.
@@ -236,8 +236,8 @@ const weekRangeLabel = computed(() => {
 - `store.viewType === 'WEEKLY'` 도 같은 미니 달력을 재사용하되, 단일 날 대신 `week-start` prop 으로 주 범위를 전달해 `[weekStart … +6일]` 셀을 `is-in-week` band 로 칠한다(위 「주간 미니 달력 날짜 클릭」 참조). 주간은 월 그리드 대신 주 범위 라벨·이전/다음 주 화살표와 함께 표시한다.
 - 선택된 날짜가 주말·공휴일이어도 `is-selected` 흰색 텍스트가 우선한다.
 - 날짜 클릭 → `router.replace({ query: { stdrdDt: 'YYYY-MM-DD' } })` → `JournalDayDaily`의 `stdrdDt` watch가 재조회.
-- 월 이동 chevron은 aside `store.yy`/`store.mnth`만 변경하고, `fetchDays`를 호출하지 않는다(달력 표시 월만 전환).
-- TODAY 버튼은 오늘 날짜로 `store.yy`/`mnth` + `router.replace({ query: { stdrdDt } })`를 함께 수행한다.
+- 일간 월 이동 chevron은 `asideStore.calendarYy`/`calendarMnth`만 변경하고, `fetchDays`를 호출하지 않는다(달력 표시 월만 전환).
+- TODAY 버튼은 오늘 날짜로 조회 연월·달력 표시 연월을 맞추고 `router.replace({ query: { stdrdDt } })`를 수행한다.
 
 ---
 
@@ -858,6 +858,16 @@ if (confirmed && !isAuthPopupRoute(route.name)) {
 **저장 유일성**: `journal_setting`의 `(scope, scope_key)` 조합은 유일하다. `ADMIN/GLOBAL` 행은 전역 정책, `USER/username` 행은 사용자 정책을 담당한다.
 
 **동작**: `JournalEntryService.postRegist`/`postModify`에서 `JournalSettingService.isEmbeddingEnabled()` 확인 후 queue 적재를 조건부 실행한다. 기동 sync(`DreamdiaryInitializer`), Admin Sync Entries(`JournalEntryEmbeddingSyncJobService.startSync`), 임베딩 워커 스케줄러도 같은 플래그를 본다. Reflection은 임베딩 대상이 아니라 적용되지 않는다. 설정 변경은 즉시 반영(재시작 불필요). 임베딩 기본값은 ON이다. `/my/journal`은 사용자 기본 진입 화면을 조회·저장한다. 제품 화면 URL `/app/journal/day/home`은 현재 활성 프론트엔드의 `/vue-app/journal/day/home`으로 연결되고, Vue 내부 `/journal/day/home` route는 서버 확정값을 `journal-daily-tab`·`journal-weekly`·`journal-monthly` route로 해석한다. 설정 조회 실패나 지원하지 않는 값은 DAILY로 보정하지 않고 앱 런타임 오류로 표시한다.
+
+### 일간·주간 기간 복원과 aside 동기화
+
+✓ 일간 URL의 `stdrdDt`를 복원할 때 해당 날짜의 연월을, 주간 URL의 `weekStartDt`를 복원할 때 주 시작일의 연월을 목록 조회 전에 journal store에 반영한다. 본문 기간 복원은 aside 달력 표시 연월도 이 연월로 맞춘다. 주간 선택일이 복원한 주 밖이면 주 시작일을 선택하고, 같은 주에 속한 사용자 선택일은 유지한다. Pinpoint 복귀는 저장한 연월도 반영하므로 같은 URL에서 aside 표시 월만 이동한 경우에도 저장 기간의 달력으로 돌아온다. 필터와 Pinpoint 저장 스냅샷은 유지한다.
+
+✓ 본문 조회 연월은 `journalStore.yy/mnth`, aside 달력 표시 연월은 `journalAsideStore.calendarYy/calendarMnth`가 소유한다. 일간의 달력 연월 탐색은 표시 연월만 변경한다. 날짜·주·뷰 이동은 달력을 조회 연월에 맞추며, 같은 날짜 선택·TODAY·Pinpoint 복귀도 달력 표시를 맞춘다. aside 닫기·재열기는 탐색 월을 유지한다. 필터 재조회는 현재 일간 기준일을 전송한다. Pinpoint 저장과 뷰 전환은 본문 조회 기간을 기준으로 한다. 공휴일 조회는 달력 표시 연월을 사용한다.
+
+✓ 날짜 기간 해석은 `journalPeriod.resolveJournalPeriod`, 상태 반영은 `applyJournalPeriod`가 담당한다. 일간·주간·월간·달력의 최초 표시와 저장 후 재조회는 `refreshJournalDaysForRoute`에서 같은 기간을 해석·반영하고 목록을 한 번 조회한다. URL 생성은 `journalPeriodRoute`를 사용하고, aside 표시 월 탐색·라우팅·HTTP·스크롤은 각 호출자가 담당한다.
+
+✓ 일자 목록 조회는 보기 타입 전체에서 마지막으로 시작한 요청만 목록·오류·로딩 종료·메뉴 재바인딩을 반영한다. 미니 달력 공휴일 조회도 마지막 요청만 결과 또는 실패 시 빈 목록을 반영한다. 이전 요청의 성공·실패는 로그를 남기고 상태 반영을 생략한다. HTTP 요청 횟수와 재시도 정책은 유지한다.
 
 ### 결산 요약·리뷰 태그 설정
 

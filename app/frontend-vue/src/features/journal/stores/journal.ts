@@ -2,6 +2,7 @@ import { ref, computed } from "vue";
 import { defineStore } from "pinia";
 import axios from "axios";
 import { formatLocalDateStr, resolveWeekStartDt } from "@/features/journal/utils/journalDate";
+import { dailyPeriod } from "@/features/journal/utils/journalPeriod";
 import { reinitMetronicAfterDom } from "@/shared/utils/metronicReinit";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import type { JournalDreamSectionDto } from "@/features/journal/utils/journalDream";
@@ -437,17 +438,26 @@ export const useJournalStore = defineStore("journal", () => {
     `${yy.value}년 ${String(mnth.value).padStart(2, "0")}월`
   );
 
+  /** 마지막으로 시작한 일자 목록 요청만 결과·오류·로딩을 반영한다. */
+  let dayListRequestSeq = 0;
+
   /**
    * 일자 목록 조회.
    * viewType에 따라 파라미터 구성이 달라진다.
    */
   async function fetchDays(params?: Partial<JournalDaySearchParam>) {
+    const requestSeq = ++dayListRequestSeq;
     loading.value = true;
     error.value = null;
     try {
       const resolvedViewType = params?.viewType ?? viewType.value;
-      const resolvedYy = params?.yy ?? yy.value;
-      const resolvedMnth = params?.mnth ?? mnth.value;
+      const resolvedStdrdDt = resolvedViewType === "DAILY"
+        ? params?.stdrdDt?.trim() || dailyStdrdDt.value
+        : params?.stdrdDt;
+      /** 일간 기준일이 있으면 요청 연월도 같은 날짜의 파생값이다. */
+      const daily = resolvedViewType === "DAILY" && resolvedStdrdDt ? dailyPeriod(resolvedStdrdDt) : null;
+      const resolvedYy = daily?.yy ?? params?.yy ?? yy.value;
+      const resolvedMnth = daily?.mnth ?? params?.mnth ?? mnth.value;
 
       if (resolvedViewType === "DAILY" && params?.stdrdDt?.trim()) {
         dailyStdrdDt.value = params.stdrdDt.trim();
@@ -482,10 +492,14 @@ export const useJournalStore = defineStore("journal", () => {
         ...(resolvedViewType === "WEEKLY" && weekStartDt.value
           ? { weekStartDt: weekStartDt.value }
           : {}),
-        ...(params?.stdrdDt ? { stdrdDt: params.stdrdDt } : {}),
+        ...(resolvedStdrdDt ? { stdrdDt: resolvedStdrdDt } : {}),
         sort: params?.sort ?? sortOrder.value,
       };
       const res = await axios.get("/api/journal/days", { params: query });
+      if (requestSeq !== dayListRequestSeq) {
+        console.info("[journal] stale day list response discarded", { requestSeq, activeRequestSeq: dayListRequestSeq });
+        return;
+      }
       if (!res.data?.rslt) {
         console.error("[journal] fetchDays soft-fail", { viewType: resolvedViewType, message: res.data?.message });
         error.value = res.data?.message ?? t("journal.day.list.load.failure");
@@ -501,12 +515,18 @@ export const useJournalStore = defineStore("journal", () => {
       const rslt: JournalDayDto[] = res.data?.rsltList ?? [];
       dayList.value = (query.sort ?? sortOrder.value) !== "ASC" ? [...rslt].reverse() : rslt;
     } catch (e: unknown) {
+      if (requestSeq !== dayListRequestSeq) {
+        console.info("[journal] stale day list failure discarded", { requestSeq, activeRequestSeq: dayListRequestSeq });
+        return;
+      }
       const vt = params?.viewType ?? viewType.value;
       console.error("[journal] fetchDays failed", { viewType: vt, weekStartDt: weekStartDt.value }, e);
       error.value = t("journal.day.list.load.failure");
     } finally {
-      loading.value = false;
-      void reinitMetronicAfterDom();
+      if (requestSeq === dayListRequestSeq) {
+        loading.value = false;
+        void reinitMetronicAfterDom();
+      }
     }
   }
 

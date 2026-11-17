@@ -611,7 +611,7 @@ type WeekDayItem = {
 const pinnedYy = ref<number | null>(null);
 const pinnedMnth = ref<number | null>(null);
 // pinpoint(): pinnedYy = store.yy; pinnedMnth = store.mnth
-// turnback(): store.gotoYyMnth(pinnedYy, pinnedMnth)
+// turnback(): 저장 기간의 달력 표시 연월을 맞추고 viewType별 route query로 복귀한다.
 ```
 
 ---
@@ -897,7 +897,7 @@ Keep 등록 모달 자체의 화면 계약은 [Prospective 화면 스펙](../pro
 | 2. 주간 | 주간 TODAY 버튼 | ✓ 공통 TODAY 버튼 (`store.gotoToday()`) |
 | 2. Pinpoint | 핀 고정 버튼 | ✓ `pinpoint()` → `asideStore.setPinpoint` |
 | 2. Pinpoint | 고정 yy/mnth 표시 | ✓ `pinnedYy` / `pinnedMnth` + 되돌리기 UI |
-| 2. Pinpoint | 돌아가기 버튼 | ✓ `turnback()` — 고정된 yy/mnth 로 이동 (`gotoYyMnth`) |
+| 2. Pinpoint | 돌아가기 버튼 | ✓ `turnback()` — 저장 기간의 달력 표시 연월과 viewType별 route query 복원 |
 | 3. 엔트리 필터 | TAGCLOUD 토글 | ✓ 구현 |
 | 3. 엔트리 필터 | DIARIES 토글 | ✓ 구현 |
 | 3. 엔트리 필터 | CHAPTER PREFIXES (체크박스, DIARY·NOTE 공용 개인 목록) | ✓ |
@@ -970,6 +970,16 @@ Keep 등록 모달 자체의 화면 계약은 [Prospective 화면 스펙](../pro
 - 컨트롤 바·고급 필터·유형/키워드/태그 입력·꿈 상태와 OR 안내·입력 힌트·확정 전 입력 안내·배지 제거 tooltip·카테고리 선택·카테고리 선택 대기 안내·조건 요약·결과 상태 라벨·검색 전 안내와 조건 추가 CTA·빈 결과 조건 수정 CTA·로딩/빈 결과·갱신 중 안내·결과 요약·일자 새 창 tooltip과 결과 건수·연월 구분선·날짜별 결과 건수는 현재 locale의 클라이언트 카탈로그를 사용한다. locale 변경은 URL query·검색 조건·정렬·태그 선택·결과 목록을 변경하지 않는다.
 - 검색 결과/엔트리 상세 조회 실패, 태그 선택·검색 조건 검증, 중복 조건 안내, 복사 대상 없음과 복사 성공/실패 알림도 현재 locale의 클라이언트 카탈로그를 사용한다. 클립보드와 TXT 본문은 「엔트리 복사」·TXT 내보내기의 출력 포맷 계약을 따른다.
 - 각 검색 결과 행의 복사 버튼은 해당 엔트리 하나만 같은 포맷으로 복사한다.
+
+### 일간·주간 기간 복원과 aside 동기화
+
+✓ 일간 URL의 `stdrdDt`를 복원할 때 해당 날짜의 연월을, 주간 URL의 `weekStartDt`를 복원할 때 주 시작일의 연월을 목록 조회 전에 journal store에 반영한다. 본문 기간 복원은 aside 달력 표시 연월도 이 연월로 맞춘다. 주간 선택일이 복원한 주 밖이면 주 시작일을 선택하고, 같은 주에 속한 사용자 선택일은 유지한다. Pinpoint 복귀는 저장한 연월도 반영하므로 같은 URL에서 aside 표시 월만 이동한 경우에도 저장 기간의 달력으로 돌아온다. 필터와 Pinpoint 저장 스냅샷은 유지한다.
+
+✓ 본문 조회 연월은 `journalStore.yy/mnth`, aside 달력 표시 연월은 `journalAsideStore.calendarYy/calendarMnth`가 소유한다. 일간의 달력 연월 탐색은 표시 연월만 변경한다. 날짜·주·뷰 이동은 달력을 조회 연월에 맞추며, 같은 날짜 선택·TODAY·Pinpoint 복귀도 달력 표시를 맞춘다. aside 닫기·재열기는 탐색 월을 유지한다. 필터 재조회는 현재 일간 기준일을 전송한다. Pinpoint 저장과 뷰 전환은 본문 조회 기간을 기준으로 한다. 공휴일 조회는 달력 표시 연월을 사용한다.
+
+✓ 날짜 기간 해석은 `journalPeriod.resolveJournalPeriod`, 상태 반영은 `applyJournalPeriod`가 담당한다. 일간·주간·월간·달력의 최초 표시와 저장 후 재조회는 `refreshJournalDaysForRoute`에서 같은 기간을 해석·반영하고 목록을 한 번 조회한다. URL 생성은 `journalPeriodRoute`를 사용하고, aside 표시 월 탐색·라우팅·HTTP·스크롤은 각 호출자가 담당한다.
+
+✓ 일자 목록 조회는 보기 타입 전체에서 마지막으로 시작한 요청만 목록·오류·로딩 종료·메뉴 재바인딩을 반영한다. 미니 달력 공휴일 조회도 마지막 요청만 결과 또는 실패 시 빈 목록을 반영한다. 이전 요청의 성공·실패는 로그를 남기고 상태 반영을 생략한다. HTTP 요청 횟수와 재시도 정책은 유지한다.
 
 ### 결산 요약·리뷰 인라인 태그
 

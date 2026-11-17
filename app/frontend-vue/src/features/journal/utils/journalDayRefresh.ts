@@ -1,9 +1,10 @@
 /**
  * 저널 일자 목록 갱신 — 현재 라우트·보기 타입에 맞는 fetchDays 파라미터를 구성한다.
- * journal-daily 에서 stdrdDt 없이 fetchDays() 를 호출하면 store.yy/mnth(오늘 월) 기준으로 재조회되어
- * 사용자가 보던 날짜와 어긋난다.
+ * 일간 조회는 현재 라우트의 stdrdDt와 파생 연월을 함께 반영하여
+ * 사용자가 보던 날짜를 유지한다.
  */
 
+import { applyJournalPeriod, dailyPeriod, resolveJournalPeriod, type JournalPeriodState } from "./journalPeriod";
 import type { RouteLocationNormalizedLoaded } from "vue-router";
 import type { JournalViewType } from "@/features/journal/stores/journal";
 
@@ -20,26 +21,10 @@ export type JournalDayFetchParams = {
  * JournalDayDaily.load 와 동일한 규칙.
  */
 export function buildDailyFetchParams(stdrdDt: string): JournalDayFetchParams {
-  const trimmed = stdrdDt.trim();
-  return {
-    viewType: "DAILY",
-    stdrdDt: trimmed,
-    yy: parseInt(trimmed.slice(0, 4), 10),
-    mnth: parseInt(trimmed.slice(5, 7), 10),
-  };
+  return dailyPeriod(stdrdDt);
 }
 
-function resolveDailyStdrdDt(
-  route: Pick<RouteLocationNormalizedLoaded, "query">,
-  fallbackStdrdDt?: string,
-): string | undefined {
-  const fromQuery = route.query.stdrdDt;
-  if (typeof fromQuery === "string" && fromQuery.trim()) return fromQuery.trim();
-  if (fallbackStdrdDt?.trim()) return fallbackStdrdDt.trim();
-  return undefined;
-}
-
-type JournalStoreRefreshTarget = {
+type JournalStoreRefreshTarget = JournalPeriodState & {
   setViewType: (vt: JournalViewType) => void;
   fetchDays: (params?: JournalDayFetchParams) => Promise<void>;
 };
@@ -56,30 +41,11 @@ export async function refreshJournalDaysForRoute(
   route: Pick<RouteLocationNormalizedLoaded, "name" | "query">,
   fallbackStdrdDt?: string,
 ): Promise<void> {
-  const name = route.name;
-
-  if (name === "journal-weekly") {
-    store.setViewType("WEEKLY");
-    await store.fetchDays({ viewType: "WEEKLY" });
+  const period = resolveJournalPeriod(route, store, fallbackStdrdDt);
+  if (!period) {
+    await store.fetchDays();
     return;
   }
-
-  if (name === "journal-monthly") {
-    store.setViewType("LIST");
-    await store.fetchDays({ viewType: "LIST" });
-    return;
-  }
-
-  if (name === "journal-daily" || name === "journal-daily-tab") {
-    const stdrdDt = resolveDailyStdrdDt(route, fallbackStdrdDt);
-    store.setViewType("DAILY");
-    if (stdrdDt) {
-      await store.fetchDays(buildDailyFetchParams(stdrdDt));
-    } else {
-      await store.fetchDays({ viewType: "DAILY" });
-    }
-    return;
-  }
-
-  await store.fetchDays();
+  applyJournalPeriod(store, period);
+  await store.fetchDays(period);
 }

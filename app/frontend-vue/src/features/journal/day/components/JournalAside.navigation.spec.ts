@@ -173,6 +173,38 @@ describe("월간 aside 날짜 달력과 월 선택", () => {
     expect(router.currentRoute.value.query).toMatchObject({ yy: "2023", mnth: "12" });
   });
 
+  it.each(["성공", "실패"])("달력을 떠난 이전 %s 응답은 다시 열었을 때 표시를 바꾸지 않는다", async (outcome) => {
+    const stale = "2024-02-13";
+    const current = "2024-02-19";
+    type HolidayResponse = { data: { rsltObj: string[] } };
+    let resolveOld!: (result: HolidayResponse) => void;
+    let rejectOld!: (error: Error) => void;
+    let resolveCurrent!: (result: HolidayResponse) => void;
+    let reads = 0;
+    const pendingOld = new Promise<HolidayResponse>((resolve, reject) => { resolveOld = resolve; rejectOld = reject; });
+    const pendingCurrent = new Promise<HolidayResponse>((resolve) => { resolveCurrent = resolve; });
+    vi.mocked(axios.get).mockImplementation(async (url) => {
+      if (url !== "/api/schedule/holidays") return { data: {} };
+      return ++reads === 1 ? pendingOld : pendingCurrent;
+    });
+    await router.push({ name: "journal-daily-tab", query: { stdrdDt: FIXTURE_DAY } }); await flushUi();
+    expect(reads).toBe(1);
+    await router.push({ name: "journal-meta" }); await flushUi();
+    expect(el.querySelector(".journal-aside-mini-calendar")).toBeNull();
+    expect(reads).toBe(1);
+    if (outcome === "성공") resolveOld({ data: { rsltObj: [stale] } });
+    else rejectOld(new Error("합성 이전 달력 오류"));
+    await flushUi();
+    await router.push({ name: "journal-weekly" }); await flushUi();
+    expect(reads).toBe(2);
+    expect(day(stale).classList.contains("is-holiday")).toBe(false);
+    expect(day(FIXTURE_HOLIDAY).classList.contains("is-holiday")).toBe(true);
+    resolveCurrent({ data: { rsltObj: [current] } });
+    await flushUi();
+    expect(day(current).classList.contains("is-holiday")).toBe(true);
+    expect(day(FIXTURE_HOLIDAY).classList.contains("is-holiday")).toBe(false);
+  });
+
   it.each(["DAILY", "WEEKLY", "CAL", "META"])("%s의 기존 날짜·월 네비게이션은 유지한다", async (viewType) => {
     const names: Record<string, string> = { DAILY: "journal-daily-tab", WEEKLY: "journal-weekly", CAL: "journal-calendar", META: "journal-meta" };
     await router.push({ name: names[viewType], query: { stdrdDt: FIXTURE_DAY } }); await flushUi();
