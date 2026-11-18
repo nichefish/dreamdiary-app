@@ -34,7 +34,7 @@
     <!-- JournalEntryRegistModal: App.vue global mount (chat RAG source deep-link) -->
     <ProspectiveKeepRegistModal />
     <JournalDayMetaModal />
-    <CommentRegistModal />
+    <CommentRegistModal @saved="refreshAfterCommentSaved" />
     <CommentListModal />
     <HistoryModal @success="onHistorySuccess" />
     <RelatedContentAddModal />
@@ -64,7 +64,8 @@ import JournalChapterRegistModal from "../chapter/modals/JournalChapterRegistMod
 import JournalReflectionRegistModal from "../reflection/modals/JournalReflectionRegistModal.vue";
 import ProspectiveKeepRegistModal from "@/features/prospective/keep/modals/ProspectiveKeepRegistModal.vue";
 import JournalDayMetaModal from "./modals/JournalDayMetaModal.vue";
-import CommentRegistModal from "../shared/modals/CommentRegistModal.vue";
+import CommentRegistModal from "@/features/attachable/CommentRegistModal.vue";
+import { useJournalCommentRefresh } from "@/features/journal/shared/composables/useJournalCommentRefresh";
 import CommentListModal from "@/features/attachable/CommentListModal.vue";
 import HistoryModal from "@/features/attachable/HistoryModal.vue";
 import RelatedContentAddModal from "../shared/modals/RelatedContentAddModal.vue";
@@ -89,4 +90,6 @@ provideJournalReflectionDefaultCollapsed(() => journalStore.reflectionDefaultCol
 function onHistorySuccess(): void {
   void refreshJournalEntryHostForRoute(journalStore, threadStore, route);
 }
+
+const { refreshAfterCommentSaved } = useJournalCommentRefresh();
 </script>

@@ -52,7 +52,7 @@ export interface BoardPostDto {
   content?: string;
   markdownContent?: string;
   tag?: BoardTagCmpstn;
-  comment?: { cnt?: number; list?: Array<{ id?: number; markdownContent?: string }> };
+  comment?: { cnt?: number; list?: Array<{ id?: number; content?: string; markdownContent?: string }> };
   file?: { fileGroupId?: number };
   hasFiles?: boolean;
   createdByNm?: string;
@@ -467,6 +467,22 @@ export const useBoardPostStore = defineStore("boardPost", () => {
     return loadDetail(id, surface);
   }
 
+  /** 댓글 저장 대상과 일치하는 현재 목록·열린 상세를 페이지·검색 조건·상세 표면을 유지해 갱신한다. */
+  async function refreshAfterComment(refId: number, refContentType: string): Promise<void> {
+    const refreshes: Promise<unknown>[] = [];
+    if (boardKey.value === refContentType) {
+      refreshes.push(fetchList(currentPage.value));
+    }
+    if (detailOpen.value && detailModel.value?.id === refId && detailModel.value.contentType === refContentType) {
+      refreshes.push(refreshOpenDetail());
+    }
+    if (refreshes.length === 0) {
+      console.warn("[boardPost] comment refresh skipped: target is outside the current host", { refId, refContentType });
+      return;
+    }
+    await Promise.all(refreshes);
+  }
+
   /** 활성 상세 표면을 닫고 진행 중인 이전 요청을 무효화한다. */
   function closeDetail() {
     detailRequestToken += 1;
@@ -518,6 +534,7 @@ export const useBoardPostStore = defineStore("boardPost", () => {
     openDetail,
     openDetailPage,
     refreshOpenDetail,
+    refreshAfterComment,
     closeDetail,
   };
 });

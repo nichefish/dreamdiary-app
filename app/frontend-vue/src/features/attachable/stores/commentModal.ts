@@ -3,6 +3,12 @@ import { defineStore } from "pinia";
 import axios from "axios";
 import { assertAuthenticatedBeforeModal } from "@/shared/auth/sessionPing";
 
+/** 댓글 저장 성공 시 호스트가 갱신할 대상. */
+export interface CommentSavedTarget {
+  refId: number;
+  refContentType: string;
+}
+
 /** 댓글 목록 항목 */
 export interface CommentListItem {
   id: number | string;

@@ -68,18 +68,14 @@ import { ref, watch, onMounted } from "vue";
 import RichEditor from "@/shared/ui/editor/RichEditor.vue";
 import { Modal } from "bootstrap";
 import axios from "axios";
-import { useCommentModalStore } from "@/features/attachable/stores/commentModal";
-import { useJournalStore } from "@/features/journal/stores/journal";
+import { useCommentModalStore, type CommentSavedTarget } from "@/features/attachable/stores/commentModal";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
-import { useRoute } from "vue-router";
-import { refreshJournalEntryHostForRoute } from "@/features/journal/utils/journalEntryHostRefresh";
-import { useJournalThreadStore } from "@/features/journal/stores/journalThread";
+
+/** 저장 성공 후 대상 화면의 재조회는 호스트가 담당한다. */
+const emit = defineEmits<{ saved: [target: CommentSavedTarget] }>();
 
 const commentStore = useCommentModalStore();
-const journalStore = useJournalStore();
-const threadStore = useJournalThreadStore();
 const { t } = useLocaleStore();
-const route = useRoute();
 
 const modalEl = ref<HTMLElement | null>(null);
 const submitting = ref(false);
@@ -126,6 +122,10 @@ async function submit() {
 
   submitting.value = true;
   try {
+    const savedTarget: CommentSavedTarget = {
+      refId: commentStore.commentRefId,
+      refContentType: commentStore.commentRefContentType,
+    };
     const fd = new FormData();
     if (commentStore.commentId) fd.append("id", String(commentStore.commentId));
     fd.append("refId", String(commentStore.commentRefId));
@@ -143,10 +143,7 @@ async function submit() {
         message: res.data?.message,
         successFallback: isModify ? t("common.result.modified") : t("common.result.registered"),
       });
-      void refreshJournalEntryHostForRoute(journalStore, threadStore, route);
-      if (commentStore.commentRefContentType === "JOURNAL_THREAD") {
-        void threadStore.fetchList(threadStore.currentPage);
-      }
+      emit("saved", savedTarget);
     } else {
       void swalAjaxResult({
         rslt: false,

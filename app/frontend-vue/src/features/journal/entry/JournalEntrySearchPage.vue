@@ -481,7 +481,7 @@
       @success="onEntrySaveSuccess"
     />
     <JournalReflectionRegistModal />
-    <CommentRegistModal />
+    <CommentRegistModal @saved="refreshAfterCommentSaved" />
     <CommentListModal />
     <HistoryModal @success="onHistorySuccess" />
     <RelatedContentAddModal />
@@ -522,7 +522,8 @@ import {
 import JournalEntryItem from "./components/JournalEntryItem.vue";
 import JournalEntryRegistModal from "./modals/JournalEntryRegistModal.vue";
 import JournalReflectionRegistModal from "../reflection/modals/JournalReflectionRegistModal.vue";
-import CommentRegistModal from "../shared/modals/CommentRegistModal.vue";
+import CommentRegistModal from "@/features/attachable/CommentRegistModal.vue";
+import { useJournalCommentRefresh } from "@/features/journal/shared/composables/useJournalCommentRefresh";
 import CommentListModal from "@/features/attachable/CommentListModal.vue";
 import HistoryModal from "@/features/attachable/HistoryModal.vue";
 import RelatedContentAddModal from "../shared/modals/RelatedContentAddModal.vue";
@@ -1147,6 +1148,8 @@ onScopeDispose(unregisterSearchHost);
 onMounted(() => {
   if (!hasSearchConditions.value) void openConditionEditor();
 });
+
+const { refreshAfterCommentSaved } = useJournalCommentRefresh();
 </script>
 
 <style scoped>
