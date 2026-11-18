@@ -850,3 +850,7 @@ if (confirmed && !isAuthPopupRoute(route.name)) {
 **저장 유일성**: `journal_setting`의 `(scope, scope_key)` 조합은 유일하다. `ADMIN/GLOBAL` 행은 전역 정책, `USER/username` 행은 사용자 정책을 담당한다.
 
 **동작**: `JournalEntryService.postRegist`/`postModify`에서 `JournalSettingService.isEmbeddingEnabled()` 확인 후 queue 적재를 조건부 실행한다. 기동 sync(`DreamdiaryInitializer`), Admin Sync Entries(`JournalEntryEmbeddingSyncJobService.startSync`), 임베딩 워커 스케줄러도 같은 플래그를 본다. Reflection은 임베딩 대상이 아니라 적용되지 않는다. 설정 변경은 즉시 반영(재시작 불필요). 임베딩 기본값은 ON이다. `/my/journal`은 사용자 기본 진입 화면을 조회·저장한다. 제품 화면 URL `/app/journal/day/home`은 현재 활성 프론트엔드의 `/vue-app/journal/day/home`으로 연결되고, Vue 내부 `/journal/day/home` route는 서버 확정값을 `journal-daily-tab`·`journal-weekly`·`journal-monthly` route로 해석한다. 설정 조회 실패나 지원하지 않는 값은 DAILY로 보정하지 않고 앱 런타임 오류로 표시한다.
+
+### 결산 요약·리뷰 태그 설정
+
+결산 목록 카드와 상세 요약의 태그 클릭은 `JOURNAL_ANNUAL`, 리뷰 태그 클릭은 `JOURNAL_ANNUAL_REVIEW`로 공통 태그 메뉴를 연다. 이 메뉴는 「태그 설정」 한 항목을 제공하고 같은 타입의 프로필을 조회·저장·삭제한다. 프로필 표시 이름은 현재 locale의 결산·결산 리뷰 카탈로그를 사용한다. 태그 ID가 없으면 메뉴 열기를 차단하고 경고를 기록한다. 요약·리뷰의 인라인 표시는 태그 ID·이름·분류를 사용하며, 프로필 편집 결과는 프로필 모달의 저장 상태로 반영한다. 일자·일기·꿈 태그의 검색·설정 메뉴와 저장 후 태그 행 갱신은 각 타입의 현재 계약을 유지한다.

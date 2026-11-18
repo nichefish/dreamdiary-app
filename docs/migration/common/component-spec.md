@@ -113,6 +113,7 @@ Vue SPA는 빌드가 성공했더라도 라우팅, 동적 import, 렌더링, 전
 | 화면 | 항목 |
 |---|---|
 | 저널 (`useJournalTagMenu`) | 검색 → (검색 팝업 안에서만) 검색에 추가 → 태그 설정 |
+| 결산 요약·리뷰 (`useAnnualTagMenu`) | 태그 설정 (결산·결산 리뷰 타입별 프로필) |
 | Keep (`KeepPage`) | 목록 필터 토글 → 태그 설정 |
 | 게시판 (`BoardPostList`) | 목록 필터 토글 → 태그 설정 |
 

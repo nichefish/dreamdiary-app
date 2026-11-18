@@ -54,7 +54,7 @@
               v-html="store.annualDetail.markdownContent"
             ></div>
             <!--begin::요약 태그-->
-            <!-- TODO: 태그 클릭 → JournalDayTagService 연동 미구현 (Sub-2 범위 외) -->
+            <!-- 결산 태그 클릭은 결산 타입의 프로필 설정 메뉴를 연다. -->
             <div v-if="hasSummaryTags" class="mt-2 ms-5 mt-3">
               <i class="bi bi-tag"></i>
               <TagChip
@@ -62,6 +62,8 @@
                 :key="String(tag.tagId) + ':' + tag.name"
                 :name="tag.name"
                 :ctgr="tag.ctgr"
+                clickable
+                @click="openAnnualTagMenu($event, tag, 'JOURNAL_ANNUAL')"
               />
             </div>
             <!--end::요약 태그-->
@@ -99,6 +101,8 @@
                       :key="String(tag.tagId) + ':' + tag.name"
                       :name="tag.name"
                       :ctgr="tag.ctgr"
+                      clickable
+                      @click="openAnnualTagMenu($event, tag, 'JOURNAL_ANNUAL_REVIEW')"
                     />
                   </div>
                   <!--end::리뷰 태그-->
@@ -386,6 +390,7 @@ import { useJournalTagMenu } from "@/features/journal/shared/composables/useJour
 import type { AnnualSection, AnnualEntryDto, AnnualTagItem, JournalAnnualReviewDto } from "@/features/journal/stores/journalAnnual";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import TagChip from "@/shared/ui/tag/TagChip.vue";
+import { useAnnualTagMenu } from "@/features/journal/shared/composables/useAnnualTagMenu";
 import { getWeekDayStr } from "@/features/journal/utils/journalDate";
 import { hasDreamerName } from "@/features/journal/utils/journalDream";
 import JournalPeriodThreadSummary from "@/features/journal/day/components/JournalPeriodThreadSummary.vue";
@@ -394,6 +399,7 @@ import TagCloud from "@/shared/ui/tag/TagCloud.vue";
 const route = useRoute();
 const store = useJournalAnnualStore();
 const { t } = useLocaleStore();
+const { openAnnualTagMenu } = useAnnualTagMenu();
 const { openJournalTagMenu } = useJournalTagMenu();
 
 const yy = computed(() => Number(route.params.yy));
