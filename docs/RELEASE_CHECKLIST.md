@@ -13,7 +13,7 @@
 - [ ] detour/churn 커밋 스쿼시 — 같은 문제를 해결한 설계 선회·반복 수정·임시 계측을 결론 커밋으로 압축하고, 독립적으로 되돌릴 변화는 별도 MILESTONE으로 남긴다.
 - [ ] squash 전 복구 참조와 tree object ID를 기록하고, squash 후 tree object ID 동일성과 `git diff <backup-ref> HEAD` = 0으로 내용 무변경을 검증한다.
 - [ ] MILESTONE 커밋 메시지에 최종 결과·사용자 효과·핵심 계약·유효한 실측값을 보존한다.
-- [ ] 커밋 메시지 한글 규칙(`AGENTS.md` §10) 준수 — 영문 subject·빈 메시지 reword. Conventional Commits 타입 접두사·스코프·식별자는 원문 유지.
+- [ ] 커밋 메시지 한글 규칙([프로젝트 특약](PROJECT_RULES.md) §9) 준수 — 영문 subject·빈 메시지 reword. Conventional Commits 타입 접두사·스코프·식별자는 원문 유지.
 - [ ] (선택) 전용 version-bump 커밋 — 과거 리추얼: `chore: bump to X`.
 - [ ] 백업 브랜치는 전 게이트 통과 후 정리한다(그 전엔 남겨 둔다).
 
