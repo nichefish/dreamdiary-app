@@ -59,8 +59,9 @@ public class BoardPostEntity
     /* ----- */
 
     /** 게시판 정의 정보 */
-    @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "content_type", referencedColumnName = "board_key", insertable = false, updatable = false)
+    @Fetch(FetchMode.SELECT)
     @NotFound(action = NotFoundAction.IGNORE)
     @Comment("board account")
     private BoardEntity boardInfo;

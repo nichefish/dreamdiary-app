@@ -58,15 +58,17 @@ public class JournalThreadEntryEntity
     private Integer sortOrder;
 
     /** 소속 스레드. 목록 조회 시 제목을 함께 내리기 위한 읽기 전용 조인. */
-    @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "thread_id", referencedColumnName = "id", insertable = false, updatable = false)
+    @Fetch(FetchMode.SELECT)
     @NotFound(action = NotFoundAction.IGNORE)
     @Comment("journal thread")
     private JournalThreadSmpEntity journalThread;
 
     /** 소속 엔트리. 스레드 상세에서 엔트리 정보를 함께 내리기 위한 읽기 전용 조인. */
-    @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "entry_id", referencedColumnName = "id", insertable = false, updatable = false)
+    @Fetch(FetchMode.SELECT)
     @NotFound(action = NotFoundAction.IGNORE)
     @Comment("journal entry")
     private JournalEntrySmpEntity journalEntry;
