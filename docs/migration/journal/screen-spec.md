@@ -477,9 +477,9 @@
 
 `JournalThreadList.vue`의 말머리 탭(`전체`·`말머리 없음`)·관리 버튼·관리 모달 제목, 라이프사이클 필터·제목 placeholder·태그 빈 상태와 조회 실패, 등록 버튼·테이블 헤더·빈 상태·댓글 목록·컨텍스트 메뉴(수정·이력·라이프사이클·삭제) 문구는 현재 locale의 클라이언트 카탈로그를 사용한다. 목록 조회 실패(`journal.thread.list.load.failure`)는 테이블에 표시하며 정상 빈 목록(`journal.thread.empty`)과 구분한다. 목록 행 선두는 카테고리 배지 몫이라, 라이프사이클(진행중 등) 배지는 제목·메타(개수·기간·댓글) 뒤=댓글 버튼 뒤·태그 줄 앞(`ms-2`)에 표시한다.
 
-`JournalThreadLayout.vue`는 목록 말머리 탭과 등록·수정이 공유할 활성 Prefix 선택지를 콘텐츠 타입별 공통 store에서 조회한다. 말머리 관리 모달의 등록·수정·활성 변경 성공 시 해당 `contentType` 캐시를 무효화하고 목록 화면이 즉시 선택지와 목록을 서버 확정 상태로 다시 조회한다(변경 전: `journalThread` store의 최초 정상 조회가 세션 동안 고정되어 관리 변경 뒤에도 이전 옵션을 표시). 등록·수정은 단일 말머리 select와 nullable `prefixId`를 사용한다. 비활성 과거 Prefix는 옵션에서 제외하되 목록·상세 DTO의 이름·색으로 계속 표시한다. Prefix 조회 실패는 목록 검색 카드와 편집 폼에 현재 locale 오류를 표시하며, 이때 말머리 탭 행은 `전체`·`말머리 없음`만 표시한다. 개인 말머리 목록은 `(user, content_type)`로 분리되므로 `/api/my/prefixes` 계열(옵션 조회·빠른 추가·관리) 호출은 `contentType` 파라미터를 요구하며, 스레드 문맥은 `JOURNAL_THREAD`를 보낸다. UI의 단일 select·nullable `prefixId` 계약은 그대로이고, 저장 시 서버가 이를 attachable 연결(`prefix_content`)로 흡수한다(콘텐츠는 prefix FK를 직접 두지 않는다).
+`JournalThreadLayout.vue`는 목록 말머리 탭과 등록·수정이 공유할 활성 Prefix 선택지를 콘텐츠 타입별 공통 store에서 조회한다. 말머리 관리 모달의 등록·수정·활성 변경 성공 시 해당 `contentType` 캐시를 무효화하고 목록 화면이 즉시 선택지와 목록을 서버 확정 상태로 다시 조회한다(변경 전: `journalThread` store의 최초 정상 조회가 세션 동안 고정되어 관리 변경 뒤에도 이전 옵션을 표시). 등록·수정은 단일 말머리 select와 nullable `prefixId`를 사용한다. 비활성 과거 Prefix는 옵션에서 제외하되 목록·상세 DTO의 이름·색으로 계속 표시한다. Prefix 조회 실패는 목록 검색 카드와 편집 폼에 현재 locale 오류를 표시하며, 이때 말머리 탭 행은 `전체`·`말머리 없음`만 표시한다. 개인 말머리 목록은 `(user, content_type)`로 분리되므로 `/api/my/prefixes` 계열(옵션 조회·관리) 호출은 `contentType` 파라미터를 요구하며, 스레드 문맥은 `JOURNAL_THREAD`를 보낸다. UI의 단일 select·nullable `prefixId` 계약은 그대로이고, 저장 시 서버가 이를 attachable 연결(`prefix_content`)로 흡수한다(콘텐츠는 prefix FK를 직접 두지 않는다).
 
-공용 편집 폼은 Prefix 이름 빠른 추가를 제공하고 생성 성공 시 서버 옵션 재조회와 현재 선택 반영을 마친다. 전체 관리는 스레드 목록 말머리 탭 행의 `말머리 관리` 버튼이 담당하며, 내 설정 `/my/prefixes`에는 스레드 대상 행을 두지 않는다.
+공용 편집 폼은 말머리 select 옆의 `말머리 관리` 버튼으로 기존 개인 말머리 관리 모달을 연다. 관리 성공 후 선택지만 재조회하고 현재 선택값·작성 중인 제목·본문과 에디터를 유지한다. 비활성화된 현재 선택은 사용 중지 표시와 함께 ID를 보존한다. 관리 모달을 닫으면 같은 페이지 또는 등록·수정 모달의 편집을 이어간다. 스레드 목록 말머리 탭 행에서도 같은 관리 모달을 열며, 내 설정 `/my/prefixes`에는 스레드 대상 행을 두지 않는다.
 
 스레드 삭제 확인·성공·실패 fallback은 현재 locale의 클라이언트 카탈로그를 사용한다. 삭제 API의 서버 `message`가 있으면 우선 표시하고, 성공 알림 확인 후 첫 페이지 목록을 다시 조회한다.
 

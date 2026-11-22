@@ -63,7 +63,7 @@ export function createJournalThreadList(deps: JournalThreadListDeps) {
   const prefixOptions = computed<ThreadPrefix[]>(() =>
     personalPrefixOptionsStore.optionsFor("JOURNAL_THREAD") as ThreadPrefix[]
   );
-  /** 말머리 선택지 조회 또는 편집 폼 빠른 추가 오류 */
+  /** 말머리 선택지 조회 오류 */
   const prefixError = ref("");
 
   // ---- 기간별 요약 ----

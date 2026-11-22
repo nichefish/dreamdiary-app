@@ -1,4 +1,4 @@
-import { computed, ref, type Ref, type ComputedRef } from "vue";
+import { computed, ref, type Ref } from "vue";
 import { apiGet, apiPost, apiDelete } from "@/shared/api/client";
 import { assertAuthenticatedBeforeModal } from "@/shared/auth/sessionPing";
 import { swalConfirm, swalAlert, swalRequestError, swalAjaxResult } from "@/shared/utils/swal";
@@ -7,19 +7,16 @@ import { setLifecycle as setAttachableLifecycle } from "@/features/attachable/ap
 import type {
   JournalThreadDto,
   JournalThreadRegistModel,
-  ThreadPrefix,
 } from "@/features/journal/stores/journalThread.types";
 
 export interface JournalThreadDetailDeps {
   t: (key: string) => string;
   fetchList: (page?: number) => Promise<void>;
-  fetchPrefixOptions: () => Promise<void>;
-  prefixOptions: ComputedRef<ThreadPrefix[]>;
   threadList: Ref<JournalThreadDto[]>;
 }
 
 export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
-  const { t, fetchList, fetchPrefixOptions, prefixOptions, threadList } = deps;
+  const { t, fetchList, threadList } = deps;
 
   // ---- 등록/수정 (모달/독립 페이지 공용) ----
 
@@ -75,39 +72,6 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
   const detailRelatedError = ref<string | null>(null);
   /** 상세 전환 중 늦게 도착한 이전 응답을 폐기하기 위한 요청 토큰 */
   let detailRequestToken = 0;
-
-  /**
-   * 스레드 편집 문맥에서 활성 말머리를 빠르게 추가하고 즉시 현재 선택에 반영한다.
-   * 관리 기능 전체는 스레드 목록의 말머리 탭 관리 모달에 두며 이름·정렬 검증의 SSOT는 관리 API다.
-   */
-  async function quickAddPrefix(rawName: string): Promise<ThreadPrefix> {
-    const name = rawName.trim();
-    if (!name) throw new Error(t("user.my.prefixes.name.required"));
-    const sortOrder = prefixOptions.value.reduce(
-      (maximum, prefix) => Math.max(maximum, prefix.sortOrder ?? 0),
-      -1,
-    ) + 1;
-    try {
-      const response = await apiPost<ThreadPrefix>("/api/my/prefixes", {
-        name,
-        color: null,
-        sortOrder,
-      }, {
-        params: { contentType: "JOURNAL_THREAD" },
-      });
-      const created = response.rsltObj;
-      if (!created?.id) {
-        console.error("[journalThread] quickAddPrefix rejected empty response");
-        throw new Error(t("journal.thread.prefix.quick-add.failure"));
-      }
-      await fetchPrefixOptions();
-      if (registModel.value) registModel.value.prefixId = created.id;
-      return created;
-    } catch (error) {
-      console.error("[journalThread] quickAddPrefix failed", { name }, error);
-      throw error;
-    }
-  }
 
   // ---- 등록/수정 액션 ----
 
@@ -188,6 +152,7 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
         id: dto.id,
         contentType: dto.contentType ?? "JOURNAL_THREAD",
         prefixId: dto.prefix?.id ?? dto.prefixId ?? null,
+        prefix: dto.prefix ?? null,
         title: dto.title ?? "",
         content: dto.content ?? "",
       };
@@ -646,7 +611,6 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
   }
 
   return {
-    quickAddPrefix,
     registOpen,
     registSurface,
     registLoading,

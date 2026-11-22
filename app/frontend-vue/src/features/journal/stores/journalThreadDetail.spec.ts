@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { computed, ref } from "vue";
+import { ref } from "vue";
 import axios from "axios";
 import { createJournalThreadDetail, type JournalThreadDetailDeps } from "./journalThreadDetail";
-import type { ThreadPrefix, JournalThreadDto } from "@/features/journal/stores/journalThread.types";
+import type { JournalThreadDto } from "@/features/journal/stores/journalThread.types";
 
 vi.mock("axios", () => ({
   default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
@@ -42,14 +42,11 @@ function fail(message = "실패"): any {
 }
 
 const fetchList = vi.fn().mockResolvedValue(undefined);
-const fetchPrefixOptions = vi.fn().mockResolvedValue(undefined);
 
 function makeStore(overrides: Partial<JournalThreadDetailDeps> = {}) {
   const deps: JournalThreadDetailDeps = {
     t: (key: string) => key,
     fetchList,
-    fetchPrefixOptions,
-    prefixOptions: computed(() => [] as ThreadPrefix[]),
     threadList: ref([]),
     ...overrides,
   };
@@ -70,39 +67,16 @@ afterEach(() => {
   vi.clearAllTimers();
 });
 
-describe("quickAddPrefix", () => {
-  it("말머리를 등록하고 옵션을 재조회한 뒤 현재 선택에 반영한다", async () => {
-    const store = makeStore();
-    // 편집 모델을 열어두어 prefixId 반영 경로를 탄다
-    await store.openRegist();
-    const created: ThreadPrefix = { id: 42, name: "회고", textClassCd: "DEFAULT", textClass: "", sortOrder: 0 } as ThreadPrefix;
-    mockedPost.mockResolvedValueOnce(ok({ rsltObj: created }));
-
-    const result = await store.quickAddPrefix("  회고  ");
-
-    const [url, body, config] = mockedPost.mock.calls[0];
-    expect(url).toBe("/api/my/prefixes");
-    expect((body as { name: string }).name).toBe("회고");
-    expect(config?.params).toEqual({ contentType: "JOURNAL_THREAD" });
-    expect(fetchPrefixOptions).toHaveBeenCalled();
-    expect(store.registModel.value?.prefixId).toBe(42);
-    expect(result.id).toBe(42);
-  });
-
-  it("빈 이름은 요청 없이 throw 한다", async () => {
-    const store = makeStore();
-    await expect(store.quickAddPrefix("   ")).rejects.toThrow("user.my.prefixes.name.required");
-    expect(mockedPost).not.toHaveBeenCalled();
-  });
-
-  it("빈 응답이면 throw 한다", async () => {
-    const store = makeStore();
-    mockedPost.mockResolvedValueOnce(ok({ rsltObj: null }));
-    await expect(store.quickAddPrefix("회고")).rejects.toThrow("journal.thread.prefix.quick-add.failure");
-  });
-});
-
 describe("loadModify", () => {
+  it("비활성 과거 말머리의 ID와 표시 정보를 편집 모델에 보존한다", async () => {
+    const FIXTURE_PREFIX = { id: 201, name: "FIXTURE_INACTIVE_PREFIX", activeYn: "N", sortOrder: 0 };
+    const store = makeStore();
+    mockedGet.mockResolvedValueOnce(ok({ rsltObj: { id: 5, prefix: FIXTURE_PREFIX } }));
+    await store.openModifyPage(5);
+    expect(store.registModel.value).toMatchObject({ prefixId: FIXTURE_PREFIX.id, prefix: FIXTURE_PREFIX });
+    expect(store.registDirty.value).toBe(false);
+  });
+
   it("스레드를 조회해 수정 폼을 채운다", async () => {
     const store = makeStore();
     const dto: Partial<JournalThreadDto> = { id: 5, contentType: "JOURNAL_THREAD", title: "제목", content: "본문" };

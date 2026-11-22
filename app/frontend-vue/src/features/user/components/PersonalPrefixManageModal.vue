@@ -1,5 +1,5 @@
 <template>
-  <!--begin::개인 말머리 관리 모달 — 내 설정 말머리 탭과 저널 스레드 목록이 공유한다.-->
+  <!--begin::개인 말머리 관리 모달 — 내 설정 말머리 탭과 저널 스레드 목록·편집 폼이 공유한다.-->
   <div
     class="modal fade show d-block"
     tabindex="-1"

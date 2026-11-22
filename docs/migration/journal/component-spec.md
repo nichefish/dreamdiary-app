@@ -792,7 +792,7 @@ interface KeepRow {
 
 **데이터·동작**: 두 표면은 `JournalThreadEditorForm`과 `useJournalThreadStore.registModel`을 공유해 nullable 단일 `prefixId`·제목·본문을 편집하고 등록/수정 확인 후 `submitRegist()`를 호출한다. `JournalThreadLayout`의 route 동기화가 `ensurePrefixOptions()`를 호출해 `GET /api/my/prefixes/options`로 활성 옵션을 조회하며 store가 검색·등록·수정에 공유한다. 조회 실패는 빈 선택지로 가장하지 않고 오류를 표시한다. 신규 등록은 목록 툴바에서 모달로 열고 문맥형 상세 수정도 같은 모달을 사용한다. 독립 수정은 `JournalThreadEditPage`를 사용하며 기존 미저장 이탈 보호 계약을 유지한다.
 
-**Prefix 빠른 추가·관리 진입**: 빠른 추가는 `/api/my/prefixes`(개인 목록이 `(user, content_type)`로 분리되어 스레드 문맥은 `contentType=JOURNAL_THREAD` 전달)를 사용하고 현재 최대 정렬값 다음으로 생성한다. 성공하면 옵션을 재조회하고 생성 Prefix를 즉시 선택한다. 중복 이름 등 서버 거부는 메시지로 표시한다. 폼은 선택과 빠른 추가만 제공하고, 전체 관리는 스레드 목록 말머리 탭 행의 `말머리 관리` 버튼(같은 화면 관리 모달)이 담당한다.
+**Prefix 관리 진입**: 공용 폼은 단일 말머리 select 옆에 `말머리 관리` 버튼을 제공한다. 인증 확인 후 기존 `PersonalPrefixManageModal`을 `contentType=JOURNAL_THREAD`로 열어 이름·색·정렬값·활성 상태를 관리한다. 등록·수정 페이지와 모달 모두 편집 폼·에디터·동일한 모델을 유지한다. 관리 성공 시 활성 선택지와 선택한 말머리의 표시 정보만 갱신하며 현재 `prefixId`·작성 중인 제목·본문을 보존한다. 새 항목은 선택지에 추가되고 기존 선택을 유지한다. 현재 선택이 비활성화되면 이름과 사용 중지 상태를 읽기 전용 옵션으로 표시해 ID를 보존한다. 조회 실패는 오류를 표시하고 작성 내용을 유지한다. 관리 모달 안에서 포커스를 순환하고 닫으면 진입 버튼으로 돌린다. 목록의 관리 버튼도 같은 모달을 사용한다.
 
 **i18n**: 모달·페이지 제목, 필드 레이블·제목 placeholder·저장·닫기/취소·확인 문구는 현재 locale의 클라이언트 카탈로그를 사용한다. 저장 결과는 서버 `message`를 우선 표시하고, 서버 메시지가 없을 때 현재 locale의 등록·수정·실패 fallback을 사용한다. 수정·상세 조회 실패 안내도 현재 locale을 사용한다.
 

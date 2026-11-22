@@ -151,47 +151,6 @@ describe("journalThread store 열린 상세 갱신", () => {
     expect(store.prefixError).toBe("");
   });
 
-  it("빠른 추가 Prefix를 서버 옵션으로 재조회하고 현재 선택에 반영한다", async () => {
-    const store = useJournalThreadStore();
-    mockedGet
-      .mockResolvedValueOnce({
-        data: {
-          rsltList: [
-            { id: 11, name: "기존 항목", sortOrder: 3, activeYn: "Y" },
-          ],
-        },
-      })
-      .mockResolvedValueOnce({
-        data: {
-          rsltList: [
-            { id: 11, name: "기존 항목", sortOrder: 3, activeYn: "Y" },
-            { id: 12, name: "새 항목", sortOrder: 4, activeYn: "Y" },
-          ],
-        },
-      });
-    mockedPost.mockResolvedValue({
-      data: { rsltObj: { id: 12, name: "새 항목", sortOrder: 4, activeYn: "Y" } },
-    });
-    await store.ensurePrefixOptions();
-    store.openRegist();
-
-    await store.quickAddPrefix(" 새 항목 ");
-
-    expect(mockedPost).toHaveBeenCalledWith(
-      "/api/my/prefixes",
-      {
-        name: "새 항목",
-        color: null,
-        sortOrder: 4,
-      },
-      {
-        params: { contentType: "JOURNAL_THREAD" },
-      },
-    );
-    expect(store.prefixOptions.map((prefix) => prefix.id)).toEqual([11, 12]);
-    expect(store.registModel?.prefixId).toBe(12);
-  });
-
   it("수정 상세 응답이 비었거나 다른 ID면 불완전한 편집 표면을 닫는다", async () => {
     const store = useJournalThreadStore();
     mockedGet.mockResolvedValue({
