@@ -1,5 +1,5 @@
 <template>
-  <!--begin::미니 달력 (일간 view aside 전용)-->
+  <!--begin::미니 달력 (일간·주간·월간 목록 aside 공용)-->
   <div class="journal-aside-mini-calendar">
     <!--begin::요일 헤더-->
     <div class="mini-cal-header">
@@ -19,6 +19,7 @@
         <button
           v-if="cell.day > 0"
           type="button"
+          :disabled="disabled"
           :class="['mini-cal-cell mini-cal-day', {
             'is-in-week': isInWeek(cell.dateStr),
             'is-selected': cell.dateStr === selectedDate,
@@ -58,6 +59,8 @@ const props = defineProps<{
   year: number;
   month: number;
   selectedDate: string;
+  /** 목록 조회 중 날짜 선택을 잠근다. 미지정 시 기존과 같이 선택할 수 있다. */
+  disabled?: boolean;
   /** 주간 모드에서 하이라이트할 주의 시작일('YYYY-MM-DD', 월요일). 미지정 시 주 범위 하이라이트 없음. */
   weekStart?: string;
   /** 공휴일 날짜 문자열 배열 ('YYYY-MM-DD'). 해당 날짜를 빨간색으로 표시한다. */
@@ -219,6 +222,11 @@ const calendarCells = computed<CalendarCell[]>(() => {
 
 .mini-cal-day:hover {
   background-color: var(--bs-gray-200);
+}
+
+.mini-cal-day:disabled {
+  cursor: wait;
+  opacity: 0.5;
 }
 
 .mini-cal-day.is-in-week {

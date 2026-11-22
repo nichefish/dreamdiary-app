@@ -111,16 +111,18 @@ function toggleSort() {
 
 ### 20. `JournalAsideYyMnthSection` (어사이드 연월·주간·핀포인트)
 
-**현재 Vue 동등**: ✓ 구현완료 — 연도 select + 월 그리드/TODAY + 주간 네비게이터 + Pinpoint (`JournalAside.vue`)
+**현재 Vue 동등**: ✓ 구현완료 — 연도 select + 월간 날짜 달력·월 제목 드롭다운 + CAL/META 월 그리드 + TODAY·주간 네비게이터·Pinpoint (`JournalAside.vue`)
 
 **3개 sub-block 요약**:
 
 **Sub-block 1 — 연도 select + 월 그리드 + 이전/다음 화살표**:
-- 연도: `<select class="form-select form-select-sm">` — `:value="store.yy"` / `onYyChange` — 2010년~현재 역순 목록
-- 월: 1~12 버튼 그리드 — `store.gotoYyMnth(store.yy, m)` 호출.
-- 이전 월 화살표: `<i class="bi bi-caret-left fs-2">` — `store.navigateMonth(-1)` 호출
-- 다음 월 화살표: `<i class="bi bi-caret-right fs-2">` — `store.navigateMonth(1)` 호출
-- TODAY 버튼: `btn btn-sm btn-outline btn-light-info blink-slow` — `store.gotoToday()` 호출
+- 연도: `<select class="form-select form-select-sm">` — `:value="asideStore.calendarYy"` / `onYyChange` — 2010년~현재 역순 목록
+- 월간 LIST: 월 제목 버튼은 같은 상단 위치에서 Bootstrap 드롭다운을 연다. 메뉴의 1~12월은 3열 그리드이며 선택 시 `gotoYyMnth(asideStore.calendarYy, m)`를 호출한다. 메뉴는 절대 위치로 표시해 열고 닫아도 주변 좌표를 유지한다. 외부 클릭·Escape·선택으로 닫으며 제거 시 Dropdown 인스턴스를 정리한다.
+- 월간 LIST의 본문은 `JournalAsideMiniCalendar`다. 날짜 클릭은 월간 선택일을 강조하고 현재 일자 카드로 스크롤하며 URL·필터·월간 목록을 재조회하지 않는다. 조회 중 날짜 버튼은 `disabled`이고, 목록에 없는 일자는 안내한다. 날짜 헤더는 현재 sticky 툴바 높이·상단 offset을 반영해 보이도록 스크롤한다.
+- CAL/META: 기존 1~12월 버튼 그리드 — `gotoYyMnth(asideStore.calendarYy, m)` 호출.
+- 이전 월 화살표: `<i class="bi bi-caret-left fs-2">` — `navigateMonth(-1)` 호출
+- 다음 월 화살표: `<i class="bi bi-caret-right fs-2">` — `navigateMonth(1)` 호출
+- TODAY 버튼: `btn btn-sm btn-outline btn-light-info blink-slow` — `gotoToday()` 호출
 
 **Sub-block 2 — Week 네비게이터** ✓ 구현:
 ```typescript

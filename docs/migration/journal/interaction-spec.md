@@ -199,11 +199,11 @@ const weekRangeLabel = computed(() => {
 - 목록 렌더 완료 후 선택한 날짜(`val`)에 해당하는 `#journal-day-{val}` 카드로 `scrollIntoView({ behavior: "smooth", block: "start" })`.
 - 구현: 숨긴 `<input type="date">` (opacity:0, pointer-events:none) + `showPicker()` 호출.
 
-**일간/월간 월 라벨 클릭 → 날짜 선택기** (`openDayMonthPicker`/`onDayPickerChange`, `openMonthPicker`/`onMonthPickerChange`):
-- 사이드바 월 이동 컨트롤의 월 라벨(`{mnth}월`, 이전/다음 화살표 사이)을 클릭하면 주간 범위 라벨과 동일하게 브라우저 네이티브 date picker 팝업. 일간·월간·달력(CAL)·통계(META) 뷰 모두 적용된다(월 라벨 블록이 공유됨).
+**일간·CAL/META 월 라벨 클릭 → 날짜 선택기** (`openDayMonthPicker`/`onDayPickerChange`, `openMonthPicker`/`onMonthPickerChange`):
+- 사이드바 월 이동 컨트롤의 월 라벨(`{mnth}월`, 이전/다음 화살표 사이)을 클릭하면 주간 범위 라벨과 동일하게 브라우저 네이티브 date picker 팝업. 일간·달력(CAL)·통계(META)에 적용된다. 월간 목록은 월 선택 드롭다운을 사용한다.
 - 라벨에 `text-hover-primary cursor-pointer` 를 부여하고, 화살표 사이 컨테이너를 `position-relative` 로 하여 숨긴 `<input type="date">` (opacity:0, pointer-events:none) + `showPicker()` 로 팝업한다.
 - 일간(DAILY): 팝업 표시 기준일은 현재 선택 날짜(`route.query.stdrdDt`), 없으면 해당 월 1일(`defaultMonthDate`). 날짜 선택 시 `onMiniCalendarSelect(val)` 와 동일 계약으로 그 날짜의 일간 view 로 이동한다(년/월 동기화 + `router.replace({ query: { stdrdDt } })`).
-- 월간/CAL/META: 팝업 표시 기준일은 해당 월 1일(`defaultMonthDate`). 날짜 선택 시 선택 날짜가 속한 년/월로 `syncMonthlyRouteOrFetch(yy, mnth)` 를 호출한다(월 이동 화살표 `navigateMonth` 와 동일 경로 — `journal-monthly` 는 route query 갱신, CAL/META 는 `store.yy`/`mnth` 갱신 + `fetchDays`).
+- CAL/META: 팝업 표시 기준일은 해당 월 1일(`defaultMonthDate`). 날짜 선택 시 선택 날짜가 속한 년/월로 `syncMonthlyRouteOrFetch(yy, mnth)` 를 호출한다(월 이동 화살표 `navigateMonth` 와 동일 경로 — `journal-monthly` 는 route query 갱신, CAL/META 는 `store.yy`/`mnth` 갱신 + `fetchDays`).
 
 **주간 미니 달력 날짜 클릭 → 해당 주 이동 + 일자 카드 스크롤** (`onWeekMiniCalendarSelect`):
 - `JournalAsideMiniCalendar`(일요일 시작)에서 날짜 클릭 시 `getWeekStartDateStr(dateStr)`로 그 날이 속한 주(월요일 시작)를 구해 `syncWeeklyRouteOrFetch`로 이동한다. 다른 주를 클릭하면 주 범위 band 가 그 주로 이동한다.
@@ -212,9 +212,17 @@ const weekRangeLabel = computed(() => {
 
 ---
 
+### 월간 미니 달력과 월 선택
+
+- 월간 목록(`LIST`, `journal-monthly`)은 `JournalAsideMiniCalendar`를 사용한다. 주말·공휴일·오늘 표시를 유지하며 날짜 클릭은 선택일 강조와 현재 목록의 일자 카드 스크롤만 수행한다. 월간 URL·필터·조회 기간을 변경하거나 같은 달을 재조회하지 않는다.
+- 대상 일자 카드는 sticky 툴바 아래에 날짜 헤더가 보이도록 스크롤한다. 목록에 표시되지 않은 날짜는 현재 목록에 없음을 안내하고 목록과 작성 상태를 유지한다. 목록 조회 중에는 날짜 버튼을 비활성화한다.
+- 월 제목은 기존 연도 select와 좌우 화살표 사이의 위치에서 드롭다운을 연다. 1~12월은 떠 있는 3열 그리드로 표시하며, 열기·닫기는 주변 요소와 아래 달력의 위치를 밀지 않는다. Escape·외부 클릭·선택으로 닫는다.
+- 월 선택은 기존 `gotoYyMnth` 경로로 URL `yy`/`mnth`를 갱신하고 월간 페이지가 한 번 재조회한다. 월·연도·보기 타입이 바뀌면 월간 선택일을 해제한다. 공휴일은 표시 월별로 기존 조회 경로를 사용한다.
+- 일간·주간과 CAL/META의 기존 날짜·월 이동 계약은 유지한다.
+
 ### 연/월 내비게이션
 
-`JournalAside.vue`는 연도 `<select>`(`onYyChange`) + 월 버튼 그리드로 연/월을 이동한다. 연도 목록은 현재 연도 → 2010년까지 역순이며 2010년은 `"~2010"` 레이블을 쓴다.
+`JournalAside.vue`는 연도 `<select>`(`onYyChange`)와 월간 목록의 월 제목 드롭다운, CAL/META의 월 버튼 그리드로 연/월을 이동한다. 연도 목록은 현재 연도 → 2010년까지 역순이며 2010년은 `"~2010"` 레이블을 쓴다.
 
 - **연도 변경** (`onYyChange`): `store.gotoYyMnth(newYy, store.mnth)`.
 - **월 변경** (월 그리드 버튼): `store.gotoYyMnth(store.yy, newMnth)`.
@@ -224,7 +232,7 @@ const weekRangeLabel = computed(() => {
 - 요일 헤더(일~토) + 해당 월 날짜 셀을 7열 CSS grid로 표시한다.
 - 선택된 날짜(`route.query.stdrdDt`)는 `is-selected`(파란 배경), 오늘은 `is-today`(파란 테두리)로 구분한다.
 - 토요일·일요일은 `is-weekend`(빨간색 텍스트)로 표시한다. 요일 헤더의 일/토도 동일.
-- 공휴일은 `is-holiday`(빨간색 텍스트)로 표시한다. `GET /api/schedule/holidays?yy=&mnth=` 로 해당 월의 공휴일 날짜 목록을 조회하며, `store.yy`/`store.mnth` 변경 시 재조회한다(DAILY·WEEKLY 공통). 서버는 캐시된 전체 공휴일 엔티티에서 year/month 필터링하여 반환한다.
+- 공휴일은 `is-holiday`(빨간색 텍스트)로 표시한다. `GET /api/schedule/holidays?yy=&mnth=` 로 해당 월의 공휴일 날짜 목록을 조회하며, `asideStore.calendarYy`/`calendarMnth` 변경 시 재조회한다(DAILY·WEEKLY·월간 LIST 공통). 서버는 캐시된 전체 공휴일 엔티티에서 year/month 필터링하여 반환한다.
 - `store.viewType === 'WEEKLY'` 도 같은 미니 달력을 재사용하되, 단일 날 대신 `week-start` prop 으로 주 범위를 전달해 `[weekStart … +6일]` 셀을 `is-in-week` band 로 칠한다(위 「주간 미니 달력 날짜 클릭」 참조). 주간은 월 그리드 대신 주 범위 라벨·이전/다음 주 화살표와 함께 표시한다.
 - 선택된 날짜가 주말·공휴일이어도 `is-selected` 흰색 텍스트가 우선한다.
 - 날짜 클릭 → `router.replace({ query: { stdrdDt: 'YYYY-MM-DD' } })` → `JournalDayDaily`의 `stdrdDt` watch가 재조회.
