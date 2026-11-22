@@ -43,6 +43,18 @@ class AttachableContentStatePolicyTest {
         assertFalse(AttachableContentStatePolicy.isAllowed(ContentType.JOURNAL_REFLECTION, StateKey.NHTMR));
     }
 
+    /** 펼침 고정의 새 표시 선호는 Reflection에만 허용한다. */
+    @Test
+    void expandedIsAllowedOnlyForReflection() {
+        for (final ContentType type : ContentType.values()) {
+            if (type == ContentType.JOURNAL_REFLECTION) {
+                assertTrue(AttachableContentStatePolicy.isAllowed(type, StateKey.EXPANDED));
+            } else {
+                assertFalse(AttachableContentStatePolicy.isAllowed(type, StateKey.EXPANDED));
+            }
+        }
+    }
+
     @Test
     void keepAllowsDemandedAndImprtc() {
         assertTrue(AttachableContentStatePolicy.isAllowed(ContentType.PROSPECTIVE_KEEP, StateKey.DEMANDED));

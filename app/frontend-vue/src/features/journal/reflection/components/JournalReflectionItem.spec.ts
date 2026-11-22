@@ -1,0 +1,160 @@
+/** @vitest-environment happy-dom */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createApp, h, nextTick, ref, type App } from "vue";
+import type { JournalEntryDto } from "@/features/journal/stores/journal";
+import { provideJournalReflectionDefaultCollapsed } from "@/features/journal/utils/journalReflectionCollapseMode";
+import JournalReflectionItem from "./JournalReflectionItem.vue";
+
+const { post, put, refresh, requestError, resultError, journal } = vi.hoisted(() => ({
+  post: vi.fn(), put: vi.fn(), refresh: vi.fn(), requestError: vi.fn(), resultError: vi.fn(),
+  journal: { yy: 2026, mnth: 1, weekStartDt: "2026-01-05", patchEntryLifecycle: vi.fn() },
+}));
+vi.mock("axios", () => ({ default: { post, put } }));
+vi.mock("vue-router", () => ({ useRoute: () => ({ name: "journal-daily-tab" }) }));
+vi.mock("@/shared/i18n/stores/locale", () => ({ useLocaleStore: () => ({ t: (key: string) => key }) }));
+vi.mock("@/shared/auth/stores/auth", () => ({ useAuthStore: () => ({ isLocalProfile: false }) }));
+vi.mock("@/features/journal/stores/journal", () => ({ useJournalStore: () => journal }));
+vi.mock("@/features/journal/stores/journalModal", () => ({ useJournalModalStore: () => ({ reflectionCreatedCollapseId: null }) }));
+vi.mock("@/features/attachable/stores/commentModal", () => ({ useCommentModalStore: () => ({}) }));
+vi.mock("@/features/attachable/stores/historyModal", () => ({ useHistoryModalStore: () => ({}) }));
+vi.mock("@/features/journal/stores/journalThread", () => ({ useJournalThreadStore: () => ({}) }));
+vi.mock("@/features/journal/stores/journalThreadMembership", () => ({
+  useJournalThreadMembershipStore: () => ({ prefixOptions: [], optionKeyword: "", optionPrefix: "", threadOptions: [] }),
+}));
+vi.mock("@/features/journal/utils/journalEntryHostRefresh", () => ({ refreshJournalEntryHostForRoute: refresh }));
+vi.mock("@/shared/utils/swal", () => ({
+  swalRequestError: requestError, swalFire: resultError, swalAlert: vi.fn(), swalConfirm: vi.fn(), swalAjaxResult: vi.fn(),
+}));
+
+const FIXTURE_REFLECTION_ID = 201;
+const FIXTURE_BODY = "<p>FIXTURE_REFLECTION_BODY</p>";
+const FIXTURE_DATE = "2026-01-05";
+const FIXTURE_NETWORK_ERROR = "FIXTURE_NETWORK_ERROR";
+
+/** 서버가 확정한 lifecycle/state 응답을 부모 prop으로 내려준다. */
+function fixture(lifecycleKey = "OPEN", states: string[] = []): JournalEntryDto {
+  return {
+    id: FIXTURE_REFLECTION_ID, contentType: "JOURNAL_REFLECTION", refContentType: "JOURNAL_DIARY",
+    isOwnedBy: true, stdrdDt: FIXTURE_DATE, markdownContent: FIXTURE_BODY,
+    lifecycle: { lifecycleKey }, state: { list: states.map((stateKey) => ({ stateKey })) },
+  } as JournalEntryDto;
+}
+
+describe("Reflection 저장된 표시 선호와 완료 전환", () => {
+  let app: App | undefined;
+  let el: HTMLDivElement;
+  const reflection = ref(fixture());
+  const defaultCollapsed = ref(true);
+  const signal = ref<"expand" | "collapse" | null>(null);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    post.mockReset(); put.mockReset(); refresh.mockReset();
+    reflection.value = fixture(); defaultCollapsed.value = true; signal.value = null;
+    el = document.createElement("div"); document.body.appendChild(el);
+  });
+  afterEach(() => { app?.unmount(); app = undefined; el.remove(); });
+
+  /** 일자 provide와 실제 SFC·공유 액션을 연결한다. */
+  async function mount() {
+    app = createApp({
+      setup() {
+        provideJournalReflectionDefaultCollapsed(defaultCollapsed);
+        return () => h(JournalReflectionItem, { reflection: reflection.value, forceCollapsedSignal: signal.value });
+      },
+    });
+    app.mount(el); await nextTick();
+  }
+  function stateInput(key: string) { return el.querySelector<HTMLInputElement>(`input[value="${key}"]`)!; }
+  function expanded() { return el.querySelector(".journal-content") !== null; }
+  async function toggleLocal() {
+    el.querySelector<HTMLButtonElement>('button[title="common.expand"], button[title="common.collapse"]')!.click();
+    await nextTick();
+  }
+  async function flushUi() { await new Promise((resolve) => setTimeout(resolve, 0)); await nextTick(); }
+
+  it("보류의 펼침 고정은 기본 접힘 모드와 재마운트 후에도 유지된다", async () => {
+    reflection.value = fixture("PENDING", ["EXPANDED"]);
+    await mount(); expect(expanded()).toBe(true);
+    defaultCollapsed.value = false; await nextTick();
+    defaultCollapsed.value = true; await nextTick(); expect(expanded()).toBe(true);
+    app!.unmount(); app = undefined;
+    await mount(); expect(expanded()).toBe(true);
+    expect(stateInput("EXPANDED").checked).toBe(true);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("상태 메뉴는 서버 저장 성공 후 임시 접힘을 지우고 펼침 고정을 적용한다", async () => {
+    reflection.value = fixture("PENDING", ["COLLAPSED"]);
+    await mount();
+    post.mockResolvedValue({ data: { rslt: true } });
+    refresh.mockImplementation(async () => { reflection.value = fixture("PENDING", ["EXPANDED"]); });
+    stateInput("EXPANDED").click(); await flushUi();
+    expect(post).toHaveBeenCalledWith("/api/states", expect.objectContaining({
+      id: FIXTURE_REFLECTION_ID, contentType: "JOURNAL_REFLECTION", stateKey: "EXPANDED",
+      cacheContext: expect.objectContaining({ yy: 2026, mnth: 1 }),
+    }));
+    expect(expanded()).toBe(true);
+    expect(stateInput("COLLAPSED").checked).toBe(false);
+  });
+
+  it("저장된 접기는 부모 펼침 신호보다 우선하며 인라인 버튼은 서버 저장 없이 펼친다", async () => {
+    reflection.value = fixture("OPEN", ["COLLAPSED"]); signal.value = "expand";
+    await mount(); expect(expanded()).toBe(false);
+    await toggleLocal(); expect(expanded()).toBe(true);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("직접 완료 성공은 고정과 임시 펼침을 해제해 접고 이후 다시 펼쳐 읽을 수 있다", async () => {
+    reflection.value = fixture("OPEN", ["EXPANDED"]); signal.value = "expand";
+    await mount(); await toggleLocal(); await toggleLocal();
+    put.mockResolvedValue({ data: { rslt: true } });
+    refresh.mockImplementation(async () => { reflection.value = fixture("RESOLVED", ["COLLAPSED"]); });
+    el.querySelector<HTMLInputElement>('input[type="radio"][value="RESOLVED"]')!.click(); await flushUi();
+    expect(put).toHaveBeenCalledWith("/api/lifecycles", expect.objectContaining({ lifecycleKey: "RESOLVED" }));
+    expect(expanded()).toBe(false);
+    expect(stateInput("EXPANDED").disabled).toBe(true);
+    await toggleLocal(); expect(expanded()).toBe(true);
+  });
+
+  it("원본 완료 연쇄로 lifecycle만 먼저 갱신돼도 임시 펼침을 접는다", async () => {
+    reflection.value = fixture("PENDING", ["EXPANDED"]);
+    await mount(); await toggleLocal(); await toggleLocal();
+    signal.value = "expand";
+    reflection.value = fixture("RESOLVED", ["EXPANDED"]);
+    await nextTick(); expect(expanded()).toBe(false);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("완료 실패(네트워크=%s)는 펼침 고정과 이전 진행 단계를 유지한다", async (network) => {
+    reflection.value = fixture("PENDING", ["EXPANDED"]); await mount();
+    if (network) put.mockRejectedValue(new Error(FIXTURE_NETWORK_ERROR));
+    else put.mockResolvedValue({ data: { rslt: false } });
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+    el.querySelector<HTMLInputElement>('input[type="radio"][value="RESOLVED"]')!.dispatchEvent(event); await flushUi();
+    expect(expanded()).toBe(true); expect(stateInput("EXPANDED").disabled).toBe(false);
+    // happy-dom은 취소된 radio 클릭의 이전 그룹 선택 복원을 구현하지 않는다.
+    // 이 하네스에서는 클릭 취소와 서버 기준 진행 단계를 검증한다.
+    expect(event.defaultPrevented).toBe(true);
+    expect(el.querySelector(".journal-reflection-embed")!.getAttribute("data-lifecycle")).toBe("PENDING");
+    expect(el.querySelector<HTMLInputElement>('input[type="radio"][value="RESOLVED"]')!.checked).toBe(false);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("저장 실패(네트워크=%s)는 현재 표시와 서버 상태를 유지한다", async (network) => {
+    reflection.value = fixture("OPEN", ["EXPANDED"]); await mount();
+    if (network) post.mockRejectedValue(new Error(FIXTURE_NETWORK_ERROR));
+    else post.mockResolvedValue({ data: { rslt: false } });
+    stateInput("COLLAPSED").click(); await flushUi();
+    expect(expanded()).toBe(true); expect(refresh).not.toHaveBeenCalled();
+    expect(stateInput("COLLAPSED").checked).toBe(false);
+    expect(stateInput("EXPANDED").checked).toBe(true);
+    expect(network ? requestError : resultError).toHaveBeenCalled();
+  });
+
+  it("비소유자는 저장 메뉴 없이 현재 화면에서 펼쳐 읽을 수 있다", async () => {
+    reflection.value = { ...fixture("RESOLVED", ["COLLAPSED"]), isOwnedBy: false };
+    await mount(); expect(stateInput("EXPANDED")).toBeNull();
+    await toggleLocal(); expect(expanded()).toBe(true); expect(post).not.toHaveBeenCalled();
+  });
+});

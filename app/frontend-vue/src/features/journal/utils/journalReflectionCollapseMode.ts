@@ -20,21 +20,25 @@ export interface ReflectionCollapseInput {
   forceSignal?: "expand" | "collapse" | null;
   lifecycleKey?: string | null;
   serverCollapsed: boolean;
+  /** 서버에 저장된 펼침 고정. 완료 상태에서는 적용하지 않는다. */
+  serverExpanded: boolean;
   /** 일자 aside 토글 ON일 때 true. provide 없는 표면에서는 항상 false. */
   defaultCollapsed: boolean;
 }
 
 /**
  * 리플렉션 임베드 접힘 우선순위를 적용한다.
- * 로컬 토글 > 부모 signal > lifecycle(PENDING/RESOLVED) > 기본 접힘 모드 > 서버 COLLAPSED.
+ * 로컬 토글 > 서버 표시 선호 > 부모 signal > lifecycle(PENDING/RESOLVED) > 기본 접힘 모드.
  */
 export function resolveReflectionCollapsed(input: ReflectionCollapseInput): boolean {
   if (input.localOverride !== null) return input.localOverride;
+  if (input.serverCollapsed) return true;
+  if (input.serverExpanded && input.lifecycleKey !== "RESOLVED") return false;
   if (input.forceSignal === "expand") return false;
   if (input.forceSignal === "collapse") return true;
   if (input.lifecycleKey === "PENDING" || input.lifecycleKey === "RESOLVED") return true;
   if (input.defaultCollapsed) return true;
-  return input.serverCollapsed;
+  return false;
 }
 
 /**

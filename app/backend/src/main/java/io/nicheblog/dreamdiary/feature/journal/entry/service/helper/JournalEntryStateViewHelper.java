@@ -30,6 +30,7 @@ public class JournalEntryStateViewHelper {
             if (state == null) continue;
 
             dto.getState().apply(StateKey.COLLAPSED, state.getCollapsed());
+            dto.getState().apply(StateKey.EXPANDED, state.getExpanded());
             dto.getState().apply(StateKey.IMPRTC, state.getImprtc());
             dto.getState().apply(StateKey.REFRNC, state.getRefrnc());
         }

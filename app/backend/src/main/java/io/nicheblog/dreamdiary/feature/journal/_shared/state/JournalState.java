@@ -17,6 +17,8 @@ public class JournalState {
 
     /** 글접기 여부 */
     private Boolean collapsed;
+    /** Reflection 펼침 고정 여부 */
+    private Boolean expanded;
     /** 중요 여부 */
     private Boolean imprtc;
     /** 참조 여부 */

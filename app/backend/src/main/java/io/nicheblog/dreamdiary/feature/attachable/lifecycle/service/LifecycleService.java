@@ -216,6 +216,7 @@ public class LifecycleService {
      * <p>{@code RESOLVED}의 소유권은 라이프사이클로 옮겼지만, 완료된 글은 기본적으로 접혀야 한다.
      * 반대로 {@code OPEN}이나 {@code PENDING}으로 바뀌었다고 {@code COLLAPSED}를 자동 해제하지는 않는다.
      * 글접기는 진행 단계가 아니라 표시 선호에 가깝기 때문이다.</p>
+     * <p>Reflection 완료는 펼침 고정(EXPANDED)을 같은 트랜잭션에서 해제한다.</p>
      *
      * @param lifecycleSet 현재 라이프사이클 설정 요청
      */
@@ -223,6 +224,14 @@ public class LifecycleService {
         if (!LifecycleKey.RESOLVED.equals(lifecycleSet.getLifecycleKey())) return null;
         // Project의 완료는 작업공간 노출만 바꾸며 접힘 표시 상태를 만들지 않는다.
         if (ContentType.PROSPECTIVE_PROJECT.equals(lifecycleSet.getContentType())) return null;
+
+        if (ContentType.JOURNAL_REFLECTION.equals(lifecycleSet.getContentType())) {
+            final StateEntity expanded = stateRepository.findByRefIdAndRefContentTypeAndStateKey(
+                    lifecycleSet.getId(), lifecycleSet.getContentType().key, StateKey.EXPANDED.key);
+            if (expanded != null) stateRepository.delete(expanded);
+            log.debug("[Lifecycle.set] Reflection 완료 펼침 고정 해제. id={}, removed={}",
+                    lifecycleSet.getId(), expanded != null);
+        }
 
         final StateToggleDto collapsedToggle = StateToggleDto.builder()
                 .id(lifecycleSet.getId())
@@ -275,6 +284,12 @@ public class LifecycleService {
                     doCache(lifecycleSet, previousKey, currentKey);
                     if (derivedCollapsedToggle != null) {
                         stateService.doCache(derivedCollapsedToggle, true);
+                        if (ContentType.JOURNAL_REFLECTION.equals(lifecycleSet.getContentType())) {
+                            stateService.doCache(StateToggleDto.builder()
+                                    .id(lifecycleSet.getId()).contentType(lifecycleSet.getContentType())
+                                    .stateKey(StateKey.EXPANDED).cacheContext(derivedCollapsedToggle.getCacheContext())
+                                    .build(), false);
+                        }
                     }
                 },
                 e -> log.error(

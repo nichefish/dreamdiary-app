@@ -32,8 +32,16 @@ Reflection은 대상 엔트리의 `reflectionList`에 포함되어 `JournalRefle
 
 ## 3. 라이프사이클과 상태
 
-Reflection은 `OPEN`/`PENDING`/`RESOLVED` lifecycle과 `COLLAPSED`/`IMPRTC`/`REFRNC` 상태를 지원한다.
+Reflection은 `OPEN`/`PENDING`/`RESOLVED` lifecycle과 `COLLAPSED`/`EXPANDED`/`IMPRTC`/`REFRNC` 상태를 지원한다.
 신규 Reflection은 `PENDING`으로 시작한다.
+
+### 표시 선호 저장
+
+- 상태 메뉴의 접기(`COLLAPSED`)와 펼침 고정(`EXPANDED`)은 서버에 저장하며 서로 배타적이다. 둘 다 없으면 기존 기본 접힘 규칙을 따른다.
+- 작성 중(`OPEN`)·보류(`PENDING`)에서 펼침 고정을 사용할 수 있다. 새로고침·재진입과 일자 기본 접힘 모드 변경 후에도 유지한다.
+- `RESOLVED` 전환은 같은 트랜잭션에서 `EXPANDED`를 해제하고 `COLLAPSED`를 저장한다. primary 완료 연쇄도 동일하게 처리한다. 완료 상태에서는 펼침 고정을 켤 수 없다.
+- 인라인 접기/펼치기는 현재 화면에서만 적용한다. 완료 후에도 이를 이용해 잠시 펼쳐 읽을 수 있으며 서버 표시 선호는 유지한다.
+- 접힘 우선순위는 로컬 토글 > 서버 표시 선호(`COLLAPSED`/`EXPANDED`) > 부모 signal > lifecycle 자동 접힘 > 일자 기본 접힘 모드다. 완료 전환 시 로컬 펼침도 접힘으로 바꾼다. 부모 엔트리가 접혀 임베드가 숨는 동작은 유지한다.
 
 | 규칙 | 동작 |
 |------|------|

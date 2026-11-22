@@ -501,6 +501,7 @@ public class JournalDayService
                     reflection.getId(),
                     JournalState.builder()
                             .collapsed(reflection.state.hasState(StateKey.COLLAPSED))
+                            .expanded(reflection.state.hasState(StateKey.EXPANDED))
                             .imprtc(reflection.state.hasState(StateKey.IMPRTC))
                             .refrnc(reflection.state.hasState(StateKey.REFRNC))
                             .build()

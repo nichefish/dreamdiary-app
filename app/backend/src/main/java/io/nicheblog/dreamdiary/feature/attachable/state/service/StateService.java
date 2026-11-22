@@ -1,6 +1,9 @@
 package io.nicheblog.dreamdiary.feature.attachable.state.service;
 
 import io.nicheblog.dreamdiary.feature.attachable._shared.type.ContentType;
+import io.nicheblog.dreamdiary.feature.attachable.lifecycle.LifecycleKey;
+import io.nicheblog.dreamdiary.feature.attachable.lifecycle.repository.jpa.LifecycleRepository;
+import io.nicheblog.dreamdiary.feature.attachable.state.StateKey;
 import io.nicheblog.dreamdiary.feature.attachable.state.adapter.StateCacheUpdater;
 import io.nicheblog.dreamdiary.feature.attachable.state.entity.StateEntity;
 import io.nicheblog.dreamdiary.feature.attachable.state.mapstruct.StateMapstruct;
@@ -51,6 +54,7 @@ public class StateService
     private final List<StateCacheUpdater> cacheUpdaters;
     private final AttachableContentOwnershipGuard attachableContentOwnershipGuard;
     private final JournalDayResolvedGuard journalDayResolvedGuard;
+    private final LifecycleRepository lifecycleRepository;
 
     /**
      * 캐시 갱신 전략이 필요한 컨텐츠 타입마다 하나씩 등록되어 있는지 검증한다.
@@ -123,6 +127,25 @@ public class StateService
 
         final StateEntity existingEntity = this.getSelf().getDtlEntity(stateToggle);
         final boolean isEnabled = existingEntity == null;
+        if (isEnabled && stateToggle.getStateKey() == StateKey.EXPANDED
+                && lifecycleRepository.findByRefIdAndRefContentType(stateToggle.getId(), stateToggle.getContentType().key)
+                .filter(lifecycle -> LifecycleKey.RESOLVED.key.equals(lifecycle.getLifecycleKey())).isPresent()) {
+            return ServiceResponse.builder().rslt(false)
+                    .message(MessageUtils.getMessage("state.error.expanded-resolved")).build();
+        }
+        // Reflection 표시 선호는 배타적이다. 반대 상태 해제와 현재 상태 저장을 같은 트랜잭션에서 수행한다.
+        if (isEnabled && stateToggle.getContentType() == ContentType.JOURNAL_REFLECTION
+                && (stateToggle.getStateKey() == StateKey.COLLAPSED || stateToggle.getStateKey() == StateKey.EXPANDED)) {
+            final StateKey opposite = stateToggle.getStateKey() == StateKey.COLLAPSED ? StateKey.EXPANDED : StateKey.COLLAPSED;
+            final StateEntity oppositeEntity = repository.findByRefIdAndRefContentTypeAndStateKey(
+                    stateToggle.getId(), stateToggle.getContentType().key, opposite.key);
+            if (oppositeEntity != null) repository.delete(oppositeEntity);
+            this.scheduleCacheUpdateAfterCommit(StateToggleDto.builder()
+                    .id(stateToggle.getId()).contentType(stateToggle.getContentType()).stateKey(opposite)
+                    .cacheContext(stateToggle.getCacheContext()).build(), false);
+            log.debug("[State.toggle] Reflection 표시 선호 맞교환. id={}, enabled={}, cleared={}",
+                    stateToggle.getId(), stateToggle.getStateKey(), opposite);
+        }
         if (isEnabled) {
             final StateEntity newState = StateEntity.of(stateToggle);
             repository.save(newState);

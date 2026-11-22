@@ -259,7 +259,7 @@
                       :name="'refl-lc-' + reflection.id"
                       :value="lc.key"
                       :checked="lcKey === lc.key"
-                      @click="setLifecycle(lc.key)"
+                      @click.prevent="setLifecycle(lc.key)"
                     />
                     <span class="form-check-label fs-7" :class="lcKey === lc.key ? lc.activeClass : 'text-muted'">{{ lc.label }}</span>
                   </label>
@@ -281,8 +281,10 @@
                       <input
                         class="form-check-input w-30px h-20px cursor-pointer"
                         type="checkbox"
+                        :value="st.key"
                         :checked="hasState(st.key)"
-                        @click="toggleState(st.key)"
+                        :disabled="st.key === 'EXPANDED' && isResolved"
+                        @click.prevent="toggleState(st.key)"
                       />
                       <span class="form-check-label fs-7" :class="hasState(st.key) ? st.activeClass : 'text-muted'">{{ st.label }}</span>
                     </label>
@@ -342,9 +344,9 @@ import { openJournalEntryViewPopup } from "@/features/journal/utils/journalEntry
  * target 엔트리 본문과 태그 사이에 슬림 임베드되는 Reflection 한 건.
  * 헤더·제목 없이 본문·댓글만 흐르게 표시해 target 엔트리와 하나의 글처럼 이어지게 하고,
  * 우측 액션(댓글·복사·⋯)은 엔트리 액션과 같은 오른쪽 열에 정렬한다(`.journal-reflection-embed__actions`).
- * same-chapter dedup 으로 1급 행이 숨겨지므로 수정·삭제·이력·라이프사이클·상태(중요/참조)는
+ * same-chapter dedup 으로 1급 행이 숨겨지므로 수정·삭제·이력·라이프사이클·상태(접기/펼침 고정/중요/참조)는
  * 이 임베드 컨텍스트 메뉴에서 수행한다. ⋯ 메뉴의 「전체 (( ))」는 저장 본문 각 `<p>`/`<li>`에 Markdown `((...))` 마커를 멱등적으로 씌운다. Reflection→Reflection 중첩 등록 메뉴는 두지 않는다(형제·독립이 기본, REFLECTION_ONE_TYPE §3.1). 일기·꿈·노트를 target으로 둔 Reflection은 스레드 소속 추가를 두지 않는다.
- * 접기(COLLAPSED)는 임베드가 본문을 항상 보이므로 메뉴에 두지 않는다.
+ * 상태 메뉴의 접기(COLLAPSED)·펼침 고정(EXPANDED)은 서버에 저장하고, 인라인 토글은 현재 화면에서만 적용한다.
  * Reflection 은 완결축 밖이므로 쓰기 가드는 대상 일자 소유권(`isOwnedBy`)이다. 본문 글자 크기는 일기 엔트리와 같다.
  */
 const props = withDefaults(defineProps<{
@@ -386,6 +388,18 @@ const localCollapsedOverride = ref<boolean | null>(null);
 /** 저널 일자 aside 토글. provide 없는 검색·스레드에서는 항상 false(기존 계약). */
 const reflectionDefaultCollapsed = useJournalReflectionDefaultCollapsed();
 
+/** 저장된 표시 선호가 바뀌면 임시 토글을 지워 서버의 확정 상태를 표시한다. */
+watch([() => hasState("COLLAPSED"), () => hasState("EXPANDED")], () => {
+  localCollapsedOverride.value = null;
+});
+/** 직접 완료·원본 연쇄 완료 모두 현재의 임시 펼침을 접는다. 이후에는 다시 펼쳐 읽을 수 있다. */
+watch(lcKey, (current, previous) => {
+  if (current === "RESOLVED" && previous !== "RESOLVED") {
+    localCollapsedOverride.value = true;
+    console.info("[JournalReflectionItem] 완료 전환으로 Reflection을 접힘", { reflectionId: props.reflection.id });
+  }
+}, { flush: "post" });
+
 /**
  * 부모 엔트리의 forceCollapsed 가 바뀌면 리플렉션의 로컬 오버라이드를 초기화한다.
  * 부모를 접었다 펼쳤을 때, 이전에 리플렉션을 직접 토글한 상태가 남아 있으면
@@ -423,9 +437,9 @@ watch(
   { immediate: true },
 );
 /**
- * 접힘 우선순위: 로컬 토글 > 엔트리 signal > lifecycle(RESOLVED/PENDING) 자동
- * > 기본 접힘 모드(일자 aside) > 서버 COLLAPSED.
- * signal="expand" 이면 lifecycle·모드 기본 접힘도 무시한다.
+ * 접힘 우선순위: 로컬 토글 > 서버 표시 선호 > 엔트리 signal
+ * > lifecycle(RESOLVED/PENDING) 자동 > 기본 접힘 모드(일자 aside).
+ * signal="expand" 이면 표시 선호가 없는 리플렉션의 lifecycle·모드 기본 접힘을 무시한다.
  * 신규 등록 일회성 접힘은 로컬 토글(true)로 적용되어 signal보다 앞선다.
  */
 const isCollapsed = computed(() => resolveReflectionCollapsed({
@@ -433,6 +447,7 @@ const isCollapsed = computed(() => resolveReflectionCollapsed({
   forceSignal: props.forceCollapsedSignal,
   lifecycleKey: lcKey.value,
   serverCollapsed: hasState("COLLAPSED"),
+  serverExpanded: hasState("EXPANDED"),
   defaultCollapsed: reflectionDefaultCollapsed.value,
 }));
 /** 임베드 자리에서 접힘/펼침만 로컬 토글한다(서버 상태 무변경). */
@@ -449,6 +464,8 @@ const lifecycleOptions = computed(() => [
 ]);
 
 const statusOptions = computed(() => [
+  { key: "COLLAPSED", label: t("common.collapse"), activeClass: "text-primary" },
+  { key: "EXPANDED", label: t("state.expanded"), activeClass: "text-primary" },
   { key: "IMPRTC", label: t("state.important"), activeClass: "text-danger" },
   { key: "REFRNC", label: t("state.reference"), activeClass: "text-warning" },
 ]);

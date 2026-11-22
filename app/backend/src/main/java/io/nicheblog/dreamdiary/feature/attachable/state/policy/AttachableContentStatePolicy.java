@@ -27,8 +27,10 @@ public final class AttachableContentStatePolicy {
                 StateKey.REFRNC
         );
         ALLOWED.put(ContentType.JOURNAL_DIARY, EnumSet.copyOf(diaryDreamKeys));
-        // Reflection 은 일기와 같은 표시 선호(접기·중요·참조). 꿈 전용 NHTMR/HALLUC 는 두지 않는다.
-        ALLOWED.put(ContentType.JOURNAL_REFLECTION, EnumSet.copyOf(diaryDreamKeys));
+        // Reflection 은 접기·중요·참조와 펼침 고정을 지원한다. 꿈 전용 NHTMR/HALLUC 는 두지 않는다.
+        final EnumSet<StateKey> reflectionKeys = EnumSet.copyOf(diaryDreamKeys);
+        reflectionKeys.add(StateKey.EXPANDED);
+        ALLOWED.put(ContentType.JOURNAL_REFLECTION, reflectionKeys);
 
         final EnumSet<StateKey> dreamKeys = EnumSet.copyOf(diaryDreamKeys);
         dreamKeys.add(StateKey.NHTMR);
