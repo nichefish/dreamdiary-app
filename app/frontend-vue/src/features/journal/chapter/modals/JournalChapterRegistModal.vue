@@ -2,7 +2,7 @@
   <!--begin::저널 챕터 등록/수정 모달-->
   <div ref="modalEl" class="modal fade" id="journal_chapter_regist_modal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
     <div class="modal-dialog modal-xl">
-      <div class="modal-content">
+      <div class="modal-content" :inert="dateMoveOpen ? true : undefined">
 
         <!--begin::Modal Header-->
         <div class="modal-header">
@@ -10,6 +10,7 @@
           <button
             type="button"
             class="btn-close"
+            :disabled="dateMoveOpen || submitting"
             :title="closeArmed ? t('common.modal.close-armed.tooltip') : t('common.close')"
             @click="requestSafeClose"
           ></button>
@@ -29,30 +30,26 @@
                   <span class="text-gray-700 fs-6 fw-bolder">{{ t("common.date") }}</span>
                 </label>
               </div>
-              <div class="col-4 fs-6 d-flex align-items-center gap-2">
-                <i class="bi bi-calendar3"></i>
-                {{ model.stdrdDt }}
-                <span v-if="model.stdrdDt" class="fs-8 text-gray-600">({{ getWeekDayStr(model.stdrdDt, t) }})</span>
-              </div>
-              <!--begin::챕터 일자 변경 (수정 모드, 비DREAM 한정)-->
-              <div v-if="isModify && !isModifyDream" class="col-6 d-flex align-items-center gap-2">
-                <input
-                  type="date"
-                  class="form-control form-control-sm"
-                  style="max-width: 160px;"
-                  v-model="moveTargetDt"
-                />
+              <div class="col-10 fs-6 d-flex flex-wrap align-items-center gap-2">
+                <span class="d-inline-flex align-items-center gap-2 text-nowrap">
+                  <i class="bi bi-calendar3"></i>
+                  {{ model.stdrdDt }}
+                  <span v-if="model.stdrdDt" class="fs-8 text-gray-600">({{ getWeekDayStr(model.stdrdDt, t) }})</span>
+                </span>
+                <!--begin::챕터 일자 변경 (수정 모드, 비DREAM 한정)-->
                 <button
+                  v-if="isModify && !isModifyDream"
+                  ref="dateMoveButton"
                   type="button"
-                  class="btn btn-sm btn-light-warning"
-                  :disabled="moving || !moveTargetDt"
-                  @click="moveChapter"
+                  class="btn btn-sm btn-light-warning ms-3 text-nowrap"
+                  aria-haspopup="dialog"
+                  :disabled="submitting"
+                  @click="dateMoveOpen = true"
                 >
-                  <span v-if="moving" class="spinner-border spinner-border-sm me-1" role="status"></span>
                   {{ t("journal.chapter.move.btn") }}
                 </button>
+                <!--end::챕터 일자 변경-->
               </div>
-              <!--end::챕터 일자 변경-->
             </div>
             <!--end::날짜-->
 
@@ -144,7 +141,7 @@
             <button
               type="button"
               class="btn btn-sm btn-primary"
-              :disabled="submitting"
+              :disabled="submitting || dateMoveOpen"
               @click="submit"
             >
               <span v-if="submitting" class="spinner-border spinner-border-sm me-1" role="status"></span>
@@ -153,6 +150,7 @@
             <button
               type="button"
               class="btn btn-sm"
+              :disabled="submitting || dateMoveOpen"
               :class="closeArmed ? 'btn-light-warning' : 'btn-light'"
               :title="closeArmed ? t('common.modal.close-armed.tooltip') : t('common.close')"
               @click="requestSafeClose"
@@ -162,13 +160,16 @@
         <!--end::Modal Footer-->
 
       </div>
+      <JournalChapterDateMoveModal v-if="dateMoveOpen && model"
+        :current-date="model.stdrdDt ?? ''" :busy="moving"
+        @close="closeDateMove" @confirm="moveChapter" />
     </div>
   </div>
   <!--end::저널 챕터 등록/수정 모달-->
 </template>
 
 <script setup lang="ts">
-import { swalConfirm, swalAlert, swalRequestError, swalAjaxResult } from "@/shared/utils/swal";
+import { swalConfirm, swalAlert, swalRequestError, swalAjaxResult, swalFire } from "@/shared/utils/swal";
 import { useSafeModalClose } from "@/shared/utils/safeModalClose";
 import { ref, computed, watch, onMounted, nextTick } from "vue";
 import { Modal } from "bootstrap";
@@ -180,6 +181,7 @@ import { refreshJournalDaysForRoute } from "@/features/journal/utils/journalDayR
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { resolveJournalPrefixField } from "@/features/journal/utils/journalPrefixField";
 import { getWeekDayStr } from "@/features/journal/utils/journalDate";
+import JournalChapterDateMoveModal from "./JournalChapterDateMoveModal.vue";
 
 const modalStore = useJournalModalStore();
 const journalStore = useJournalStore();
@@ -188,8 +190,9 @@ const route = useRoute();
 
 const modalEl = ref<HTMLElement | null>(null);
 const submitting = ref(false);
-/** 챕터 일자 변경 대상 일자 (yyyy-MM-dd) */
-const moveTargetDt = ref<string>("");
+/** 날짜 전용 모달을 여는 동안 부모 편집 모델을 그대로 유지한다. */
+const dateMoveOpen = ref(false);
+const dateMoveButton = ref<HTMLButtonElement | null>(null);
 /** 챕터 일자 변경 처리 중 여부 */
 const moving = ref(false);
 let bsModal: InstanceType<typeof Modal> | null = null;
@@ -198,7 +201,7 @@ let bsModal: InstanceType<typeof Modal> | null = null;
  *  변경 이유: 챕터 등록 직후에는 일자 카드보다 저장된 챕터 DOM 렌더 완료가 더 늦을 수 있다. */
 let pendingScrollTarget: { chapterId?: number | string; stdrdDt?: string } | null = null;
 const { closeArmed, requestSafeClose, resetSafeClose } = useSafeModalClose(() => {
-  modalStore.closeChapterRegist();
+  if (!dateMoveOpen.value && !submitting.value) modalStore.closeChapterRegist();
 });
 
 const model = computed(() => modalStore.chapterRegistModel);
@@ -268,12 +271,20 @@ watch(
   (isOpen) => {
     if (isOpen) {
       resetSafeClose();
-      /* 모달 열릴 때 이동 대상 일자를 현재 챕터 일자로 초기화 */
-      moveTargetDt.value = model.value?.stdrdDt ?? "";
+      dateMoveOpen.value = false;
       bsModal?.show();
-    } else bsModal?.hide();
+    } else { dateMoveOpen.value = false; bsModal?.hide(); }
   }
 );
+
+watch(model, () => { dateMoveOpen.value = false; });
+
+/** 날짜 전용 모달만 닫고 수정창 진입 버튼으로 포커스를 돌린다. */
+async function closeDateMove(): Promise<void> {
+  dateMoveOpen.value = false;
+  await nextTick();
+  dateMoveButton.value?.focus();
+}
 
 function close() {
   resetSafeClose();
@@ -358,58 +369,76 @@ function resolveSavedDate(responseData: Record<string, unknown>, fallbackDate?: 
 }
 
 /** 챕터를 선택한 일자로 이동한다. */
-async function moveChapter(): Promise<void> {
-  if (!model.value?.id || !moveTargetDt.value) return;
-  const fallbackChapterId = model.value.id;
-  if (moveTargetDt.value === model.value.stdrdDt) {
+async function moveChapter(targetDate: string): Promise<void> {
+  if (!dateMoveOpen.value || moving.value || submitting.value || !model.value?.id || isModifyDream.value || !targetDate) return;
+  const draft = model.value;
+  const chapterId = draft.id;
+  if (targetDate === draft.stdrdDt) {
     void swalAlert(t("journal.chapter.move.same-date"));
     return;
   }
-  const confirmed = await swalConfirm(t("journal.chapter.move.confirm").replace("{0}", moveTargetDt.value));
-  if (!confirmed) return;
-
   moving.value = true;
+  /** 날짜 변경 확인·결과창의 포커스를 부모 Bootstrap trap이 회수하지 않도록 한다. */
+  const keepAlertFocus = (event: FocusEvent): void => {
+    if (event.target instanceof HTMLElement && event.target.closest(".swal2-container")) {
+      event.stopImmediatePropagation();
+    }
+  };
+  document.addEventListener("focusin", keepAlertFocus, true);
   try {
+    const confirmed = await swalConfirm(t("journal.chapter.move.confirm").replace("{0}", targetDate));
+    if (!confirmed || model.value !== draft || !modalStore.chapterRegistOpen) return;
     const res = await axios.post(
-      `/api/journal/chapter/${fallbackChapterId}/move`,
+      `/api/journal/chapter/${chapterId}/move`,
       null,
-      { params: { targetStdrdDt: moveTargetDt.value } }
+      { params: { targetStdrdDt: targetDate } }
     );
     if (res.data?.rslt) {
-      const targetDt = moveTargetDt.value;
-      const savedChapterId = resolveSavedChapterId(res.data ?? {}, fallbackChapterId);
-      close();
-      await swalAjaxResult({
-        rslt: true,
-        message: res.data?.message,
-        successFallback: t("common.result.processed"),
+      const moved = res.data.rsltObj as { id: number; journalDayId: number; stdrdDt: string };
+      if (moved?.id !== chapterId || !Number.isInteger(moved.journalDayId) || !/^\d{4}-\d{2}-\d{2}$/.test(moved.stdrdDt)) {
+        throw new Error("[JournalChapterRegistModal] Invalid chapter move result");
+      }
+      /** 서버가 확정한 소속 일자만 반영하고 작성 중인 나머지 값은 보존한다. */
+      if (model.value === draft && modalStore.chapterRegistOpen) {
+        draft.journalDayId = moved.journalDayId;
+        draft.stdrdDt = moved.stdrdDt;
+      }
+      void refreshJournalDaysForRoute(journalStore, route).catch((error: unknown) => {
+        console.error("[JournalChapterRegistModal] refresh after date move failed", error);
       });
-      refreshCurrentDayView(savedChapterId, targetDt);
+      await swalFire({
+        icon: "success",
+        text: res.data?.message || t("common.result.processed"),
+        /** 알림의 포커스 복귀가 끝난 뒤 전용 모달을 닫아 진입 버튼에 포커스를 돌린다. */
+        didClose: () => {
+          if (model.value === draft && modalStore.chapterRegistOpen) void closeDateMove();
+        },
+      });
     } else {
-      void swalAjaxResult({
+      await swalAjaxResult({
         rslt: false,
         message: res.data?.message,
         failureFallback: t("journal.chapter.move.failure"),
       });
     }
   } catch (e: unknown) {
-    void swalRequestError(e, t("common.error.processing"));
+    await swalRequestError(e, t("common.error.processing"));
   } finally {
+    document.removeEventListener("focusin", keepAlertFocus, true);
     moving.value = false;
   }
 }
 
 /** 등록/수정 처리 (axios multipart). 챕터 API는 등록/수정 모두 POST. */
 async function submit() {
-  if (!model.value) return;
+  if (!model.value || submitting.value || dateMoveOpen.value) return;
   const wasModify = isModify.value;
   const fallbackChapterId = model.value.id;
   const fallbackDate = model.value.stdrdDt;
-  const confirmed = await swalConfirm(wasModify ? t("common.confirm.mdf") : t("common.confirm.reg"));
-  if (!confirmed) return;
-
   submitting.value = true;
   try {
+    const confirmed = await swalConfirm(wasModify ? t("common.confirm.mdf") : t("common.confirm.reg"));
+    if (!confirmed) return;
     const formData = new FormData();
     if (model.value.id) formData.append("id", String(model.value.id));
     formData.append("journalDayId", String(model.value.journalDayId ?? ""));

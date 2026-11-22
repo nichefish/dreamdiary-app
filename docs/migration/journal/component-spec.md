@@ -482,6 +482,9 @@ interface KeepRow {
 **챕터 헤더 식별**: 헤더는 유형 라벨 + 개인 Prefix 이름에 이어 `chapter.title`이 있으면 `· {제목}`을 헤더 톤(`text-gray-700`, 헤더 `fw-bolder` 상속)으로 인라인 표시한다(접힘·펼침 무관 항상). 같은 Prefix의 챕터가 한 일자에 여러 개일 때 접힘 상태에서도 제목으로 구분하기 위함이며, Prefix가 없으면 유형·제목만 표시한다. 시스템 요약은 Prefix 대신 고정 `요약`을 표시한다. 기존 헤더 행에 붙여 세로 높이를 늘리지 않는다.
 
 **챕터 등록 모달 (`JournalChapterRegistModal.vue`)**: 제목(`title`)은 필수 항목이 아님.
+- 날짜·요일과 날짜 변경 버튼은 같은 행의 한 묶음으로 배치하며, 버튼은 요일 바로 오른쪽에 표시한다.
+- 날짜는 읽기 전용으로 표시한다. 수정 모드의 비DREAM 챕터는 「날짜 변경」 버튼으로 전용 `JournalChapterDateMoveModal.vue`를 연다. 전용 모달은 날짜 입력·달력·날짜 변경·취소만 제공하며 날짜를 즉시 저장한다. 성공 시 서버가 확정한 `stdrdDt`·`journalDayId`만 같은 부모 모델에 반영하고 제목·말머리·유형·순서는 유지한다. 부모의 이후 저장은 새 `journalDayId`를 사용한다. 날짜 변경은 부모 편집 저장과 별개로 반영되며 부모에서 닫기를 눌러도 이미 저장한 날짜는 유지된다.
+- 날짜 전용 모달은 부모 안에 마운트하고 부모 편집 영역을 inert 처리한다. 포커스·Tab 순환은 전용 모달 안에서 유지하고 닫으면 진입 버튼으로 돌린다. 달력은 전용 모달의 입력 바로 아래에 배치하며 닫을 때 해제한다. 확인·이동 처리 중에는 중복 실행·취소를 잠그고, 전용 모달이 열린 동안 부모 저장·닫기를 잠근다.
 - 제목 없이 등록 가능 — `title` 빈 값 허용.
 - `submit()` 에서 title 공백 검증 제거.
 - 일반 DIARY/NOTE는 챕터 유형별 개인 Prefix 목록에서 `prefixId` 0..1개를 선택한다. 일기 챕터는 `JOURNAL_CHAPTER_DIARY`, 노트 챕터는 `JOURNAL_CHAPTER_NOTE` 목록을 사용하며, 챕터의 attachable 정체성은 `JOURNAL_CHAPTER`로 유지한다. 유형(`model.chapterType`)에 따라 표시 목록이 달라진다(`modalStore.chapterPrefixOptionsFor(chapterType)`). 사용자가 유형 select를 바꾸면(`@change`) 이전 유형 목록의 선택은 새 유형 목록에 없으므로 `prefixId`를 초기화한다. 모달을 여는 시점(수정 폼)의 기존 선택은 보존한다.

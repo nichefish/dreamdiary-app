@@ -15,6 +15,7 @@ import io.nicheblog.dreamdiary.feature.journal._shared.model.JournalCacheEvictPa
 import io.nicheblog.dreamdiary.feature.journal.chapter.entity.JournalChapterEntity;
 import io.nicheblog.dreamdiary.feature.journal.chapter.mapstruct.JournalChapterMapstruct;
 import io.nicheblog.dreamdiary.feature.journal.chapter.model.JournalChapterDto;
+import io.nicheblog.dreamdiary.feature.journal.chapter.model.JournalChapterMoveResultDto;
 import io.nicheblog.dreamdiary.feature.journal.chapter.model.JournalChapterSearchParam;
 import io.nicheblog.dreamdiary.feature.journal.chapter.repository.jpa.JournalChapterRepository;
 import io.nicheblog.dreamdiary.feature.journal.chapter.repository.mybatis.JournalChapterMapper;
@@ -632,7 +633,7 @@ public class JournalChapterService
      *
      * @param id 챕터 식별자
      * @param targetStdrdDt 이동할 대상 일자 (yyyy-MM-dd)
-     * @return {@link ServiceResponse} -- 처리 결과
+     * @return {@link ServiceResponse} -- 처리 결과와 확정된 챕터 소속 정보
      */
     @Transactional
     public ServiceResponse moveChapter(final Integer id, final String targetStdrdDt) throws Exception {
@@ -673,6 +674,8 @@ public class JournalChapterService
             log.info("[moveChapter] 같은 일자로 이동 요청 → no-op: chapterId={}, dayId={}", id, newJournalDayId);
             final ServiceResponse response = new ServiceResponse();
             response.setRslt(true);
+            response.setRsltObj(new JournalChapterMoveResultDto(id, newJournalDayId,
+                    DateUtils.asStr(targetDay.getJournalDate(), DatePtn.DATE)));
             return response;
         }
 
@@ -729,6 +732,8 @@ public class JournalChapterService
 
         final ServiceResponse response = new ServiceResponse();
         response.setRslt(true);
+        response.setRsltObj(new JournalChapterMoveResultDto(id, newJournalDayId,
+                DateUtils.asStr(targetDay.getJournalDate(), DatePtn.DATE)));
         return response;
     }
 }

@@ -88,7 +88,8 @@
 - **네비게이션**: 탭 모드는 aside 미니 달력으로 날짜를 선택하고, 중복되는 본문 이전/날짜/다음 행은 표시하지 않는다. aside가 없는 팝업 모드는 본문 상단 이전/날짜/다음 행으로 날짜를 이동한다(`router.replace` + `stdrdDt` query). 일자 등록/수정 저장 후 일간에서는 sticky 툴바·날짜 선택 문맥을 유지하도록 카드 `scrollIntoView`를 생략하며, 저장 날짜가 URL `stdrdDt`와 다르면 query를 새 날짜로 동기화한다. 신규 「저널 일자 등록」(`JournalDayViewToolbar.openDayRegist`)은 일간에서 현재 active 날짜(`route.query.stdrdDt`)를 기본 일자로 세팅하며, `stdrdDt` 가 없는 주간·월간에서는 오늘로 fallback 한다.
 - **i18n**: 이전/다음 버튼, 날짜 선택 tooltip, 빈 상태, 목록 조회 실패 fallback은 현재 locale 카탈로그를 사용한다. locale 변경은 선택 날짜·`stdrdDt` query·조회 조건을 변경하지 않는다.
 - **모달**: 팝업 모드는 `JournalDayDailyLayout`에 전체 편집 모달 포함. 탭 모드는 `JournalDayLayout`의 모달 컨테이너를 공유.
-- **챕터 모달 i18n**: `JournalChapterRegistModal.vue`의 표시 문구·기준 날짜 요일·확인창·결과 fallback은 현재 locale 카탈로그를 사용하며, 등록·수정·일자 이동 API의 서버 `message`가 있으면 우선 표시
+- **챕터 편집 날짜**: `JournalChapterRegistModal.vue`는 상세처럼 날짜를 읽기 전용으로 표시한다. 수정 모드의 비DREAM 챕터에서 「날짜 변경」 버튼을 눌러 전용 모달을 열며 달력은 전용 모달의 날짜 입력에서만 열린다. 날짜 저장 후 전용 모달만 닫고 부모 수정창과 작성 중인 제목·말머리·유형·순서를 유지한다.
+- **챕터 모달 i18n**: `JournalChapterRegistModal.vue`와 날짜 전용 모달의 표시 문구·기준 날짜 요일·확인창·결과 fallback은 현재 locale 카탈로그를 사용하며, 등록·수정·일자 이동 API의 서버 `message`가 있으면 우선 표시
 
 
 ### 저널 메타 VIEW (Journal Meta)
