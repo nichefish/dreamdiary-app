@@ -77,8 +77,8 @@
 - 인증 해제(`isAuthenticated` true→false) 시 `App.vue`가 `v-if`로 마운트하는 전역 저널 모달(`JournalEntryRegistModal`·`JournalEntryViewModal`·`JournalThreadDetailModal`·`JournalThreadRegistModal`)이 즉시 unmount된다. 이 모달들은 Bootstrap `Modal({ backdrop: "static" })`을 사용하므로 body 직하에 append된 `.modal-backdrop`과 `body.modal-open`(overflow·padding-right 잠금)은 element 제거만으로는 걷히지 않는다. `App.vue`의 `isAuthenticated` watch가 nextTick에서 `body > .modal-backdrop`과 body 잠금을 걷어, 세션 만료로 로그인 화면에 복귀했을 때 정적 오버레이가 화면 전체를 막지 않게 한다. admin 페이지가 Vue로 직접 렌더하는 backdrop은 `#app` 하위라 이 정리 대상에서 제외한다.
 - `confirmSessionExpired()`의 일반 화면·팝업 제목, 설명, 확인·취소 버튼은 현재 locale의 클라이언트 카탈로그를 사용한다. locale은 안내 문구만 변경하며 HTTP 상태 판정, 중복 다이얼로그 방지, 팝업 닫기, 로그인 이동·취소 분기를 변경하지 않는다.
 - 사용자 체감 로그인 유지 시간은 `auth_policy.session_timeout_minutes` 단일 정책으로 관리한다. 서버는 이 값을 Spring Session max inactive interval, JWT access token `exp`, JWT 쿠키 max-age에 적용하고, JWT 검증 시에도 `issuedAt + policyTimeout`을 넘으면 만료로 처리한다. 정책값이 없거나 조회 실패 시 기존 `server.servlet.session.timeout` 설정을 fallback으로 사용한다.
-- Vue 저널의 submit/delete/state catch는 `swalRequestError(e)`를 호출한다. 이 공통 함수가 `AuthExpiredError`를 즉시 무시하고, 그 외 오류는 콘솔에 기록한 뒤 서버 `message` 또는 현재 locale의 `common.error.processing` 공통 실패 문구를 `swalFire({ icon: "error", text })`로 표시한다.
-- Ajax `rslt` 분기 후속 안내는 `shared/utils/swal.ts`의 `swalAjaxResult({ rslt, message, successFallback?, failureFallback? })`를 사용한다. 내부에서 `swalFire({ text, icon })`로 success/error 아이콘을 주입한다. 옵션 직접 주입이 필요하면 `swalFire(options)`를 쓴다. 검증·중립 안내는 아이콘 없는 `swalAlert(text)`를 유지한다.
+- Vue 저널의 submit/delete/state catch는 `swalRequestError(e)`를 호출한다. 이 공통 함수가 `AuthExpiredError`를 즉시 무시하고, 그 외 오류는 콘솔에 기록한 뒤 안전한 서버 `message` 또는 현재 locale의 요청 실패 안내와 코드·HTTP 상태·사용 가능한 추적 ID를 같은 오류창에 표시한다. 응답 없는 시간 초과·네트워크 오류를 구분하며 추적 ID를 만들지 않는다. 동적 문자열은 텍스트로 렌더하고, 복사는 코드·HTTP 상태·추적 ID만 담는다. 복사 성공·실패는 같은 창의 버튼에 표시한다. 코드 의미·대응·재시도 기준은 [API 오류 코드표](../../spec/ERROR_CODES.md)를 따른다.
+- Ajax `rslt` 분기 후속 안내는 `shared/utils/swal.ts`의 `swalAjaxResult({ rslt, message, successFallback?, failureFallback?, response? })`를 사용한다. 내부에서 success/error 아이콘을 주입한다. 실패 시 실제 Axios `response`가 전달되면 공통 요청 오류창으로 코드·HTTP 상태·추적 ID를 표시한다. 성공 알림은 기존 메시지·아이콘을 유지한다. 옵션 직접 주입이 필요하면 `swalFire(options)`를 쓴다. 검증·중립 안내는 아이콘 없는 `swalAlert(text)`를 유지한다.
 - Vue 저널의 검색·목록 조회가 실패해도 직전 성공 데이터를 빈 목록이나 `0건`으로 덮지 않는다. 상세·수정용 조회 실패는 오류를 표시하고 해당 모달을 열지 않는다. 동일 계약은 aside TODO·태그 클라우드 섹션·스레드 상세 소속/연관/피커·결산 상세 엔트리·계정 신청 승인 목록에도 적용한다(실패 UI ≠ 정상 빈 결과).
 - 저장·삭제·복원처럼 결과값으로 후속 알림을 분기하는 store action은 `AuthExpiredError`를 `{ rslt: false }` 또는 `false`로 변환하지 않고 재throw한다. 호출부는 인증 만료일 때 전역 401 안내만 남기고, 실제 처리 실패일 때만 실패 알림을 표시한다.
 - 인증이 필요한 Vue SPA 모달은 `shared/auth/sessionPing.ts`의 `assertAuthenticatedBeforeModal()`을 먼저 호출한 뒤 모달 open 플래그 또는 Bootstrap `show()`를 실행한다. 이 핑은 `/api/session/ping`을 호출하며, 로그인 세션이 풀려 있으면 전역 401 인터셉터가 즉시 세션 만료 안내를 표시하고 모달은 열지 않는다. 로그인 화면의 비밀번호 변경 모달처럼 비로그인 상태에서 열려야 하는 auth 모달은 선행 핑 대상에서 제외한다.
@@ -86,7 +86,7 @@
 
 ### 백엔드 전역 예외 응답
 
-`BaseExceptionHandler`는 Ajax 요청의 HTTP 상태와 `AjaxResponse.status`를 동일하게 유지한다.
+`BaseExceptionHandler`는 Ajax 요청의 HTTP 상태와 `AjaxResponse.status`를 동일하게 유지하며 `errorCode`와 요청 `traceId`를 함께 반환한다. 명시적 비즈니스 코드를 제외한 공통 오류 분류와 메시지는 독립적이며, 필드 검증은 `VALIDATION_FAILED`로 식별한다. `traceId`는 `TraceFilter`의 요청 attribute와 `X-Trace-Id` 응답 헤더와 일치한다. 코드표는 [API 오류 코드표](../../spec/ERROR_CODES.md)가 소유한다.
 
 | 예외 유형 | HTTP/본문 status | 사용자 메시지 계약 |
 |---|---:|---|
@@ -98,7 +98,7 @@
 
 메시지가 영문 내부 조건문인 `BusinessException`은 예외 클래스 번들의 공통 요청 실패 문구로 치환하며, 메시지 키나 명시적 사용자 메시지는 그대로 해석한다.
 
-Spring Security 필터·인증 진입점의 Ajax 오류도 `SecurityErrorResponseWriter`를 통해 같은 `AjaxResponse` JSON 계약을 사용한다. 401은 `msg.auth.login-required`, 403은 권한 오류, 필터 내부의 예상 밖 오류는 `msg.rslt.exception`을 사용하며 HTTP 상태와 본문 `status`를 일치시킨다. `AjaxSessionTimeoutFilter`가 비Ajax 요청에서 포착한 인증·권한 예외는 빈 응답으로 삼키지 않고 다시 throw하여 정상 보안 오류 흐름으로 전달한다.
+Spring Security 필터·인증 진입점의 Ajax 오류도 `SecurityErrorResponseWriter`를 통해 같은 `AjaxResponse` JSON 계약을 사용한다. 401은 `msg.auth.login-required`, 403은 권한 오류, 필터 내부의 예상 밖 오류는 `msg.rslt.exception`을 사용하며 HTTP 상태와 본문 `status`를 일치시키고 같은 공통 `errorCode`·`traceId` 계약을 사용한다. `AjaxSessionTimeoutFilter`가 비Ajax 요청에서 포착한 인증·권한 예외는 빈 응답으로 삼키지 않고 다시 throw하여 정상 보안 오류 흐름으로 전달한다.
 
 API 인증 경계는 `PublicApiRequestMatcher`를 SSOT로 사용하며 Spring Security와 JWT 필터가 같은 경로·HTTP 메서드 목록을 공유한다. 로그인·토큰 갱신·로그아웃 JSON·세션 만료·로그인 비밀번호 변경·인증 메일 검증·아이디/이메일 중복 확인·신규 계정 신청 POST만 공개하고, 그 외 `/api/**`는 인증을 요구한다. `/api/user/signup-requests`는 POST만 공개하며 목록 GET과 승인/거절은 보호한다. `/api/auth/get-auth-info`와 `/api/session/ping`도 보호 API로서 미인증 요청에 공통 JSON 401을 반환한다.
 

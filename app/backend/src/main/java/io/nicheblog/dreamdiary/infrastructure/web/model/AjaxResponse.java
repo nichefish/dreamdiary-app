@@ -2,6 +2,7 @@ package io.nicheblog.dreamdiary.infrastructure.web.model;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.nicheblog.dreamdiary.global.model.ServiceResponse;
+import io.nicheblog.dreamdiary.global.exception.ErrorCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -29,6 +30,24 @@ public class AjaxResponse
 
     /** status */
     private Integer status;
+
+    /** 실패 조건 식별자. 성공 응답은 생략한다. */
+    private ErrorCode errorCode;
+    /** X-Trace-Id와 같은 요청 추적 ID. 서버 로그 조회용이다. */
+    private String traceId;
+
+    /**
+     * 실패 응답에 진단 식별자를 부착한다. HTTP 상태·메시지·업무 데이터는 유지한다.
+     *
+     * @param code 오류 조건 코드
+     * @param requestTraceId TraceFilter가 지정한 요청 ID
+     * @return 현재 응답
+     */
+    public AjaxResponse withError(final ErrorCode code, final String requestTraceId) {
+        this.errorCode = code;
+        this.traceId = requestTraceId;
+        return this;
+    }
 
     /** TODO: url to replace? */
     private String url;

@@ -65,6 +65,12 @@ Import alias: `@/features/...`, `@/shared/...`, `@/app/...`, `@metronic/...`(→
 
 ---
 
+### 공통 요청 오류창
+
+`shared/utils/swal.ts`는 오류 메시지와 코드·HTTP 상태·사용 가능한 추적 ID를 SweetAlert2의 같은 창에 표시한다. 메시지·식별자는 `textContent`로 렌더한다. 「오류 정보 복사」는 코드·상태·추적 ID만 복사하며 요청 URL·본문·헤더·원시 예외를 포함하지 않는다. 복사 성공·실패는 버튼 레이블로 표시하고 오류창을 닫거나 재요청하지 않는다. 레이블과 전송 실패 안내는 ko/en 카탈로그를 사용한다. 인증 만료 중복 알림 억제·최상단 z-index·성공 알림은 유지한다. [코드 일람과 대응 기준](../../spec/ERROR_CODES.md)을 따른다.
+
+---
+
 ### AppRuntimeStatus
 
 Vue SPA는 빌드가 성공했더라도 라우팅, 동적 import, 렌더링, 전역 Promise 예외가 발생하면 화면에 상태를 표시해야 한다.

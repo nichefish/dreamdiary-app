@@ -27,6 +27,8 @@ Reflection은 대상 엔트리의 `reflectionList`에 포함되어 `JournalRefle
 본문·제목 수정은 `JournalReflectionRegistModal`과 전용 API를 사용한다. 저장 응답의
 `targetReflectionList`와 `targetLifecycleKey`로 대상 엔트리 상태를 부분 교체한다.
 
+등록·수정 오류는 [공통 오류 코드 계약](ERROR_CODES.md)을 따른다. 신규 대상 누락은 `REFLECTION_TARGET_REQUIRED`, 서비스의 `rslt=false`는 `REFLECTION_SAVE_FAILED`로 식별한다. 후자는 기존 HTTP 200을 유지하며 실제 상태와 코드·추적 ID를 오류창에 표시한다. 예상하지 못한 예외는 공통 `INTERNAL_ERROR`로 처리한다. 실패 시 작성 폼과 내용은 유지한다.
+
 대상 엔트리가 접히면 Reflection도 함께 숨겨진다. 펼침 상태에서는 Reflection 자체 lifecycle과
 일자 aside 기본 접힘 모드를 적용한다.
 

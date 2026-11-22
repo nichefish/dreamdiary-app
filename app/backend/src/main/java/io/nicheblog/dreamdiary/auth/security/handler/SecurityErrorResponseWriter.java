@@ -2,6 +2,8 @@ package io.nicheblog.dreamdiary.auth.security.handler;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.nicheblog.dreamdiary.infrastructure.web.model.AjaxResponse;
+import io.nicheblog.dreamdiary.global.exception.ErrorCode;
+import io.nicheblog.dreamdiary.infrastructure.log.filter.TraceFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -26,6 +28,7 @@ public class SecurityErrorResponseWriter {
     public void write(final HttpServletResponse response, final int status, final String message) throws IOException {
         final AjaxResponse body = new AjaxResponse(false, message);
         body.setStatus(status);
+        body.withError(ErrorCode.fromHttpStatus(status), response.getHeader(TraceFilter.TRACE_HEADER));
         response.setStatus(status);
         response.setCharacterEncoding("UTF-8");
         response.setContentType("application/json");

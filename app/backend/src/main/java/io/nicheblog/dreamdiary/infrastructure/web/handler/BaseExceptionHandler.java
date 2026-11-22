@@ -4,6 +4,9 @@ import io.nicheblog.dreamdiary.auth.security.exception.NotAuthorizedException;
 import io.nicheblog.dreamdiary.global.handler.ApplicationEventPublisherWrapper;
 import io.nicheblog.dreamdiary.global.exception.BaseException;
 import io.nicheblog.dreamdiary.global.exception.BusinessException;
+import io.nicheblog.dreamdiary.global.exception.CodedBusinessException;
+import io.nicheblog.dreamdiary.global.exception.ErrorCode;
+import io.nicheblog.dreamdiary.infrastructure.log.filter.TraceFilter;
 import io.nicheblog.dreamdiary.global.exception.DuplicateException;
 import io.nicheblog.dreamdiary.global.util.MessageUtils;
 import io.nicheblog.dreamdiary.infrastructure.log.event.LogEvent;
@@ -110,18 +113,22 @@ public class BaseExceptionHandler {
             final String responseMsg
     ) {
         final String errorMsg = MessageUtils.getExceptionMsg(e);
+        final ErrorCode errorCode = e instanceof CodedBusinessException coded
+                ? coded.getErrorCode() : ErrorCode.fromHttpStatus(status.value());
         if (isExpectedException(e)) {
             log.warn(
-                    "EXCEPTION_HANDLED type={} status={} message={}",
+                    "EXCEPTION_HANDLED type={} status={} errorCode={} message={}",
                     e.getClass().getSimpleName(),
                     status.value(),
+                    errorCode,
                     errorMsg
             );
         } else {
             log.warn(
-                    "EXCEPTION_HANDLED type={} status={} message={}",
+                    "EXCEPTION_HANDLED type={} status={} errorCode={} message={}",
                     e.getClass().getSimpleName(),
                     status.value(),
+                    errorCode,
                     errorMsg,
                     e
             );
@@ -131,7 +138,7 @@ public class BaseExceptionHandler {
         final LogParam logParam = new LogParam(false, errorMsg);
         publisher.publishAsyncEvent(new LogEvent(this, logParam));
 
-        return buildResponse(request, status, errorType, responseMsg, null);
+        return buildResponse(request, status, errorType, responseMsg, null, errorCode);
     }
 
     /**
@@ -142,6 +149,7 @@ public class BaseExceptionHandler {
      * @param errorType Vue 에러 페이지에서 사용할 에러 타입
      * @param responseMsg 사용자 응답에 포함할 안전한 메시지
      * @param rsltList Ajax 응답 rsltList 에 담을 부가 정보 (예: 필드 오류 목록, 없으면 null)
+     * @param errorCode 메시지와 독립적인 실패 조건 코드
      * @return Ajax 요청의 경우 {@link ResponseEntity}, 페이지 요청의 경우 {@link ModelAndView} 객체
      */
     private Object buildResponse(
@@ -149,12 +157,14 @@ public class BaseExceptionHandler {
             final HttpStatus status,
             final String errorType,
             final String responseMsg,
-            final List<?> rsltList
+            final List<?> rsltList,
+            final ErrorCode errorCode
     ) {
         // Ajax 요청인 경우
         if (HttpUtils.isAjaxRequest(request)) {
             final AjaxResponse ajaxResponse = new AjaxResponse(false, responseMsg);
             ajaxResponse.setStatus(status.value());
+            ajaxResponse.withError(errorCode, (String) request.getAttribute(TraceFilter.TRACE_ID, WebRequest.SCOPE_REQUEST));
             if (rsltList != null && !rsltList.isEmpty()) ajaxResponse.withList(rsltList);
             return ResponseEntity
                     .status(status)
@@ -320,9 +330,10 @@ public class BaseExceptionHandler {
         }
         final String logDetail = String.join("; ", logDetails);
         log.warn(
-                "EXCEPTION_HANDLED type={} status={} object={} errorCount={} errors=[{}]",
+                "EXCEPTION_HANDLED type={} status={} errorCode={} object={} errorCount={} errors=[{}]",
                 e.getClass().getSimpleName(),
                 HttpStatus.BAD_REQUEST.value(),
+                ErrorCode.VALIDATION_FAILED,
                 e.getObjectName(),
                 e.getErrorCount(),
                 logDetail
@@ -334,7 +345,7 @@ public class BaseExceptionHandler {
         logParam.setExceptionMsg(StringUtils.abbreviate(logDetail, LOG_DETAIL_MAX_LENGTH));
         publisher.publishAsyncEvent(new LogEvent(this, logParam));
 
-        return buildResponse(request, HttpStatus.BAD_REQUEST, "bad_request", responseMsg, fieldErrors);
+        return buildResponse(request, HttpStatus.BAD_REQUEST, "bad_request", responseMsg, fieldErrors, ErrorCode.VALIDATION_FAILED);
     }
 
     /** 클라이언트 요청 값 또는 비즈니스 규칙 위반을 400으로 응답한다. */
