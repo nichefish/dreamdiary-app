@@ -38,18 +38,24 @@ export const useLocaleStore = defineStore("locale", () => {
     await loadCatalog();
   }
 
-  /** locale을 변경하고 catalog 재로드 및 axios Accept-Language 헤더를 갱신한다. */
+  /** locale·catalog·요청 언어 헤더를 갱신하고 로그인 상태에서는 메뉴를 재조회한다. */
   async function setLocale(next: SupportedLocale): Promise<void> {
     locale.value = next;
     window.localStorage.setItem(LS_LOCALE_KEY, next);
     axios.defaults.headers.common["Accept-Language"] = next;
     await loadCatalog();
-    /* 서버가 사이드바 메뉴명/설명을 요청 locale 로 지역화하므로, 언어를 바꾸면 메뉴를 재조회해야
-       새 언어가 사이드바에 반영된다. 서버 캐시는 locale 별로 분리되어 있어 재조회만으로 반영된다.
+    /* 서버가 사이드바 메뉴명/설명을 요청 locale 로 지역화하므로, 로그인 상태에서 언어를 바꾸면
+       메뉴를 재조회해야 새 언어가 사이드바에 반영된다. 서버 캐시는 locale 별로 분리되어 있어
+       재조회만으로 반영된다. 카탈로그 로딩 후 현재 인증 상태를 기준으로 메뉴 조회 여부를 정한다.
        모듈 로드 순서/순환 의존을 피하기 위해 지연 import 한다. */
     try {
-      const { useMenuStore } = await import("@/shared/menu/stores/menu");
-      await useMenuStore().refreshMenu();
+      const [{ useAuthStore }, { useMenuStore }] = await Promise.all([
+        import("@/shared/auth/stores/auth"),
+        import("@/shared/menu/stores/menu"),
+      ]);
+      if (useAuthStore().isAuthenticated) {
+        await useMenuStore().refreshMenu();
+      }
     } catch (e) {
       console.error("[locale] 메뉴 재조회 실패", e);
     }

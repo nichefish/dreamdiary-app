@@ -10,6 +10,7 @@
         class="btn btn-sm btn-icon"
         :class="localeStore.locale === lang.code ? 'btn-light-primary' : 'btn-light opacity-50'"
         :title="lang.label"
+        :disabled="isLoading"
         @click="localeStore.setLocale(lang.code)"
       >{{ lang.flag }}</button>
     </div>
@@ -35,6 +36,7 @@
           v-model.trim="form.username"
           class="form-control form-control-lg"
           :placeholder="t('auth.login.username-placeholder')"
+          :disabled="isLoading"
           autocomplete="off"
           maxlength="20"
         />
@@ -53,7 +55,7 @@
           id="password"
           v-model="form.password"
           class="form-control form-control-lg"
-          :disabled="passwordDisabled"
+          :disabled="passwordDisabled || isLoading"
           :placeholder="t('auth.login.password-placeholder')"
           maxlength="20"
           autocomplete="off"
@@ -91,6 +93,7 @@
             id="rememberMe"
             name="rememberMe"
             v-model="form.rememberMe"
+            :disabled="isLoading"
           />
         </label>
       </div>
@@ -123,6 +126,7 @@
           <button
             type="button"
             class="btn btn-lg btn-light-danger opacity-75 w-100"
+            :disabled="isLoading"
             @click="openOAuthPopup('/oauth2/authorization/google')"
           >
             <span class="d-flex-center indicator-label gap-2">
@@ -133,6 +137,7 @@
           <button
             type="button"
             class="btn btn-lg btn-light-success opacity-75 w-100"
+            :disabled="isLoading"
             @click="openOAuthPopup('/oauth2/authorization/naver')"
           >
             <span class="d-flex-center indicator-label gap-2">
@@ -150,6 +155,7 @@
         <button
           type="button"
           class="badge btn btn-sm btn-light-primary badge-outlined btn-outlined fw-light opacity-75 blink"
+          :disabled="isLoading"
           @click="goUserSignup"
         >
           <i class="bi bi-person-plus-fill blink"></i>{{ t('auth.login.request-user') }}
@@ -477,8 +483,9 @@ function validateLoginForm(): boolean {
   return !fieldErrors.value.username && !fieldErrors.value.password;
 }
 
-/** 로그인 처리 */
+/** 로그인 요청부터 후속 처리·화면 이동까지 패널을 잠그고 중복 제출을 막는다. */
 async function handleLogin(): Promise<void> {
+  if (isLoading.value) return;
   fieldErrors.value = {};
   errorMsgLines.value = [];
   if (!validateLoginForm()) {

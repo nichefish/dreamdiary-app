@@ -29,6 +29,8 @@
 
 **기능**:
 - ID/PW 폼 로그인 → `POST /api/auth/login`
+- 로그인 처리 중에는 ID·비밀번호·로그인 유지·언어 선택·로그인·소셜 로그인·회원가입 버튼을 비활성화하고 중복 제출을 막는다. 잠금은 인증 확인과 성공 후 화면 이동이 끝날 때까지 유지한다. 실패·통신 오류·비밀번호 변경 안내로 입력을 다시 받을 수 있으면 해제한다. 중복 로그인 확인과 확인 후 재시도 또는 취소 후 세션 정리도 같은 잠금 구간에 포함한다. 필수 입력 검증 실패 시에는 요청과 잠금을 시작하지 않으며, 기존 화면 배치와 로그인 버튼 스피너를 유지한다.
+- 언어 선택은 카탈로그·언어 저장값·`Accept-Language` 헤더를 갱신한다. 비로그인 상태에서는 메뉴 API를 호출하지 않으며, 언어 변경의 메뉴 재조회는 카탈로그 로딩 후 현재 로그인 상태인 경우에만 수행한다.
 - 아이디 또는 비밀번호가 비어 있으면 `POST /api/auth/login`을 호출하지 않고 해당 필드에 `auth.login.required`를 표시한다. 빈 비밀번호 제출은 로그인 실패로 집계하지 않는다.
 - POST /api/auth/login internal server errors return HTTP 500 with a login-scoped error message and must not be classified as login-required/session-expired.
 - Vue auth verification treats only HTTP 401 from `/api/auth/get-auth-info` as unauthenticated/session-expired; HTTP 403, HTTP 500, and network failures surface as auth verification/runtime errors and must not purge auth state as a login-required diagnosis. 정상 인증 결과는 새로고침 시 초기화되는 메모리에 15초간 신선한 상태로 보존하고, 같은 구간의 라우트 이동은 서버 조회를 생략한다. 로그인·프로필 변경·팝업 사전 확인은 `force` 검증을 사용한다.

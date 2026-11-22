@@ -44,7 +44,10 @@
 - 라우터 `beforeEach`는 인증 상태 확인과 화면 마운트보다 먼저 `localeStore.ensureCatalog()`를 호출한다. 같은 locale의 catalog가 이미 준비됐으면 재요청하지 않으며, 직접 URL 진입·새로고침에서도 번역 키 대신 현재 locale 메시지를 표시한다.
 - `i18nCatalogService.t(catalog, key)`는 catalog에 키가 있으면 그 값을 쓴다. **빈 문자열도 유효한 번역**이다(예: en `date.suffix.after-month-number` → 월 접미사 없음 → `7`). 키가 없을 때만 key 문자열을 그대로 반환한다. `value || key`로 빈 값을 키로 되돌리면 안 된다.
 - 로그인 화면(`SignIn.vue`): 국기 버튼(🇰🇷/🇺🇸) — `localeStore.setLocale()` 호출, 화면 텍스트 `localeStore.t()` 카탈로그로 전환.
+- 언어 변경은 카탈로그·언어 저장값·`Accept-Language` 헤더를 갱신한다. 카탈로그 로딩 후 현재 `authStore.isAuthenticated`가 true일 때만 메뉴를 재조회한다. 비로그인 상태와 카탈로그 로딩 중 로그아웃한 경우는 번역만 전환하고 인증이 필요한 메뉴 API를 호출하지 않는다.
 - 로그인 폼(`SignIn.vue`): 아이디 또는 비밀번호가 비어 있으면 `POST /api/auth/login`을 호출하지 않고 필드 검증 메시지(`auth.login.required`)만 표시한다. 빈 값 제출은 로그인 실패 횟수에 포함되지 않는다.
+- 웹 아이디·비밀번호 로그인은 POST 수락 후 현재 세션에서 사용자 정보가 확인되어야 이동한다. 세션이 확인되지 않으면 로그인 화면에 인증 확인 오류를 표시한다.
+- 로그인 요청이 시작되면 `isLoading`으로 로그인 패널의 입력과 버튼 전체를 잠그고 중복 submit을 차단한다. 인증 확인·화면 이동·중복 로그인 확인과 후속 처리가 끝날 때까지 유지하며, 실패 응답·통신 오류 또는 비밀번호 변경 안내로 입력 가능한 상태가 되면 해제한다.
 - 앱 헤더 Navbar: 국기 버튼 클릭 → ko↔en 토글. 테마 전환·사용자/관리자 모드·언어 전환·프로필·모바일 헤더 메뉴의 사용자 노출 레이블은 현재 locale의 클라이언트 카탈로그를 사용하며, locale 변경은 기존 테마·메뉴 모드·라우트·인증 상태를 보존한다.
 - 브라우저 탭 제목은 최종 route의 `meta.pageTitleKey`를 현재 locale의 클라이언트 카탈로그로 해석한다. route 또는 locale 변경 시 `App.vue`의 단일 반응형 경로가 제목을 즉시 갱신하며, locale 변경은 현재 route와 인증 상태를 변경하지 않는다.
 
