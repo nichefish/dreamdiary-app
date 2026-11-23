@@ -13,7 +13,9 @@ public enum ErrorCode {
     CONFLICT,
     INTERNAL_ERROR,
     REFLECTION_TARGET_REQUIRED,
-    REFLECTION_SAVE_FAILED;
+    REFLECTION_SAVE_FAILED,
+    JOURNAL_SEARCH_NOT_READY,
+    JOURNAL_SEARCH_UNAVAILABLE;
 
     /**
      * 공통 HTTP 오류의 기본 코드를 반환한다. 세부 검증·도메인 오류는 소유한 경로에서 지정한다.

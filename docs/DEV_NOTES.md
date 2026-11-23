@@ -88,6 +88,117 @@ Java 컴파일 검증 폴백 (2026-08-14 실증): 이 셸에서는 `./gradlew co
 - Spring Boot/외부 라이브러리 공식 namespace(`spring.*`, `server.*`, `springdoc.*`)는 공식 설정 계약을 유지한다. 앱 코드가 소수 값을 직접 참조해야 하는 경우에도 별도 `app.*` 래핑을 기본값으로 만들지 않는다.
 - JWT 직접 발급 설정은 `app.auth.jwt.*`, refresh token 유지 시간은 `app.auth.refresh-token.*`에 둔다. 사용자 체감 세션 유지 시간처럼 재기동 없이 바뀌어야 하는 정책은 yml/env가 아니라 `auth_policy`를 SSOT로 둔다.
 
+## 로컬 Elasticsearch 검색 투영
+
+클라이언트 구성은 `global/config/ElasticConfig`가 공식 Java API/REST client 8.10.4를 함께 사용한다. 기존 `spring.elasticsearch.uris`의 `localhost:9200` 형식을 지원하며 공식 `connection-timeout`·`socket-timeout` 기본값은 각각 2초·10초다. Hibernate 영속 이벤트 → `journal_search_outbox` → 원본 재조회 → Elasticsearch 쓰기 경로와 정본/버전/삭제 표식 계약은 `docs/spec/DESIGN_NOTES.md`의 검색 절에서 관리한다.
+
+로컬 노드는 Elasticsearch 8.19.25와 Nori를 사용하며 `127.0.0.1:9200`에서만 접근하고 힙은 512MB다. 앱의 목록·TXT 내보내기·키워드가 있는 연간 조회는 ES 후보 ID를 기존 DB 필터·정렬·DTO 조립에 전달한다. 엔트리·직접 Reflection 본문은 원본 조회 adapter에서 HTML을 텍스트로 변환해 검색 투영에 담는다. 제목 전용 부분 문자열 검색은 DB를 사용한다. 키워드 검색은 자신의 미반영 작업을 최대 3초 기다리고 초기화 미완료·지연 지속·검색 장애는 503으로 응답한다.
+
+`V0.30.18__create_journal_search_outbox.sql`은 새 코드의 저널 쓰기·워커 실행 전에 수동 적용해야 한다. 2026-11-23 사용자 승인으로 로컬 MariaDB `localhost:3306/dreamdiary_private`에 정본 SQL을 적용하고 실제 테이블 정의를 확인했다. Flyway 자동 실행·target(`0.30.17`)·이력 테이블은 변경하지 않았다. 같은 날 초기 색인은 `JournalSearchReindexService`의 실제 JDBC 원본 조회·outbox·ES bulk 경로로 수행했다. 요청 9,412건을 모두 ack했고, 활성 문서 9,377건·삭제 표식 35건·미반영 0건과 `_meta.initialized=true`를 확인했다. 원문이나 결과 본문은 fixture·실행 파일·검증 보고서에 저장하지 않았다.
+
+기본 검증 명령은 `./gradlew test --tests '*JournalSearch*' --tests '*ElasticConfigTest' --tests '*JournalEntryReflectionKeywordSearchIntegrationTest'`다. H2 테스트는 실제 migration과 개인 DB와 분리된 축소 원본 테이블을 사용하며 MariaDB 서버의 적용 검증을 대신하지 않는다. HTTP 계약 테스트는 임시 loopback 서버를 사용한다. 실제 Elasticsearch 결합 검증은 실행 프로세스에 `-Ddreamdiary.elasticsearch.test-uri=http://127.0.0.1:9200`을 명시한 경우에만 수행한다. 위 Windows 실행 예시의 임시 `JAVA_TOOL_OPTIONS`에 이 옵션을 추가하면 테스트 JVM에도 전달되며 원래 환경은 복원한다. 결합 검증은 `fixture-journal-search-<UUID>` 색인·alias와 가상 원문만 사용하고 종료 시 자신이 만든 색인만 삭제한다.
+
+검증(2026-11-23): 위 로컬 결합 옵션을 포함한 선별 테스트 56개가 실패·오류·skip 없이 통과했다. 원본 rollback·동시 enqueue·재시도·JPA 쓰기/JDBC 소비·Reflection 대상 변경·연쇄 삭제·실행기 거절·HTTP 매핑/alias 계약·실제 Nori 색인·삭제 버전 역전 방지와 505건 후보의 PIT 페이지 처리·키워드 AND·준비 상태·미반영 대기/재조회·전수 요청/ack·조건 오류 전파를 확인했다. 실제 목록 컨트롤러·추적 필터·예외 처리기를 연결한 검사에서 검색 준비 지연과 장애 모두 503·고유 오류 코드·동일 추적 ID로 응답했다. 상태 조회의 무변경·부분 집계 실패, 비로컬 대상 차단, 명령 context의 웹/배치 격리와 named lock 거절/해제 순서도 검증했다. `JournalSearchQualityIntegrationTest`는 독립적으로 정한 가상 corpus와 정답 집합으로 아래 15개 품질 조건을 검사한다. Java 컴파일·Vue 타입 검사/프로덕션 빌드·인코딩 검사와 migration/마스터 스키마 대조도 통과했다. 선별 실행의 전역 JaCoCo LINE/INSTRUCTION 비율은 약 1%로 하한 9%에 미달해 전체 Gradle 명령은 실패했다. 전체 회귀는 수행하지 않았다.
+
+앱은 Gradle이 해석한 최신 runtime classpath로 `localhost:18081` 기동을 확인했다. 기존 IntelliJ 실행 구성은 이전 REST client 7.17 classpath를 보유하고 있었으므로, IDE에서 다시 실행할 때는 Gradle 도구 창에서 프로젝트를 다시 로드하고 실행 classpath를 갱신한다. 로컬 운용 기동은 위 Windows JVM 옵션을 적용한 `./gradlew localAppRun`을 사용한다. 이 명령은 기존 웹 앱을 Java 17·힙 512MB~1GB·devtools 재시작 없이 foreground에서 실행한다. 개발용 `bootRun`과 IDE 실행 구성은 유지한다.
+
+실제 로컬 원본과 초기 색인에 운영 `JournalSearchQueryService`를 연결한 읽기 검증에서는 가상 fixture의 고정 검색어로 일기 후보 15건·꿈 후보 125건을 조회했다. 각 후보의 DB 작성자·타입·활성 일자/챕터/엔트리 범위를 대조해 일치와 미반영 0건을 확인했다. 원문·작성자 값·결과 본문은 출력하지 않았다.
+
+로그인한 실제 Vue 검색 화면(`/vue-app/journal/entry/search`)에서도 같은 고정 검색어의 일기 15건·꿈 125건을 확인했다. 복수 키워드 AND는 1건으로 좁혀졌고 꿈 상태 필터를 추가하면 정상 0건 안내와 조건 수정 버튼을 표시했다. 제목 정렬 조건의 URL 반영·재조회, 제목 전용 검색, 초기화 후 검색 전 안내, 문자 일치 하이라이트와 URL 재진입·새로고침 후 같은 15건 유지도 확인했다. 실제 개인 기록의 저장·삭제나 결과 본문 다운로드는 수행하지 않았다. 저장 후 동기화·삭제·지연·장애 계약은 위 격리된 가상 데이터 자동 검증과 구분한다.
+
+### 기동·종료·상태·재색인
+
+저장소 루트에서 실행한다. ES와 앱은 각각 자기 터미널에서 foreground로 실행하고 해당 터미널의 Ctrl+C로 종료한다. 기존 IDE/터미널 실행이 있으면 먼저 그 실행을 종료해 같은 포트에 두 프로세스를 띄우지 않는다. PID 이름만 보고 다른 Java 프로세스를 일괄 종료하지 않는다.
+
+Windows에서 ES가 `stopped`/`closed`를 기록한 뒤 배치 종료 확인(`Y/N`)을 표시하면 `Y`로 마친다. `localAppRun`의 Ctrl+C는 Gradle에서 취소에 따른 실패 종료로 표시될 수 있다. 아래 유지보수 명령의 상태 종료 코드와 구분하고 실제 포트 해제를 확인한다.
+
+```powershell
+# 터미널 1 — 설치된 공식 ZIP 노드. 기존 loopback·Nori·512MB 설정을 사용한다.
+& 'C:\Dev\tools\elasticsearch-8.19.25\bin\elasticsearch.bat'
+
+# 터미널 2 — 위 Windows Agent JVM 옵션이 필요한 환경에는 같은 임시 옵션을 적용한다.
+.\gradlew.bat localAppRun
+
+# 터미널 3 — 웹 서버나 다른 스케줄러를 추가 기동하지 않는 유지보수 명령
+.\gradlew.bat journalSearchStatus
+.\gradlew.bat journalSearchReindex
+```
+
+`journalSearchStatus`는 없는 색인을 만들지 않는다. `READY`·미반영 0건이면 Java 종료 코드 0, 초기화 미완료·미반영 존재는 2, DB/ES 연결·계약 오류는 1이다. Gradle은 0이 아닌 자식 JVM 종료를 실패로 보고하므로 출력의 Java 종료 코드와 상태를 함께 확인한다. 상태·재색인은 Vue 빌드를 실행하지 않고 정본 백엔드 리소스와 같은 runtime 의존성을 사용한다.
+
+`journalSearchReindex`는 원본 저널을 수정하지 않고 outbox의 요청 버전을 올려 같은 색인을 재반영한다. 실행 중에는 검색이 준비 미완료(503)로 응답하고 전체 ack 후 준비 완료로 돌아온다. DB 세션 named lock으로 중복 명령은 즉시 거절한다. 실패·프로세스 중단 후 outbox/ES 버전을 지우지 말고 노드와 DB 상태를 복구한 뒤 같은 명령을 다시 실행한다. 남아 있는 일반 미반영 작업은 앱 워커가 지연 재시도한다.
+
+공식 ZIP 기동·Ctrl+C 종료는 [Elastic Windows 실행 절차](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/zip-windows.html#zip-windows-start)와 같다. 설치·서비스 등록·보안 설정 변경·DB 마이그레이션 자동 실행은 이 명령들의 기능에 포함되지 않는다.
+
+로컬 운용 검증(2026-11-23): 정식 재색인 명령으로 9,412개 요청을 재반영하고 미반영 0건·활성 9,377건·삭제 표식 35건을 확인했다. 실행 중 두 번째 명령은 종료 코드 1로 거절됐고 완료 후 DB lock이 해제됐다. 실행 중 상태는 `NOT_READY`/2, 복구 후는 `READY`/0, ES 중단 중은 연결 오류/1로 구분됐다.
+
+장애 복구 검증은 기존 활성 엔트리 한 건의 **검색 요청만** 재발행해 수행했다. ES를 의도적으로 중단하자 요청 1건이 `INDEX_SYNC_FAILED`와 지연 재시도 상태로 남았다. 그 상태에서 앱 프로세스도 중단하고 `localAppRun`과 공식 ES 실행으로 재기동하자 워커가 자동 반영해 대기·버전 불일치·실패 횟수가 모두 0으로 돌아왔다. 추가로 두 foreground 실행의 Ctrl+C 후 포트 해제를 확인했고 ES는 `stopped`/`closed`를 기록했다. 다시 기동한 뒤 기존 검색 후보 15건/125건과 DB 범위 일치를 재확인했다. 상태 명령 실행은 웹 앱 프로세스를 재시작하지 않았다. 원본 엔트리와 outbox 행 수는 각각 9,412건을 유지했다.
+
+### 한국어 품질·후보 조회 시간 점검
+
+2026-11-23 가상 문서 4개에 대해 조사 제거·합성어/분해어·띄어 쓴 합성어·제목/본문 OR·필드별 AND·별도 키워드 간 AND·Reflection 검색·영문 대소문자·없는 단어·구두점·접두어/오타 확장 부재 등 15개 포함/제외 조건을 확인했다. 정답은 corpus의 제목·본문·Reflection 배치를 기준으로 미리 정했으며 ES 결과를 복사해 만들지 않았다. 결과 순서는 이 검사의 대상이 아니며 기존 DB 정렬 계약을 따른다. 분석기와 필드별 조건은 [Nori tokenizer](https://www.elastic.co/guide/en/elasticsearch/plugins/8.19/analysis-nori-tokenizer.html)·[multi_match](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/query-dsl-multi-match-query.html#operator-min) 동작과 일치한다.
+
+HTML 텍스트화 적용 전 로컬 색인 9,377개 활성 문서에서 운영 `JournalSearchQueryService`를 직접 호출했다. 앱·ES를 실행한 상태에서 별도 테스트/빌드가 끝난 뒤, 같은 Hikari 설정을 사용하는 별도 JVM에서 조건별 5회 예열 후 5조건을 번갈아 각 30회 측정했다. 아래 p50/p95는 정렬 표본의 nearest-rank이며 네트워크·PIT 생성/조회/종료·앞뒤 DB 미반영 확인을 포함한다. 원문·작성자·후보 ID는 출력하지 않았고 검색 조건은 가상 fixture의 일반 단어만 사용했다. 이 값은 텍스트화 적용 전 참고 측정이며 적용 후 성능 측정으로 대체하지 않는다.
+
+| 조건 | 후보 수 | p50 | p95 | 최대 |
+|---|---:|---:|---:|---:|
+| 일기 단일 키워드 | 15 | 7.48ms | 9.21ms | 10.05ms |
+| 꿈 단일 키워드 | 125 | 9.95ms | 12.88ms | 21.91ms |
+| 꿈 복수 키워드 AND | 1 | 7.06ms | 8.67ms | 8.82ms |
+| 일기 추가 키워드 조건 | 120 | 12.88ms | 14.94ms | 14.96ms |
+| 일기 없는 단어 | 0 | 4.81ms | 6.39ms | 6.72ms |
+
+새 JVM의 첫 일기 조회는 310.67ms였다. OS/ES 캐시를 비운 측정은 아니며 이 값과 예열 표본을 섞지 않았다. 이 측정은 소유권이 제한된 **후보 ID 조회**로, 후속 MariaDB 필터·정렬·DTO/HTML 생성·인증 HTTP 요청·브라우저 렌더·동시 부하를 포함하지 않는다. 성능 목표가 정해지지 않아 SLA 통과 판정이나 운영 부하 용량으로 해석하지 않는다. [Profile API](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/search-profile.html)의 계측 오버헤드를 피하려고 profile을 켜지 않았다.
+
+검색 본문은 `JournalSearchJdbcDocumentSource`의 공통 변환으로 jsoup fragment 텍스트를 추출한다. 기존 `CmmUtils.htmlToText`는 리터럴 `\n`까지 개행으로 바꾸는 내보내기 후처리를 포함하므로 검색에서는 같은 jsoup의 텍스트 추출만 사용한다. null·빈 값·일반 텍스트·인라인/블록 경계·엔티티·문자로 적은 HTML·역슬래시·script/style 제외·직접 Reflection 변환·DB 원본 보존을 회귀 검사한다. 수정 전 새 검사 4개의 실패를 확인했고 수정 후 모두 통과했다. `JournalSearchHtmlProjectionIntegrationTest`는 저장 HTML이 들어 있던 가상 문서를 outbox 요청 버전 1→2로 재색인해 태그/속성 검색은 0건, 본문·Reflection·문자로 적은 HTML 검색은 유지됨을 검증한다. 같은 원본 조회 adapter를 일반 워커와 재색인이 함께 사용한다.
+
+검색 결과의 하이라이트는 기존 문자열 일치 방식이므로 형태소만 일치하면 강조가 없을 수 있다. 현재 계약 밖의 검토 항목은 [검색 품질 검토](ideas/journal-search-quality.md)에 둔다.
+
+HTML 텍스트 투영의 로컬 반영(2026-11-23): 사용자 승인으로 기존 앱을 중지한 뒤 정식 `journalSearchReindex`로 9,412건을 반영했다. 활성 9,377건·삭제 표식 35건·미반영/버전 불일치/실패 상태 0건, 초기화 완료와 DB lock 해제를 확인했다. outbox 요청 버전 범위는 2~3에서 3~4로 증가했고 전체 ES 9,412건의 버전을 DB 반영 버전과 대조해 일치했다. 활성 원본 표본 20건은 새 JDBC 텍스트 투영과 ES 문서를 실행 메모리에서 비교해 일치했으며 원문·실제 ID·작성자는 출력하거나 파일로 복제하지 않았다. 원본 엔트리와 outbox 행 수는 각각 9,412건을 유지했다. 원본 저널 수정·DB 스키마/색인 매핑/alias 변경은 수행하지 않았다. `localAppRun`으로 앱을 재기동해 `18081` 기동 완료를 확인했고 운영 검색 서비스의 후보 15건/125건과 DB 범위 일치·미반영 0건을 재확인했다.
+
+### 인증된 검색 API의 서버 처리 시간
+
+2026-11-23 HTML 텍스트화 반영 후, 사용자가 로그인한 내장 브라우저의 실제 검색 화면에서 `GET /api/journal/entries`를 호출했다. 단일 키워드 일기/꿈 각각 첫 요청과 예열 5회를 구분한 뒤 30회씩 순차 조회했다. 화면 건수는 각각 15건/125건을 유지했고, 해당 60개 표본은 모두 HTTP 200이었다. 첫 요청·예열과 별도 조건 확인까지 포함한 검색 요청 75개도 모두 HTTP 200이었다.
+
+| 조건 | 응답 건수 | 표본 수 | p50 | p95 | 최대 | 조건별 첫 관측 |
+|---|---:|---:|---:|---:|---:|---:|
+| 일기 단일 키워드 | 15 | 30 | 96ms | 220ms | 316ms | 1,493ms |
+| 꿈 단일 키워드 | 125 | 30 | 149ms | 256ms | 319ms | 316ms |
+
+시간 정본은 기존 `LogInterceptor`의 `HTTP_FLOW.durationMs`다. `preHandle` 진입부터 `afterCompletion`까지이므로 ES 후보 조회·DB 필터·DTO/부가 정보 조립·응답 직렬화를 포함하고 앞선 인증 필터·네트워크 전송·브라우저 렌더는 제외한다. p50/p95는 30개 정렬 표본의 nearest-rank다. 기존 서버 로그에서 상태·시간만 실행 메모리로 추출하고 측정 파일/문서에는 집계만 남겼다. 측정 파일/문서에 원문·사용자·IP·실제 ID·인증 쿠키와 응답 본문을 포함하지 않았다. 브라우저 자동화의 시간 제한으로 중간에 연결을 복구했지만 완료된 서버 요청 수를 대조해 꿈 표본 27개 뒤 남은 3개만 수집했다. 계측 도구 소요 시간을 서버 응답 시간으로 사용하지 않았다.
+
+추가 정합 검증에서는 렌더된 꿈 엔트리 125개의 ID 중복이 없고 날짜가 내림차순임을 확인했다. 오름차순 전환 후 동일한 ID 집합·올바른 날짜 순서·125건 유지가 확인됐다. 직접 연결된 Reflection까지 포함하는 복수 키워드 AND는 기존 결과의 부분집합인 1건(56ms), 가상 부재 단어를 더한 AND는 정상 0건(31ms)과 조건 수정 안내로 응답했다. 초기화·유형 전환 후에는 검색 전 안내와 빈 목록을 표시하고 목록 API를 호출하지 않았다. 실제 ID·날짜 값은 실행 메모리에서만 비교했다. 원본 기록의 저장·삭제·내보내기는 수행하지 않았다.
+
+이 측정은 로컬 단일 사용자·현재 데이터의 참고값이며 동시 부하나 캐시를 비운 성능을 보장하지 않는다. 첫 관측과 예열 표본을 구분했으며 첫 요청 지연의 원인을 확정하지 않았다. 점검 후 앱과 ES는 실행 상태, outbox 미반영·버전 불일치·실패 횟수는 0이었다. 서버·UI 동작과 기존 검색/인증 계약은 변경하지 않았다.
+
+같은 요청의 후속 분석에서는 로그 **MDC 헤더의 traceId·메서드·URI**로 동기 요청만 묶었다. SQL 본문에 traceId를 저장하는 비동기 활동 로그 INSERT는 이 집계에서 제외한다. 첫 1,493ms 요청의 동기 SQL은 33건·실행 합계 50ms였고, 첫 사용자 미반영 count SQL 완료부터 후보 조회 뒤 두 번째 count SQL 완료까지 849ms였다. `JournalSearchQueryService`의 호출 순서상 이 간격에는 ES 후보 조회와 Java 클라이언트 처리가 들어간다. 마지막 SQL 완료부터 HTTP 완료까지는 76ms였다. 이 간격을 ES 서버 실행 시간이나 JSON 직렬화 시간 하나로 등치하지 않는다.
+
+| 요청 구간 | 요청 수 | SQL 수 중앙값 | SQL 실행 합계 중앙값 | 후보 조회 전후 count 간격 중앙값 | 마지막 SQL 이후 중앙값 |
+|---|---:|---:|---:|---:|---:|
+| 첫 일기 요청 | 1 | 33 | 50ms | 849ms | 76ms |
+| 예열 후 일기 | 30 | 32 | 15ms | 18ms | 7ms |
+| 예열 후 꿈 | 30 | 47 | 19ms | 25ms | 14ms |
+
+위 30회 집계는 앞선 HTTP 표본의 p50/p95와 대조해 같은 요청 구간임을 확인했다. 각 열은 독립적인 중앙값이므로 합산해 한 요청의 전체 시간으로 사용하지 않는다. 서비스 진입/완료 계측이 비활성이라 첫 요청 안의 ES 왕복·클래스 로딩·JSON 처리·DTO 조립 비용을 각각 분리한 값은 없다.
+
+앱 재기동 없이 별도 non-web 유지보수 context의 새 JVM 3개에서 같은 일기 후보 조회를 비교한 보조 실험도 수행했다. 첫 조회는 695.987/488.683/361.743ms였고, 각 5회 예열 뒤 10회 조회 중앙값은 29.692/17.445/14.684ms였다. 같은 클라이언트를 재사용하는 새 adapter의 첫 조회(매핑·alias 검증 포함)는 35.774/23.620/26.345ms였다. 모두 같은 15건을 반환했다. 이 실험은 DB 미반영 확인·DTO·HTTP·브라우저를 제외한 후보 adapter 호출이며 ES/OS 캐시를 비운 실험은 아니다. 최초 JVM·클라이언트 사용 비용은 원인 후보지만, 이 보조 실험만으로 원래 웹 요청의 정확한 초기화 지점을 확정하지 않았다. 원본 기록과 설정·검색 동작은 유지했다.
+
+2026-11-24에는 새 JVM 3개에서 공식 client 8.10.4의 [Instrumentation](https://raw.githubusercontent.com/elastic/elasticsearch-java/v8.10.4/java-client/src/main/java/co/elastic/clients/transport/instrumentation/Instrumentation.java)과 [동기 transport 호출 순서](https://raw.githubusercontent.com/elastic/elasticsearch-java/v8.10.4/java-client/src/main/java/co/elastic/clients/transport/ElasticsearchTransportBase.java)를 이용해 첫 사용 구간을 분리했다. 앱과 같은 REST 연결 설정·JSON mapper·옵션을 사용하고 후보 adapter에만 계측을 연결했다. Spring context·클라이언트 생성이 끝난 뒤 첫 후보 조회를 측정하고, 같은 JVM에서 추가 5회 예열 뒤 1회를 별도로 측정했다. 모든 조회는 같은 15건이었다. 아래 각 행은 한 번의 관측이며 분포 통계가 아니다.
+
+| 새 JVM | 첫 후보 조회 전체 | 요청 준비 합계 | HTTP 호출 합계 | 응답 해석 합계 | transport context 밖 | 예열 뒤 전체 | 예열 뒤 응답 해석 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 688.226ms | 7.801ms | 345.032ms | 280.846ms | 54.371ms | 26.393ms | 1.744ms |
+| 2 | 453.754ms | 6.756ms | 113.874ms | 280.894ms | 52.091ms | 25.936ms | 1.463ms |
+| 3 | 382.047ms | 6.086ms | 94.258ms | 236.253ms | 45.309ms | 23.140ms | 1.551ms |
+
+요청 준비는 transport context 생성부터 HTTP 전송 직전, HTTP 호출은 전송 직전부터 응답 수신 콜백, 응답 해석은 그 뒤 typed 응답 해석 완료 콜백까지다. HTTP 호출에는 저수준 클라이언트·네트워크·ES 처리가 함께 들어가며 ES 서버 시간만을 뜻하지 않는다. context 밖에는 API 요청 객체 구성과 adapter 처리가 들어가고 콜백·종료 처리의 작은 잔여 비용 때문에 표의 열을 정확한 분해 합계로 사용하지 않는다. 최초에는 매핑·alias 검증을 포함해 8회, 예열 뒤에는 준비 상태 조회·PIT 열기·검색 2회·PIT 닫기 등 5회 호출했다. 첫 매핑 응답 해석은 111.390~124.742ms, 첫 검색 응답 해석은 118.543~151.528ms였다. JVM 1의 첫 검색은 ES가 반환한 `took`도 108ms였고, JVM 2/3에서는 각각 5/4ms였다. 첫 사용 비용과 서버 처리 변동이 함께 관측됐다.
+
+별도 JVM 한 번에서는 [JDK 17 Recording API](https://docs.oracle.com/en/java/javase/17/docs/api/jdk.jfr/jdk/jfr/Recording.html)로 첫 조회 동안 클래스 로딩·실행 표본 이벤트만 활성화했다. 기록 파일의 이벤트 종류를 확인했고 시스템 속성·환경 변수·요청/응답 본문은 수집하지 않았다. 이 구간에 클래스 로딩 이벤트 1,517개가 있었으며 ES 매핑 타입 359개·그 밖의 ES 클라이언트 타입 647개·Jackson 타입 39개였다. 실행 표본은 전체 3개, main 스레드는 2개뿐이어서 스택 비중으로 비용을 정량 배분하지 않았다. JFR을 켠 실행의 시간은 위 표본에 섞지 않았다.
+
+이 보조 실험에서는 첫 사용의 응답 해석 비용과 다수 클라이언트 클래스 로딩을 확인했다. 원래 웹 요청 1,493ms의 모든 지연을 특정 초기화 코드에 귀속할 수는 없다. 예열 후 후보 조회와 앞선 실제 API 측정을 근거로 이번 성능 조사는 여기서 마치며, 앱 시작 시 자동 예열이나 검색 경로 변경은 적용하지 않았다. 재기동 후 첫 검색의 허용 시간을 정하거나 실사용 지연이 반복될 때 해당 조건을 따로 평가한다.
+
+최종 읽기 전용 확인에서는 후보 일기 15건·꿈 125건의 DB 소유권/유형/활성 범위 일치, 색인 초기화 완료·열린 검색 context 0건을 확인했다. 원본 엔트리와 outbox는 각각 9,413건으로 이전 단계 집계보다 1건 늘었고, ES도 활성 9,378건·삭제 표식 35건으로 합계가 일치했다. DB 요청/반영 버전 불일치와 최대 실패 횟수는 0이었다. 이 진단은 원본·outbox·색인 문서를 쓰지 않았고 기존 앱·ES 프로세스를 유지했다.
+
 ## Spring Cache 저장소 선택
 
 - 일반 `@Cacheable` 메소드는 Ehcache 메모리 저장소를 사용한다. 캐시 namespace는 `config/ehcache/ehcache.xml`에 등록되어 있어야 하며, 누락 시 no-op 캐시로 감추지 않고 오류로 처리한다.

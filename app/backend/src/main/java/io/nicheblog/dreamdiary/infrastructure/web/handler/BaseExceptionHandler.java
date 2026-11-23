@@ -6,6 +6,7 @@ import io.nicheblog.dreamdiary.global.exception.BaseException;
 import io.nicheblog.dreamdiary.global.exception.BusinessException;
 import io.nicheblog.dreamdiary.global.exception.CodedBusinessException;
 import io.nicheblog.dreamdiary.global.exception.ErrorCode;
+import io.nicheblog.dreamdiary.global.exception.ServiceUnavailableException;
 import io.nicheblog.dreamdiary.infrastructure.log.filter.TraceFilter;
 import io.nicheblog.dreamdiary.global.exception.DuplicateException;
 import io.nicheblog.dreamdiary.global.util.MessageUtils;
@@ -346,6 +347,12 @@ public class BaseExceptionHandler {
         publisher.publishAsyncEvent(new LogEvent(this, logParam));
 
         return buildResponse(request, HttpStatus.BAD_REQUEST, "bad_request", responseMsg, fieldErrors, ErrorCode.VALIDATION_FAILED);
+    }
+
+    /** 검색 준비 지연과 외부 검색 장애를 503으로 응답한다. */
+    @ExceptionHandler(ServiceUnavailableException.class)
+    public Object handleServiceUnavailableException(final ServiceUnavailableException e, final WebRequest request) {
+        return handleException(e, request, HttpStatus.SERVICE_UNAVAILABLE, "general");
     }
 
     /** 클라이언트 요청 값 또는 비즈니스 규칙 위반을 400으로 응답한다. */

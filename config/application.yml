@@ -29,12 +29,9 @@ logging:
         # /actuator/health 의 redis 상태(DOWN)는 그대로 유지된다.
         org.springframework.boot.actuate.redis.RedisHealthIndicator: ERROR
 
-# Elasticsearch 는 현재 소비 경로가 없다 -- ElasticConfig 는 주석 처리 상태이고 elastic repository 를
-# 호출하는 서비스가 없다. 그런데 spring.elasticsearch.uris 만으로 Actuator 헬스 인디케이터가 붙어
-# 헬스 폴링마다 연결 실패 예외 전체를 WARN 으로 찍는다. 쓰지 않는 인프라를 헬스 대상에서 뺀다.
-# (Redis 와 달리 대체할 자체 보고 경로가 없으므로 로거만 낮추지 않고 인디케이터를 끈다.)
-# 저널 검색은 MariaDB(JournalEntrySpec)와 임베딩 벡터 경로가 담당한다.
+# Elasticsearch 검색 투영 워커의 공통 REST 연결을 Actuator가 확인한다.
+# 저널 키워드 후보는 ES, 소유권·기간·태그·상태·정렬은 MariaDB(JournalEntrySpec)가 담당한다.
 management:
     health:
         elasticsearch:
-            enabled: false
+            enabled: true

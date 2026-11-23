@@ -923,10 +923,10 @@ Keep 등록 모달 자체의 화면 계약은 [Prospective 화면 스펙](../pro
 
 | Query | 의미 |
 |-------|------|
-| `type=DIARY` | 일기 검색 축 — Primary(일기)만 결과 행. 딸린 Reflection 본문 키워드가 대상 일기를 매칭(원문·해석 한 몸 EXISTS) |
+| `type=DIARY` | 일기 검색 축 — Primary(일기)만 결과 행. 같은 소유자의 직접 Reflection 본문 키워드도 대상 일기를 매칭 |
 | `type=DREAM` | 꿈 검색 |
 | `tagIds=N` | 태그 ID 기반 검색. 검색 팝업의 태그 직접 입력은 기존 태그 자동완성/카테고리 선택으로 특정 태그 ID를 확정한 뒤 이 파라미터에 추가한다. |
-| `searchKeywords=...` | 키워드 검색(제목+본문 OR, 복수는 AND) |
+| `searchKeywords=...` | Nori 형태소 검색(제목·본문·직접 Reflection 본문 OR, 복수 키워드는 AND) |
 | `states=NHTMR`, `states=HALLUC` | 꿈 전용 상태 검색. `type=DREAM`에서만 유효하며 복수 선택은 악몽 또는 환각/현시를 찾는 OR 조건이다. |
 | `title=...` | 제목 전용 검색(제목만 LIKE). 키워드와 달리 본문은 매칭하지 않는다. |
 | `sortField=title` | 정렬 기준을 제목으로 전환(기본 생략=`date`=일자). `sort`(asc/desc 방향)와 조합하며, 제목 정렬 시 빈 제목(null/'')은 방향과 무관하게 항상 맨 뒤로 민다. |
@@ -934,6 +934,8 @@ Keep 등록 모달 자체의 화면 계약은 [Prospective 화면 스펙](../pro
 ### Data Contract
 
 - 목록 API: `GET /api/journal/entries`
+- 키워드는 ES에서 작성자·유형·활성 문서를 필터해 전체 후보 ID를 조회한다. DB는 후보에 소유권·제목/기간/태그/상태·정렬을 적용하고 기존 DTO를 조립한다. 제목 전용 부분 문자열 검색은 유지한다. TXT 내보내기도 같은 검색 진입을 사용한다.
+- 키워드 검색은 자신의 미반영 색인을 최대 3초 기다린다. 초기 색인 미완료·동기화 지연·ES 장애는 HTTP 503과 안전한 오류 코드로 알린다. 직전 결과 보존 계약을 유지하며 DB 키워드 검색으로 우회하거나 실패를 정상 0건으로 표시하지 않는다.
 - 파라미터: `type`, `tagIds`, `searchKeywords`, `states`, `title`, `sortField`
 - 정렬: 컨트롤 바의 기준 선택(날짜/제목, `setSortField`)과 방향 토글(asc/desc, `toggleSort`)을 조합한다. 백엔드 `JournalEntrySpec.postQuery`가 `sortField=TITLE`이면 제목 정렬(빈 제목 맨 뒤·2차 일자/순번), 그 외 일자 정렬.
 - 고급 필터: 유형 토글, 키워드 입력, **제목 검색 입력**(제목만 매칭), 태그 입력, 꿈 상태 토글. 제목·꿈 상태 조건은 컨트롤 바에 배지로 표시하고 X로 제거한다. 태그 입력은 현재 `type`의 엔트리 태그 categoryMap과 태그 목록을 사용해 기존 태그만 선택하며, 선택 결과는 `tagIds` query로 보존한다. 꿈 상태는 `NHTMR`·`HALLUC`만 허용하고 둘을 함께 선택하면 OR로 조회하며, 일기 유형으로 전환하면 꿈 상태 조건을 제거한다.
@@ -942,6 +944,7 @@ Keep 등록 모달 자체의 화면 계약은 [Prospective 화면 스펙](../pro
 - 공휴일·주말 표시: 목록 enrich 시 `JournalEntryDto.isHolyday` / `holydayNm` 을 채운다(`ScheduleService.getHolydayMap` + `JournalEntryHolydayHelper`, 일자 목록과 동일 계약). `isHolyday` 는 공휴일 또는 주말, `holydayNm` 은 공휴일명만(주말 단독이면 비움).
 - `type=DREAM` 응답의 태그 항목은 사용자별 꿈 태그 프로필 본문이 있으면 `tag.list[].profileContent`를 포함한다. 검색 결과 행은 `JournalEntryItem`을 통해 꿈 엔트리 본문 아래에 해당 프로필을 표시한다.
 - 검색 키워드가 있으면 검색 결과 행의 엔트리 본문에서 해당 키워드와 일치하는 텍스트를 하이라이트한다. 하이라이트는 검색 팝업에서만 활성화하며, 결과 HTML 구조와 복사/TXT 내보내기 포맷을 변경하지 않는다.
+- 형태소 검색 결과에 입력 문자열 자체가 없으면 기존 문자 일치 하이라이트는 표시되지 않을 수 있다. ES의 fragment HTML을 원문 DTO에 삽입하지 않는다.
 
 ### Behavioral Contract
 

@@ -477,7 +477,7 @@ const weekRangeLabel = computed(() => {
 
 **스레드 소속 후보 메뉴**: 「스레드에 추가」 hover 서브메뉴는 일반 스레드 목록 상태와 분리된 `journalThreadMembership` store를 사용한다. 일기·꿈·노트를 target으로 둔 `JOURNAL_REFLECTION`에는 서브메뉴를 렌더하지 않으며, API도 동일 조건을 거절한다. 후보의 `member`가 소속 토글 판정의 SSOT이며, 엔트리 본문의 `threadList`는 소속 칩 표시를 담당한다. 제목 검색·분류 입력은 메뉴를 닫지 않고 후보 API만 갱신한다. 말머리 선택지는 콘텐츠 타입별 개인 목록 계약에 따라 `GET /api/my/prefixes/options?contentType=JOURNAL_THREAD`로 조회한다. 후보 조회 실패와 분류 선택지 조회 실패를 정상 빈 결과로 가장하지 않으며, 분류 조회 실패는 다음 메뉴 진입에서 재시도한다.
 
-**관련 글 대상 검색**: 대상 유형 select의 `JOURNAL_DIARY|JOURNAL_DREAM`을 `DIARY|DREAM`으로 변환해 `GET /api/journal/entries?type=...&searchKeywords=...&pageSize=8&sort=DESC`를 호출한다. 키워드별 제목 OR 본문, 복수 키워드 사이는 AND다. API 실패는 별도 인라인 오류를 표시하고 정상 0건 문구를 함께 표시하지 않는다.
+**관련 글 대상 검색**: 대상 유형 select의 `JOURNAL_DIARY|JOURNAL_DREAM`을 `DIARY|DREAM`으로 변환해 `GET /api/journal/entries?type=...&searchKeywords=...&pageSize=8&sort=DESC`를 호출한다. 키워드는 공통 Nori 검색 경로에서 제목·본문·같은 소유자의 직접 Reflection 본문을 검색하며, 복수 키워드 사이는 AND다. 동기화 지연·검색 장애의 503을 포함한 API 실패는 별도 인라인 오류를 표시하고 정상 0건 문구를 함께 표시하지 않는다.
 
 **액션 메시지 i18n**: 클립보드 복사 성공·실패, 라이프사이클·상태 변경 실패, 관련글 열기·연결·해제, 삭제 확인·성공·실패 fallback은 현재 locale의 클라이언트 카탈로그를 사용한다. API 응답에 `message`가 있으면 서버 메시지를 우선 표시하며, 상태 변경·관계 해제·삭제 성공 후 기존 현재 route 재조회와 `#journal-day-{stdrdDt}` 스크롤 순서를 유지한다. 검색 팝업에서는 재조회 중인 `journalStore.loading` 완료를 감지해 검색 결과를 다시 조회한다.
 
@@ -691,9 +691,11 @@ target 리플렉션 본문 평문 (full·no-pending 모드에서만, 리플렉�
 
 **고급 필터 아코디언**: 유형 토글(일기/꿈) + 꿈 상태 토글(악몽/환각·현시) + 키워드 입력 + 추가 버튼 + 태그 입력 + 추가 버튼. 꿈 상태는 꿈 유형에서만 표시하고 복수 선택을 OR로 조회하며, 일기 유형으로 전환하면 제거한다. 키워드/태그 입력은 Enter 로 조건 추가가 가능함을 현재 locale 힌트와 title로 안내한다. `v-show` 로 토글.
 
-**멀티키워드 AND 검색**: 키워드는 `searchKeywords[]` URL 파라미터 배열로 관리. 배지 X 클릭 → 해당 키워드 제거 후 URL replace → 자동 재조회. 키워드 배지는 제거 tooltip을 제공한다.
+**멀티키워드 AND 검색**: 키워드는 `searchKeywords[]` URL 파라미터 배열로 관리. 배지 X 클릭 → 해당 키워드 제거 후 URL replace → 자동 재조회. 키워드 배지는 제거 tooltip을 제공한다. 서버는 Nori로 분석한 키워드 항목들을 AND로 결합하며 제목·본문·같은 소유자의 직접 Reflection 본문을 검색한다. 키워드 없는 필터·제목 전용 부분 문자열·정렬은 기존 DB 경로를 사용한다. 미반영 색인은 최대 3초 기다리고 초기화 미완료·지연 지속·ES 장애는 503 실패로 처리해 직전 성공 결과를 보존한다.
 
 **키워드 하이라이트**: 검색 팝업은 URL `searchKeywords[]`를 `JournalEntryItem.highlightKeywords`로 전달해 엔트리 본문 `markdownContent`의 일치 텍스트를 표시한다. 하이라이트는 검색 화면 전용 표시 보조이며 검색 조건, 복사/TXT 내보내기 본문, 월간/주간/챕터 화면 렌더를 변경하지 않는다.
+
+**검색 본문 범위**: 서버 검색 투영은 엔트리와 같은 소유자의 직접 Reflection 저장 HTML을 텍스트로 변환해 검색한다. 태그·속성은 검색어와 매칭하지 않고 엔티티와 문자로 적은 HTML은 표시 텍스트로 검색한다. 변환·재색인 계약은 `docs/spec/DESIGN_NOTES.md` 검색 절을 따른다.
 
 **멀티태그 AND 검색**: 태그는 `tagIds[]` URL 파라미터 배열로 관리. 배지 X 클릭 → 해당 태그 제거. 태그 배지는 제거 tooltip을 제공한다. 팝업 고급 필터에서 태그를 직접 입력할 때는 현재 `type`의 엔트리 태그 categoryMap과 태그 목록을 조회해 자동완성 후보를 제공하고, 태그명+카테고리로 특정 태그 ID를 확정한 뒤 `tagIds[]`에 추가한다. 같은 이름에 여러 카테고리가 있으면 카테고리 선택 버튼을 먼저 표시하고, 선택 또는 취소 전까지 태그 입력과 추가 버튼을 잠가 카테고리 선택 대기 상태를 명확히 한다. 태그 배지는 카테고리가 있으면 `[카테고리]#태그명` 형식으로 카테고리 라벨(`fs-9 text-muted`)을 태그명 앞에 표시한다(미분류는 라벨 생략). tagId→카테고리 매핑(`tagCategoryLabelMap`)은 태그 확정 시점, categoryMap/태그 목록 조회, 결과 엔트리 태그(`entry.tag.list`의 `ctgr`) 하이드레이션에서 채우므로 URL `tagIds[]`만으로 진입한 배지도 카테고리를 표시한다.
 

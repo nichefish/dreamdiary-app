@@ -5,6 +5,8 @@ import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
+
 /**
  * ElasticProperty
  * <pre>
@@ -25,4 +27,8 @@ public class ElasticProperties {
     private String password;
     /** ElasticSearch uris */
     private String[] uris;
+    /** 공식 spring.elasticsearch.connection-timeout. 큐 행 잠금 중 연결 대기를 제한한다. */
+    private Duration connectionTimeout = Duration.ofSeconds(2);
+    /** 공식 spring.elasticsearch.socket-timeout. 큐 행 잠금 중 응답 대기를 제한한다. */
+    private Duration socketTimeout = Duration.ofSeconds(10);
 }

@@ -55,8 +55,9 @@ Reflection은 `OPEN`/`PENDING`/`RESOLVED` lifecycle과 `COLLAPSED`/`EXPANDED`/`I
 ## 4. 검색과 태그
 
 `type=DIARY` 검색 결과 행은 `JOURNAL_DIARY` 엔트리다. 대상 일기를 가리키는 Reflection 본문에
-키워드가 있으면 `JournalEntrySpec#targetReflectionKeywordSubquery`의 `EXISTS` 조건으로 대상 일기가
-검색된다.
+키워드가 있으면 ES 검색 투영의 `reflectionContents`를 통해 대상 일기가 검색된다. 투영에는 같은
+소유자의 활성 직접 Reflection 본문만 포함한다. 후보 엔트리는 DB 소유권·타입·필터를 다시 통과한다.
+Reflection 본문은 [검색 투영 정본](DESIGN_NOTES.md)의 HTML→텍스트 변환을 거쳐 태그·속성 대신 표시 텍스트로 검색된다.
 
 태그클라우드·결산·챕터 접힘 요약·검색 태그 조건은 요청한 DIARY 또는 DREAM 단일 축을 사용한다.
 Reflection은 태그를 소유하지 않으며 Reflection 저장·수정·삭제는 엔트리 태그 캐시를 무효화하지 않는다.

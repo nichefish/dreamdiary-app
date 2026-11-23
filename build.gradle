@@ -190,3 +190,4 @@ apply from: "$rootDir/gradle/testconfig.gradle"
  */
 apply from: "$rootDir/gradle/dependencies.gradle"
 apply from: "$rootDir/gradle/mobile.gradle"
+apply from: "$rootDir/gradle/local-search.gradle"

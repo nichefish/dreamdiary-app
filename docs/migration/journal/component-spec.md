@@ -693,7 +693,7 @@ interface KeepRow {
 
 **현재 Vue 범위**:
 - `type`, `tagIds`, `tagName`, `searchKeywords`, `states` query 파싱. `states`는 꿈 유형의 `NHTMR`·`HALLUC`만 허용한다
-- `GET /api/journal/entries` 조회 — 응답 `threadList` 포함(일자 목록과 동일 enrich). 결과 카드는 `JournalEntryItem`으로 소속 스레드 칩을 표시한다
+- `GET /api/journal/entries` 조회 — 키워드는 Nori 후보 ID와 기존 DB 필터/정렬을 결합하고, 응답 `threadList`를 포함한다(일자 목록과 동일 enrich). 결과 카드는 `JournalEntryItem`으로 소속 스레드 칩을 표시한다. 초기 색인 미완료·동기화 지연·ES 장애의 503은 기존 실패 UI로 표시하고 직전 결과를 유지한다
 - 결과 목록, 태그 목록, 키워드 검색/초기화, 정렬 전환
 - 고급 필터 토글 영역에서 유형(일기/꿈) 선택, 꿈 상태(악몽/환각·현시) OR 선택과 키워드 추가. 상태만으로도 검색·TXT 내보내기가 가능하며 일기 전환 시 꿈 상태를 제거한다
 - 결과 전체 복사 split 버튼 — 주 버튼(`bi-copy`)은 `copyAll('full')`(모든 해석 포함), 주 버튼 옆 ▾ 캐럿(`bi-caret-down-fill`)이 여는 `data-kt-menu` 드롭다운은 「보류 해석 제외 복사」 `copyAll('no-pending')`와 「본문만 복사」 `copyAll('body')`를 제공한다. `appendReflectionsToCopyText`가 각 결과 엔트리 본문 뒤의 target 리플렉션을 모드별로 골라 CRLF 빈 줄로 잇는다. 버튼은 `!canCopyResults`면 비활성이고, 세 모드는 리플렉션 유무와 무관하게 항상 노출한다

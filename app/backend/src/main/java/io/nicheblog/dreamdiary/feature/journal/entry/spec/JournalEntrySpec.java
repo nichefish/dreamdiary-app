@@ -5,7 +5,6 @@ import io.nicheblog.dreamdiary.feature.attachable._shared.type.ContentType;
 import io.nicheblog.dreamdiary.feature.journal.chapter.entity.JournalChapterSmpEntity;
 import io.nicheblog.dreamdiary.feature.journal.day.entity.JournalDaySmpEntity;
 import io.nicheblog.dreamdiary.feature.journal.entry.entity.JournalEntryEntity;
-import io.nicheblog.dreamdiary.feature.journal.reflection.entity.JournalReflectionEntity;
 import io.nicheblog.dreamdiary.feature.journal.entry.service.policy.JournalEntryTagAxis;
 import io.nicheblog.dreamdiary.feature.journal.entry.service.policy.JournalEntryTypePolicy;
 import io.nicheblog.dreamdiary.global.util.date.DateUtils;
@@ -19,6 +18,28 @@ import java.util.List;
 import java.util.Map;
 
 public class JournalEntrySpec extends BaseAttachableSpec<JournalEntryEntity> {
+
+    /** 원시 키워드는 ES에서 해석하고 DB 조건 구성 실패는 조건 없는 조회로 바꾸지 않는다. */
+    @Override
+    public org.springframework.data.jpa.domain.Specification<JournalEntryEntity> searchWith(final Map<String,Object> input) {
+        final Map<String,Object> params = new java.util.HashMap<>(input);
+        final Object raw = params.remove("searchKeywords");
+        if (raw != null && (!(raw instanceof List<?> list) || list.stream().anyMatch(value -> value != null && !value.toString().isBlank()))) {
+            throw new IllegalArgumentException("Journal keywords must resolve ES candidates before DB filtering");
+        }
+        return (root, query, builder) -> {
+            try {
+                final List<Predicate> predicates = getPredicateWithParams(params,root,query,builder);
+                postQuery(root,query,builder,params);
+                return builder.and(predicates.toArray(new Predicate[0]));
+            } catch (RuntimeException error) {
+                throw error;
+            } catch (Exception error) {
+                throw new IllegalStateException("Journal search predicate construction failed");
+            }
+        };
+    }
+
 
     /**
      * 조회 후 정렬 조건과 distinct 설정을 적용한다.
@@ -129,32 +150,9 @@ public class JournalEntrySpec extends BaseAttachableSpec<JournalEntryEntity> {
                     if (StringUtils.isEmpty(titleKeyword)) continue;
                     predicate.add(builder.like(builder.lower(root.get("title")), "%" + titleKeyword + "%"));
                     continue;
-                case "searchKeywords":
-                    if (!(value instanceof List<?> rawKeywordList) || CollectionUtils.isEmpty(rawKeywordList)) continue;
-
-                    final List<Predicate> likeList = new ArrayList<>();
-                    /* 키워드별 제목 OR 본문, 복수 키워드 사이는 AND 계약을 유지한다.
-                       원문·해석 한 몸: 이 엔트리를 target 으로 삼은 REFLECTION 본문에 키워드가 있으면 이 엔트리도 매칭한다
-                       (canBeReflectionTarget 인 타입 검색에만 적용; REFLECTION 자체 검색은 자기 본문만 본다). */
-                    final Expression<String> titleLowerExp = builder.lower(root.get("title"));
-                    final Expression<String> cnLowerExp = builder.lower(root.get("content"));
-                    final boolean matchTargetReflections = JournalEntryTypePolicy.from(contentType).canBeReflectionTarget();
-                    for (final Object obj : rawKeywordList) {
-                        if (obj == null) continue;
-                        final String keyword = obj.toString().trim().toLowerCase();
-                        if (StringUtils.isEmpty(keyword)) continue;
-                        final String keywordPattern = "%" + keyword + "%";
-                        final List<Predicate> orParts = new ArrayList<>();
-                        orParts.add(builder.like(titleLowerExp, keywordPattern));
-                        orParts.add(builder.like(cnLowerExp, keywordPattern));
-                        if (matchTargetReflections) {
-                            orParts.add(builder.exists(targetReflectionKeywordSubquery(query, builder, root, contentType, keywordPattern)));
-                        }
-                        likeList.add(builder.or(orParts.toArray(new Predicate[0])));
-                    }
-                    if (CollectionUtils.isEmpty(likeList)) continue;
-
-                    predicate.add(builder.and(likeList.toArray(new Predicate[0])));
+                case "entryIds":
+                    if (!(value instanceof List<?> ids)) throw new IllegalArgumentException("Journal search candidates must be a list");
+                    predicate.add(ids.isEmpty() ? builder.disjunction() : root.get("id").in(ids));
                     continue;
                 case "tagId":
                     resolveTagIdPredicate(predicate, root, builder, value, createdBy, JournalEntryTagAxis.searchScopeKeys(contentType));
@@ -181,7 +179,7 @@ public class JournalEntrySpec extends BaseAttachableSpec<JournalEntryEntity> {
      * 목록 검색의 contentType 스코프.
      * 검색 결과 행은 요청 타입의 Primary 엔트리(일기·꿈·노트)만이다. Reflection 은 별도 Aggregate
      * (journal_reflection)이고 대상 필수(About-A)라 검색 결과 행이 되지 않으며, 키워드 검색 시
-     * {@link #targetReflectionKeywordSubquery} 로 대상 원문에만 기여한다.
+     * ES의 직접 Reflection 본문 투영을 통해 대상 원문의 후보 ID에만 기여한다.
      *
      * @param builder Criteria 빌더
      * @param root 엔트리 루트
@@ -194,36 +192,6 @@ public class JournalEntrySpec extends BaseAttachableSpec<JournalEntryEntity> {
             final ContentType contentType
     ) {
         return builder.equal(root.get("contentType"), contentType.key);
-    }
-
-    /**
-     * 이 엔트리를 target(refId)으로 삼은 Reflection 중 본문에 키워드가 있는 것이 존재하는지 확인하는 EXISTS 서브쿼리.
-     * 원문·해석을 한 본문으로 취급하는 검색 계약에 쓴다. Reflection 은 별도 Aggregate(journal_reflection)이며 refId·
-     * refContentType 으로 target 엔트리에 묶인다. soft-delete 행은 엔티티 {@code @Where(deleted_at IS NULL)} 로 자동 제외된다.
-     *
-     * @param query 상위 Criteria 쿼리
-     * @param builder Criteria 빌더
-     * @param root 상위 엔트리 루트(= Reflection 의 target)
-     * @param contentType 상위(=target) 콘텐츠 타입
-     * @param keywordPattern 소문자 LIKE 패턴("%kw%")
-     * @return Reflection 본문 일치 EXISTS 서브쿼리
-     */
-    private Subquery<Integer> targetReflectionKeywordSubquery(
-            final CriteriaQuery<?> query,
-            final CriteriaBuilder builder,
-            final Root<JournalEntryEntity> root,
-            final ContentType contentType,
-            final String keywordPattern
-    ) {
-        final Subquery<Integer> sub = query.subquery(Integer.class);
-        final Root<JournalReflectionEntity> refl = sub.from(JournalReflectionEntity.class);
-        sub.select(builder.literal(1));
-        sub.where(
-                builder.equal(refl.get("refId"), root.get("id")),
-                builder.equal(refl.get("refContentType"), contentType),
-                builder.like(builder.lower(refl.get("content")), keywordPattern)
-        );
-        return sub;
     }
 
     /**

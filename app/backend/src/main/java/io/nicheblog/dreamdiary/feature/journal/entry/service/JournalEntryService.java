@@ -39,6 +39,8 @@ import io.nicheblog.dreamdiary.feature.journal.embedding.service.JournalEntryEmb
 import io.nicheblog.dreamdiary.feature.journal.entitycatalog.service.JournalEntryEntityQueueService;
 import io.nicheblog.dreamdiary.feature.journal.entitycatalog.service.JournalEntryEntityRefSyncService;
 import io.nicheblog.dreamdiary.global.exception.BusinessException;
+import io.nicheblog.dreamdiary.feature.journal.search.service.JournalSearchQueryService;
+import io.nicheblog.dreamdiary.global.util.cmm.CmmUtils;
 import io.nicheblog.dreamdiary.global.intrfc.mapstruct.BaseWriteMapstruct;
 import io.nicheblog.dreamdiary.global.model.ServiceResponse;
 import lombok.Getter;
@@ -82,6 +84,7 @@ public class JournalEntryService
     private final JournalDayResolvedGuard journalDayResolvedGuard;
     private final PrefixContentService prefixContentService;
     private final JournalReflectionRepository journalReflectionRepository;
+    private final JournalSearchQueryService journalSearchQueryService;
 
     /**
      * 콘텐츠 타입 정책을 반영해 엔트리를 등록한다.
@@ -171,6 +174,15 @@ public class JournalEntryService
         final JournalEntryTypePolicy policy = policyResolver.resolve(contentType);
         searchParam.setCreatedBy(AuthUtils.requireUsername(username));
         searchParam.setContentType(policy.contentType.key);
+        final List<String> keywords = JournalSearchQueryService.normalizeKeywords(searchParam.getSearchKeywords());
+        if (!keywords.isEmpty()) {
+            final List<Integer> ids = journalSearchQueryService.findEntryIds(searchParam.getCreatedBy(), policy.contentType.key, keywords);
+            if (ids.isEmpty()) return List.of();
+            final Map<String, Object> params = CmmUtils.convertToMap(searchParam);
+            params.remove("searchKeywords");
+            params.put("entryIds", ids);
+            return this.getListDto(params);
+        }
         return this.getListDto(searchParam);
     }
 
@@ -205,7 +217,7 @@ public class JournalEntryService
      * @return 정렬된 연간 목록 DTO
      * @throws Exception 조회 중 예외
      */
-    @Cacheable(value = ANNUAL_STATED_LIST_CACHE_NAME, key = "new org.springframework.cache.interceptor.SimpleKey(#username, #contentType.key + '_' + #searchParam.toSummaryCacheKey())")
+    @Cacheable(value = ANNUAL_STATED_LIST_CACHE_NAME, condition = "#searchParam.searchKeywords == null || #searchParam.searchKeywords.isEmpty()", key = "new org.springframework.cache.interceptor.SimpleKey(#username, #contentType.key + '_' + #searchParam.toSummaryCacheKey())")
     public List<JournalEntryDto> getAnnualListDtoByUser(final String username, final JournalEntrySearchParam searchParam, final ContentType contentType) throws Exception {
         final List<JournalEntryDto> list = getListDtoByUser(username, searchParam, contentType);
         sortByChapterAndEntryOrder(list);

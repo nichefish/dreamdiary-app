@@ -26,9 +26,9 @@
   - 조회 시 DB 재조회 없이 캐시 데이터 사용. 필터링은 DB가 아닌 서버(Java) 레벨에서 수행. 동일한 캐시 데이터를 기반으로 다양한 필터 조건 대응.
   - 등록/수정/삭제 발생 시 → 해당 년월 캐시 전체 무효화(invalidate).
   - 인덱스 처리 위해 journal_date에서 파생된 yy, mnth 컬럼 유지
-- 검색 (search) 조회: 비정형 데이터. 월간 조회와 분리하여 DB 기반 조회 전략을 유지한다.
+- 검색 (search) 조회: 월간 캐시와 분리한다. 키워드 후보는 Elasticsearch, 소유권·제목/태그/기간/상태 필터와 정렬·응답 조립은 MariaDB가 담당한다.
   - "검색은 범위가 비정형적이며(기간, 키워드 등) 캐시 효율이 낮고 관리 비용이 높다. 따라서: 캐시 적중률보다 정확성과 유연성을 우선한다."
-  - 캐시를 사용하지 않거나, 매우 제한적으로만 사용. 모든 조건은 DB 쿼리로 직접 처리.
+  - 키워드가 있는 조회는 결과 캐시를 사용하지 않는다. 키워드 없는 기존 연간 조회 캐시는 유지한다.
 
 ### 저널 챕터(journal-chapter)
 - 저널 일기를 담는 묶음.
@@ -47,10 +47,50 @@
 ### 저널 일기(journal-diary)
 
 ### 검색
+
+개념·구성요소의 역할·저장 및 검색 흐름은 [DreamDiary 저널 검색의 개념과 구조](../JOURNAL_SEARCH_ARCHITECTURE.md)를 참고한다. 세부 설계 계약은 아래 절에서 관리한다.
+
 - 새 창
 - 검색: Ajax 대신 URL 기반 접근 처리
   - "검색은 상태다. 검색 결과는 재현 가능해야 하고 주소 기반 공유가 가능해야 한다."
 - 중복 키워드, 중복 태그 검색 처리
+
+#### Elasticsearch 색인·영속 동기화
+
+- MariaDB의 `journal_entry`·`journal_reflection`이 원본이고 Elasticsearch는 목록·TXT 조회의 키워드 후보를 제공하는 재생성 가능한 검색 투영이다.
+- Spring Boot 2.7.18은 유지한다. Elasticsearch는 공식 Java API client/REST client 8.10.4를 함께 사용한다. 사용하지 않는 Spring Data Elasticsearch repository 경로는 제거해 클라이언트를 단일화한다.
+- 검색 문서는 Primary 엔트리 ID, 작성자, 콘텐츠 타입, 제목, 본문, 같은 작성자 소유의 직접 연결된 활성 Reflection 본문을 담는다. Reflection 제목·Reflection의 하위 Reflection·태그 프로필은 이 키워드 색인에 포함하지 않는다. 활성 챕터·일자에 속한 일기·꿈만 활성 문서가 된다. 제목·본문은 Nori 기본 합성어 분해(`discard`)와 조사 제거를 사용한다.
+- `journal_search_outbox`는 엔트리별 요청 버전·반영 버전·재시도 상태만 보관한다. 본문·사용자 ID·외부 오류 응답은 큐에 복제하지 않는다. 요청 버전은 완료 뒤에도 보존해 다음 변경에서 단조 증가한다.
+- 검색 투영의 엔트리 본문·직접 Reflection 본문은 `JournalSearchJdbcDocumentSource`에서 jsoup의 HTML fragment 텍스트 추출로 변환한다. 태그·속성·script/style 데이터는 검색 텍스트에서 제외하고 엔티티와 문자로 적은 HTML은 표시 텍스트로 보존한다. 인라인 태그는 글자를 이어 붙이고 블록/줄바꿈 경계는 공백으로 구분하며 공백을 정규화한다. `null` 본문은 `null`, 빈 본문은 빈 문자열을 유지한다. 제목·검색어·DB 저장 HTML과 화면 렌더는 원래 값을 사용한다. 기존 내보내기 변환과 같은 [jsoup 텍스트 추출](https://jsoup.org/cookbook/extracting-data/attributes-text-html)을 사용하되 리터럴 `\n`까지 개행으로 치환하는 내보내기 후처리는 적용하지 않는다.
+- Hibernate의 insert/update/delete 이벤트가 **원본을 변경한 동일 JDBC 연결·트랜잭션**으로 요청 버전을 올린다. 일반 저장·이력 복원·엔트리 연쇄 삭제를 같은 경로로 관측하고, 직접 연결된 Reflection의 변경은 대상 Primary를 갱신한다. Reflection 대상 변경은 이전·새 대상을 함께 갱신한다. 일자 삭제와 챕터 소속 일자 변경도 영향을 받는 엔트리를 갱신한다. 네이티브 SQL·bulk DML은 ORM 이벤트를 발생시키지 않으므로 향후 그런 쓰기 경로를 추가할 때 같은 트랜잭션에서 명시적으로 enqueue해야 한다.
+- 워커는 원본 쓰기 트랜잭션 밖에서 같은 주 데이터 소스의 전용 JDBC 트랜잭션(READ COMMITTED)을 열고 대기 행을 `FOR UPDATE`로 잠근다. 최신 원본을 읽어 색인한 뒤 반영 버전을 갱신한다. 외부 호출 동안 해당 행 잠금을 유지하므로 같은 엔트리에 대한 다음 enqueue가 잠시 대기할 수 있다. 한 번에 잠그는 행은 하나이고 HTTP 연결·응답 시간과 작업 배치 수를 제한한다. 실패 시 요청을 보존하고 지연 재시도하며 프로세스 재시작 후에도 DB에서 이어간다. 실패는 개인 정보 없는 오류 코드로 기록한다.
+- 공용 스케줄러는 기존 `taskExecutor`에 배치를 제출하고 즉시 반환한다. 제출 대기·실행 중인 배치는 프로세스당 하나이며 실행기 포화로 제출이 거절되면 원본 요청은 DB에 남고 다음 tick에서 다시 제출한다.
+- 색인은 `dreamdiary-journal-entry-v1`, 접근 alias는 `dreamdiary-journal-entry`다. 매핑 정본은 `search/journal-entry-v1.json`이며 자동 생성된 임의 매핑으로 대체하지 않는다. 쓰기는 alias를 필수로 하고 outbox 요청 버전을 `external_gte`로 전달하며 `refresh=wait_for` 성공 후에만 반영 완료로 처리한다. 같은 버전의 재처리는 같은 원본 상태를 다시 투영하는 멱등 작업이다.
+- 삭제되거나 검색 대상에서 빠진 엔트리는 본문·작성자를 비운 `deleted=true` 문서로 덮어쓴다. 이 버전 표식은 오래된 재시도가 삭제 전 내용을 복구하지 못하게 보존한다. 검색은 반드시 작성자·콘텐츠 타입·`deleted=false`를 필터한다. outbox 버전 행과 Elasticsearch 버전 표식을 임의로 삭제하거나 초기화하지 않는다.
+- 키워드 검색은 Nori 형태소 검색이며 복수 키워드 AND·원문/직접 Reflection 본문 OR·소유권·태그/기간/상태·정렬·내보내기 계약을 유지한다. 제목 전용 부분 문자열 조건은 MariaDB에서 유지한다.
+- DB 변경 정본은 `V0.30.18__create_journal_search_outbox.sql`과 마스터 스키마다. 실제 DB 적용은 사용자 승인 후 수동 실행하며 Flyway 자동 실행·target을 변경하지 않는다. 이 SQL을 적용하기 전에는 새 코드로 원본 저널 쓰기·워커를 실행하지 않는다. 로컬 적용·초기 색인 검증 기록은 `docs/DEV_NOTES.md`에서 관리한다.
+
+**선행 방식과 적용 범위**: [Hibernate Search outbox-polling](https://docs.hibernate.org/search/6.2/reference/en-US/html_single/#coordination-outbox-polling)의 동일 트랜잭션 이벤트 저장 → 백그라운드 원본 재조회 → 색인 절차를 따른다. Hibernate Search 라이브러리를 추가하는 대신 현재 Hibernate 5.6의 [Integrator/EventListenerRegistry](https://docs.hibernate.org/orm/5.6/integrationguide/html_single/) 확장점과 프로젝트의 JDBC/스케줄러를 사용한다. 이 프로젝트의 투영 단위는 Primary 엔트리이고 큐는 엔트리별 최신 요청으로 합친다. ES 쓰기의 버전·alias·refresh 계약은 [Index API](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/docs-index_.html)를 따른다. 가상 데이터로 rollback·중복 처리·변경/삭제·장애 재시도·동시 enqueue·버전 역전 방지를 검증하며 실제 MariaDB 적용과 실데이터 초기 색인은 구분한다.
+
+#### 검색 조회·초기 색인
+
+- `JournalEntryService.getListDtoByUser`가 키워드의 단일 검색 진입이다. 키워드가 있으면 ES 후보 ID를 조회하고, 서버 내부 `entryIds` 조건으로 기존 DB 소유권·타입·제목/기간/태그/상태 필터·정렬을 적용한다. 클라이언트는 후보 ID를 지정하지 않는다. `JournalEntrySpec`에 원시 키워드를 직접 전달하면 오류이며 별도의 SQL LIKE 키워드 경로를 유지하지 않는다. 제목 전용 LIKE는 유지한다.
+- 키워드별 `title`·`content`·`reflectionContents` 중 한 필드에서 분석된 단어를 모두 만족해야 하고 키워드 항목들은 AND로 결합한다. ES 단계에서도 작성자·타입·`deleted=false`를 필터한다. PIT와 `search_after`로 전체 ID를 조회해 기본 10건·10,000건 상한에 결과를 잘라 맞추지 않는다. 부분 shard 실패·검색 timeout은 실패 응답이다.
+- 키워드 검색은 해당 사용자의 미반영 작업을 최대 3초 기다린다. 조회 중 새 미반영 작업을 관측하면 같은 한도 안에서 다시 확인한다. 기초 색인 미완료·지연 지속·ES 장애는 HTTP 503으로 알리고 DB 키워드 검색으로 우회하거나 정상 0건으로 표시하지 않는다. 기존 화면의 실패 시 직전 결과 보존 계약을 따른다.
+- 초기/전수 색인은 index `_meta.initialized=false`로 시작해 모든 원본 ID와 기존 버전 행을 재요청하고, 제한된 bulk 배치의 `refresh=wait_for` 성공 후 DB 반영 버전을 기록한다. ES 일부 성공 후 오류가 있으면 해당 배치는 ack하지 않고 동일 버전으로 재시도한다. 모든 요청 반영 후에만 initialized=true가 된다. 중간 색인을 정상 빈 결과로 취급하지 않는다.
+- 검색 본문 변환 변경을 기존 색인에 적용할 때는 앱을 종료해 이전 워커의 쓰기를 멈춘 뒤 새 코드의 `journalSearchReindex`로 전수 반영하고 앱을 재기동한다. 현재 매핑·alias와 outbox 버전·삭제 표식을 보존한다.
+- 초기 색인은 기존 로컬 원문을 실행 경로에서만 읽어 loopback ES로 전달한다. 원문·검색 결과 본문을 fixture·파일·보고서·로그에 복제하지 않는다. API·TXT 내보내기와 키워드가 있는 연간 조회가 같은 경로를 사용하며 키워드 결과 캐시는 사용하지 않는다.
+
+페이지 처리와 검색 가시성은 [PIT/search_after](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/paginate-search-results.html), [bulk refresh=wait_for](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/docs-refresh.html) 절차를 따른다. 기존 날짜/제목 정렬은 DB가 소유하므로 ES 점수로 화면 순서를 바꾸지 않는다.
+
+#### 로컬 유지보수 명령
+
+- `journalSearchStatus`·`journalSearchReindex` Gradle 명령은 별도 non-web Spring context에서 검색에 필요한 bean만 구성한다. 앱과 같은 dotenv·프로필·`spring.datasource.primary`·`spring.elasticsearch` 설정을 사용하며, 웹 서버·초기화 작업·스케줄러를 시작하지 않는다. local 프로필과 loopback MariaDB/ES 대상만 허용한다.
+- 상태 확인은 색인·alias 계약과 초기화 여부, 활성/삭제 표식 수, outbox 대기 수만 읽는다. 없는 색인을 생성하거나 요청 버전을 변경하지 않는다. 준비 완료/대기 0건은 종료 코드 0, 미준비/대기 존재는 2, 연결·계약 오류는 1이다.
+- 전수 재색인은 같은 DB에 대한 MariaDB named lock을 연결 수명 동안 보유해 명령 프로세스 간 중복 실행을 거절한다. 기존 outbox 버전·삭제 표식을 보존하고 기존 재색인 서비스를 실행한다. 성공·실패 모두 lock을 해제하고 연결·클라이언트를 닫는다. 실패 시 준비 상태와 미반영 작업은 기존 계약대로 남는다.
+- 명령 출력·실행 기록에는 집계와 안전한 오류 유형만 포함하고 원문·사용자 식별자·인증 정보를 넣지 않는다. 정상 기동/종료는 Gradle `localAppRun`·공식 ES ZIP 실행과 Ctrl+C 절차를 사용하며 DB/색인 디렉터리를 삭제하지 않는다. `localAppRun`은 기존 웹 앱을 devtools 재시작 없이 실행한다. 유지보수 명령은 같은 백엔드 리소스와 runtime 의존성을 사용하고 Vue 빌드에는 의존하지 않는다.
+
+전용 context와 자식 JVM 실행은 [Spring Boot non-web 실행](https://docs.spring.io/spring-boot/docs/2.7.18/reference/html/features.html#features.spring-application.web-environment)·[Gradle JavaExec](https://docs.gradle.org/current/dsl/org.gradle.api.tasks.JavaExec.html)를 적용한다. 중복 재색인 잠금은 [MariaDB GET_LOCK/RELEASE_LOCK](https://mariadb.com/docs/server/reference/sql-functions/secondary-functions/miscellaneous-functions/get_lock)의 세션 소유·명시 해제 절차를 따른다. 로컬 MariaDB 명령에 한정하며 웹 요청·분산 배치의 일반 실행 제어로 확장하지 않는다.
 
 ### 저널 꿈(journal-dream)
 
