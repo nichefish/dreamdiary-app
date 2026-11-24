@@ -12,11 +12,10 @@ import type { RootStackParamList } from "../navigation/AppNavigator";
 import { getJournalEntryThreads } from "../api/journalThreadApi";
 import { isUnauthorizedError } from "../api/client";
 import { colors } from "../theme/colors";
-import { stripHtml } from "../utils/text";
 import { displayTagsOf, type JournalThreadEntry } from "../types/journalDay";
 import { JournalTagChips, JournalThreadChips } from "../components/journal/JournalTagChips";
 import { copyTextToClipboard, shareText } from "../components/journal/JournalCopyShareBar";
-import { buildEntryCopyText } from "../utils/journalCopy";
+import { buildEntryCopyText, htmlToPlainText } from "../utils/journalCopy";
 
 type Props = NativeStackScreenProps<RootStackParamList, "EntryDetail">;
 
@@ -48,7 +47,8 @@ export function EntryDetailScreen({ route, navigation }: Props) {
   }, [entry.id, loadThreads]);
   const hasThreads = threadList.some((t) => t != null && !!t.threadTitle?.trim());
   const hasMeta = entryTags.length > 0 || hasThreads || dayTags.length > 0;
-  const body = entry.content ? stripHtml(entry.content) : "";
+  const body = htmlToPlainText(entry.content);
+  const reflections = (entry.reflectionList ?? []).filter((reflection) => reflection != null);
   const typeLabel = CONTENT_TYPE_LABELS[entry.contentType] ?? entry.contentType;
   // stdrdDt가 있으면 "YYYY.MM.DD" 형태로 변환해 날짜 표시
   const dateLabel = entry.stdrdDt ? entry.stdrdDt.replace(/-/g, ".") : null;
@@ -111,8 +111,25 @@ export function EntryDetailScreen({ route, navigation }: Props) {
 
         {/* 본문 */}
         <Text style={[styles.body, isDream && styles.bodyDream]}>
-          {body || "(내용 없음)"}
+          {body.trim() ? body : "(내용 없음)"}
         </Text>
+
+        {/* 서버가 채운 해석은 본문 아래, 태그·스레드 위에 응답 순서대로 읽기 전용 표시한다. */}
+        {reflections.length > 0 && (
+          <View style={styles.reflections}>
+            <Text accessibilityRole="header" style={[styles.metaLabel, isDream && styles.metaLabelDream]}>해석</Text>
+            {reflections.map((reflection) => (
+              <View key={reflection.id} style={styles.reflection}>
+                {reflection.title ? (
+                  <Text style={[styles.reflectionTitle, isDream && styles.titleDream]}>{reflection.title}</Text>
+                ) : null}
+                <Text style={[styles.body, isDream && styles.bodyDream]}>
+                  {htmlToPlainText(reflection.markdownContent || reflection.content) || "(내용 없음)"}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
 
         {/* 태그·스레드 (웹 엔트리 상세와 같이 본문 아래) */}
         {hasMeta && (
@@ -201,6 +218,10 @@ const styles = StyleSheet.create({
   titleDream: { color: "#4A235A" },
   body: { color: colors.secondaryText, fontSize: 16, lineHeight: 26 },
   bodyDream: { color: "#6C3483" },
+  // 해석
+  reflections: { gap: 8 },
+  reflection: { gap: 4 },
+  reflectionTitle: { color: colors.text, fontSize: 15, fontWeight: "700" },
   // 태그·스레드
   meta: {
     marginTop: 8,
