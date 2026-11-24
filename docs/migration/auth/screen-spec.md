@@ -52,8 +52,10 @@
 
 **기능**:
 - 신규 계정 신청 폼 (이름, 이메일, 비밀번호 등)
+- 신청 확인은 공통 `swalConfirm()`(SweetAlert2)으로 표시하며, 확인 후에만 신청 요청을 전송한다. 취소하면 입력값을 유지한다.
+- 상단 홈 링크와 하단 돌아가기 버튼은 같은 `swalConfirm()`으로 입력 내용 폐기를 확인한다. 확인하면 `/sign-in`으로 이동하고, 취소하면 화면과 입력값을 유지한다.
 - 신청 완료 → `POST /api/user/signup-requests`
-- 신청 완료 후 안내 메시지 표시
+- 신청 결과는 `swalAjaxResult()`로 표시하고, 성공 안내가 닫힌 뒤 `/sign-in`으로 이동한다. 실패하면 입력 화면을 유지한다.
 - **i18n**: 화면 내 모든 UI 텍스트는 `useLocaleStore.t()` 카탈로그 키로 표시 (`user.signup.*`, `user.form.*`, `user.profile.*`, `user.emplym.*`). 이메일 필드 레이블도 `user.form.email`을 사용하며 관련 messages_ko/en.properties 키를 동일하게 제공한다.
 
 ---
