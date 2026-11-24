@@ -244,3 +244,101 @@ test("인증 복원 대기 중 서버 전환은 새 서버 조회·토큰 삭제
   await pending;
   assert.deepEqual(calls, []);
 });
+
+/** 실제 로그인 화면·인증 Provider·라우팅을 한 세션으로 연결한다. */
+function authFlow(replies) {
+  const env = environment();
+  const { api } = apiClient(env, async () => { throw new Error("unexpected fetch"); });
+  const calls = [];
+  const native = { StyleSheet: { create: (styles) => styles }, AppState: {} };
+  for (const name of ["ActivityIndicator", "ImageBackground", "KeyboardAvoidingView", "Pressable", "ScrollView", "StatusBar", "Text", "TextInput", "View"]) native[name] = name;
+  const provider = component("context/AuthContext.tsx", {
+    "../config/env": env, "../api/client": api, "react-native": native, "expo-notifications": {},
+    "../api/authApi": {
+      login: async (username, password) => { calls.push("login"); assert.equal(username, FIXTURE_OWNER); assert.equal(password, "fixture-password"); return { rslt: true }; },
+      getAuthInfo: async () => { calls.push("get"); const next = replies.shift(); assert.ok(next); return next(api); },
+      refreshAccessToken: async () => { calls.push("refresh"); }
+    },
+    "../auth/accessToken": {
+      hydrateAccessTokenFromSecureStore: async () => { calls.push("hydrate"); },
+      clearAccessToken: async () => { calls.push("clear"); }
+    },
+    "../notifications/keepPush": { keepPushRegistration: { subscribe() {}, setOwner() {} } },
+    "../notifications/keepPushRegistration": { IDLE_KEEP_PUSH: {} }
+  });
+  const auth = () => provider.render().props.value;
+  const shared = { "react-native": native, "../context/AuthContext": { useAuth: auth }, "../theme/colors": { colors: {}, authColors: {} } };
+  const screen = component("screens/LoginScreen.tsx", {
+    ...shared, "../config/env": { getApiBaseUrlDevHint: () => null },
+    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
+    "../../assets/images/login-bg.jpg": "fixture-image"
+  });
+  const navigation = component("navigation/AppNavigator.tsx", {
+    ...shared,
+    "@react-navigation/bottom-tabs": { createBottomTabNavigator: () => ({}) },
+    "@react-navigation/native-stack": { createNativeStackNavigator: () => ({ Navigator: "Navigator", Screen: "Screen" }) },
+    ...Object.fromEntries(["AnnualDetail", "AnnualList", "EntryDetail", "KeepDetail", "KeepHome", "Login", "MenuPlaceholder",
+      "Profile", "Search", "TagResult", "ThreadList", "ThreadResult", "Today"].map((name) => ["../screens/" + name + "Screen", {}]))
+  });
+  const nav = () => descendants(navigation.render());
+  const form = () => descendants(screen.render());
+  const submit = () => {
+    const fields = form().filter((node) => node.type === "TextInput");
+    fields[0].props.onChangeText(FIXTURE_OWNER);
+    fields[1].props.onChangeText("fixture-password");
+    form().find((node) => node.type === "Pressable").props.onPress();
+  };
+  auth(); provider.mount();
+  return { auth, nav, form, submit, calls };
+}
+
+const fixtureAnonymous = () => ({ rslt: false });
+const fixtureUser = () => ({ rslt: true, rsltObj: { username: FIXTURE_OWNER } });
+const fixture401 = ({ ApiError }) => { throw new ApiError("fixture anonymous", 401); };
+const fixtureConnection = ({ ApiConnectionError }) => { throw new ApiConnectionError("network"); };
+const fixture403 = ({ ApiError }) => { throw new ApiError("fixture forbidden", 403); };
+
+for (const [label, reply, message, clear] of [
+  ["연결 장애", fixtureConnection, /서버에 연결할 수 없습니다/, false],
+  ["권한 없음", fixture403, /권한이 없습니다/, false],
+  ["401", fixture401, /로그인 후 인증 정보를 확인하지 못했습니다/, true],
+  ["사용자 없음", fixtureAnonymous, /로그인 후 인증 정보를 확인하지 못했습니다/, true],
+]) {
+  test("모바일 로그인 직후 " + label + "이면 로그인 폼 안에서 오류를 표시한다", async () => {
+    const h = authFlow([fixture401, reply]);
+    await flush();
+    assert.deepEqual(h.calls, ["hydrate", "get", "clear"]);
+    assert.ok(h.nav().some((node) => node.props?.name === "Login"));
+    h.submit();
+    await flush();
+    assert.ok(h.nav().some((node) => node.props?.name === "Login"));
+    assert.equal(h.auth().isAuthenticated, false);
+    assert.equal(h.auth().authError, null);
+    assert.ok(h.form().some((node) => node.type === "Text" && message.test(node.props.children)));
+    assert.equal(h.form().find((node) => node.type === "Pressable").props.disabled, false);
+    assert.deepEqual(h.calls, ["hydrate", "get", "clear", "login", "hydrate", "get", ...(clear ? ["clear"] : [])]);
+  });
+}
+
+test("모바일 로그인 직후 사용자를 확인하고 토큰을 갱신하면 Main을 연다", async () => {
+  const h = authFlow([fixtureAnonymous, fixtureUser]);
+  await flush();
+  h.submit();
+  await flush();
+  assert.ok(h.nav().some((node) => node.props?.name === "Main"));
+  assert.equal(h.auth().user.username, FIXTURE_OWNER);
+  assert.deepEqual(h.calls, ["hydrate", "get", "clear", "login", "hydrate", "get", "refresh"]);
+});
+
+test("앱 시작 연결 장애는 별도 오류 화면에서 기존 세션만 재확인한다", async () => {
+  const h = authFlow([fixtureConnection, fixture401]);
+  await flush();
+  const errorScreen = h.nav();
+  assert.ok(errorScreen.some((node) => node.type === "Text" && node.props.children === "인증 상태 확인 오류"));
+  assert.ok(errorScreen.some((node) => node.type === "Text" && /서버에 연결할 수 없습니다/.test(node.props.children)));
+  assert.deepEqual(h.calls, ["hydrate", "get"]);
+  errorScreen.find((node) => node.type === "Pressable").props.onPress();
+  await flush();
+  assert.ok(h.nav().some((node) => node.props?.name === "Login"));
+  assert.deepEqual(h.calls, ["hydrate", "get", "hydrate", "get", "clear"]);
+});

@@ -65,14 +65,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [user?.username, currentServer]);
 
   /**
-   * 기존 세션(쿠키) 유효 여부 확인 — 앱 시작 시 1회 호출.
+   * 기존 세션(쿠키)을 확인한다. 시작·복구 오류는 전역 화면, 로그인 직후 오류는 폼이 표시한다.
    * SecureStore 토큰 hydrate 후 refresh 로 JWT 갱신(WebSocket·REST Authorization).
    */
-  const loadAuth = useCallback(async ({ showLoading = true }: { showLoading?: boolean } = {}): Promise<boolean> => {
-    // showLoading=false: 로그인 직후 확인 — 전체 로딩 화면으로 LoginScreen 을 내리지 않아 실패 문구를 그 화면에 표시할 수 있다.
+  const loadAuth = useCallback(async (source: "startup" | "login"): Promise<boolean> => {
     if (!currentServer()) return false;
-    if (showLoading) setIsLoading(true);
-    setAuthError(null);
+    if (source === "startup") {
+      setIsLoading(true);
+      setAuthError(null);
+    }
     try {
       await hydrateAccessTokenFromSecureStore();
       if (!currentServer()) return false;
@@ -104,19 +105,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
       const status = e instanceof ApiError ? e.status : undefined;
-      setAuthError(
-        e instanceof ApiConnectionError ? e.message : status === 403
-          ? "현재 계정으로는 인증 상태를 확인할 권한이 없습니다."
-          : "인증 상태를 확인하는 중 오류가 발생했습니다."
-      );
+      const message = e instanceof ApiConnectionError ? e.message : status === 403
+        ? "현재 계정으로는 인증 상태를 확인할 권한이 없습니다."
+        : "인증 상태를 확인하는 중 오류가 발생했습니다.";
+      if (source === "login") throw new Error(message);
+      setAuthError(message);
       return false;
     } finally {
-      if (currentServer() && showLoading) setIsLoading(false);
+      if (currentServer() && source === "startup") setIsLoading(false);
     }
   }, [currentServer]);
 
   const checkAuth = useCallback(async () => {
-    await loadAuth();
+    await loadAuth("startup");
   }, [loadAuth]);
 
   useEffect(() => {
@@ -141,7 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!currentServer()) throw new ApiServerChangedError();
       if (!data.rslt) throw new Error(data.message ?? "로그인에 실패했습니다.");
       // 로그인 성공 → 서버가 JWT 쿠키·Authorization 헤더 발급 → 인증 상태 갱신
-      const authenticated = await loadAuth({ showLoading: false });
+      const authenticated = await loadAuth("login");
       if (!currentServer()) throw new ApiServerChangedError();
       if (!authenticated) {
         // 로그인 직후 인증정보 401 은 실제 실패 — 시작 시 401 과 달리 화면에 표시한다.
