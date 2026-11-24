@@ -19,15 +19,6 @@ pipeline {
 
     stages {
         /**
-         * Node.js 패키지 설치
-         */
-        stage('Install NPM Dependencies') {
-            steps {
-                sh 'npm install'
-            }
-        }
-
-        /**
          * jar에 포함될 Static Asseets 복사
          * (ex. Metronic(유료 템플릿) 등 jar에 포함되지만 git으로 관리되지 않는 항목들.
          */
@@ -47,6 +38,7 @@ pipeline {
 
         /**
          * bootJar 빌드 실행
+         * Vue Node.js 패키지는 프런트엔드 디렉터리에서 Gradle의 npmInstall 단계가 설치한다.
          * tsc, sass를 먼저 수행 후 빌드 결과물을 jar에 포함한다.
          */
         stage('Build') {
