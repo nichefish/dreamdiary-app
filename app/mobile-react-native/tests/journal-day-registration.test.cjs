@@ -365,16 +365,18 @@ test("모달 취소는 등록 요청을 보내지 않으며 401은 일반 오류
 });
 
 /** 실제 일 보기와 목록 JSX를 사용하고 날짜 조회 훅의 상태만 주입한다. */
-function renderDaily(selectedDate, result) {
+function renderDaily(selectedDate, result, navigate = () => {}) {
   const nodes = Object.fromEntries(["ActivityIndicator", "Pressable", "RefreshControl", "ScrollView", "Text", "View"].map((name) => [name, name]));
   const native = { ...nodes, StyleSheet: { create: (styles) => styles } };
   const jsx = (type, props) => ({ type, props });
   const shared = { "react/jsx-runtime": { jsx, jsxs: jsx }, "react-native": native, "../../theme/colors": { colors: {} } };
   const tags = { chapterEntries: () => [], chapterHeaderLabel: () => "", displayTagsOf: () => [] };
+  const renderCard = (type, props) => typeof type === "function" ? type(props) : jsx(type, props);
   const { JournalDayList } = loadModule("components/journal/JournalDayList.tsx", {
     ...shared,
-    "@react-navigation/native": {},
-    "../../utils/text": {},
+    "react/jsx-runtime": { jsx: renderCard, jsxs: renderCard },
+    "@react-navigation/native": { useNavigation: () => ({ navigate }) },
+    "../../utils/journalCopy": loadModule("utils/journalCopy.ts", { "../types/journalDay": tags }),
     "../../types/journalDay": tags,
     "./JournalTagChips": {}
   });
@@ -493,6 +495,31 @@ test("DD-180 같은 날짜 실패와 재시도 중 기록은 읽되 확인되기
   replies[3].reject(Object.assign(new Error("FIXTURE_401"), { status: 401 })); await nextTurn();
   assert.equal(hasContent(), 0);
   assert.equal(hasExport(), 0);
+});
+
+test("일별 카드 본문은 문단을 공백으로 잇고 엔티티를 한 번만 해석한다", () => {
+  const content = "<p>첫 문장 &amp; &lt;기호&gt;</p><p>둘째 문장<br>셋째 &amp;lt; &#169;</p>";
+  const navigation = [];
+  const entry = { id: 11, content };
+  const view = renderDaily(FIXTURE_DATE, { loading: false, hasAny: true, chapters: [], topDreams: [entry] },
+    (...args) => { navigation.push(args); });
+  const preview = elements(view, (node) => node.type === "Text" && node.props.numberOfLines === 4)[0];
+  assert.equal(preview.props.children, "첫 문장 & <기호> 둘째 문장 셋째 &lt; ©");
+  assert.equal(elements(view, (node) => node.props?.children === "더 보기 →").length, 0);
+  elements(view, (node) => node.type === "Pressable"
+    && elements(node, (child) => child === preview).length > 0)[0].props.onPress();
+  assert.equal(navigation.length, 1);
+  assert.equal(navigation[0][0], "EntryDetail");
+  assert.equal(navigation[0][1].entry, entry);
+});
+
+test("일별 카드 미리보기는 정리한 문장의 160자·4줄과 빈 본문 표시를 유지한다", () => {
+  const entries = ["&nbsp;<p><br></p>", "가".repeat(160), "<p>" + "나".repeat(160) + "</p><p>끝</p>"];
+  const view = renderDaily(FIXTURE_DATE, { loading: false, hasAny: true, chapters: [],
+    topDreams: entries.map((content, index) => ({ id: index, content })) });
+  assert.deepEqual(elements(view, (node) => node.type === "Text" && node.props.numberOfLines === 4)
+    .map((node) => node.props.children), ["(내용 없음)", "가".repeat(160), "나".repeat(160)]);
+  assert.equal(elements(view, (node) => node.props?.children === "더 보기 →").length, 1);
 });
 
 function findDailyAction(tree, label) {

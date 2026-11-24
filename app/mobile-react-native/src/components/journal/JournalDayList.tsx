@@ -9,7 +9,7 @@ import {
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { colors } from "../../theme/colors";
-import { stripHtml } from "../../utils/text";
+import { htmlToPlainText } from "../../utils/journalCopy";
 import type { RootStackParamList } from "../../navigation/AppNavigator";
 import type { DisplayTag, JournalChapter, JournalEntry } from "../../types/journalDay";
 import { chapterEntries, chapterHeaderLabel, displayTagsOf } from "../../types/journalDay";
@@ -19,8 +19,9 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 
 function EntryCard({ entry, isDream, dayTags }: { entry: JournalEntry; isDream: boolean; dayTags?: DisplayTag[] }) {
   const navigation = useNavigation<Nav>();
-  const preview = entry.content ? stripHtml(entry.content).slice(0, 160) : "";
-  const hasMore = entry.content ? stripHtml(entry.content).length > 160 : false;
+  const previewText = htmlToPlainText(entry.content).replace(/\s+/g, " ").trim();
+  const preview = previewText.slice(0, 160);
+  const hasMore = previewText.length > 160;
   const tags = displayTagsOf(entry.tag);
 
   return (
