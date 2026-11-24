@@ -167,9 +167,12 @@ export default defineComponent({
     const toggleLocale = () => {
       localeStore.setLocale(localeStore.locale === "ko" ? "en" : "ko");
     };
+    let menuModeIntent = 0;
     const onMenuModeChange = async (event: Event) => {
+      const intent = ++menuModeIntent;
       const nextMode = (event.target as HTMLSelectElement).value as MenuMode;
       await menuStore.setMenuMode(nextMode);
+      if (intent !== menuModeIntent) return;
       await router.push(nextMode === "MNGR" ? "/admin" : "/journal/day/home");
     };
     return {
