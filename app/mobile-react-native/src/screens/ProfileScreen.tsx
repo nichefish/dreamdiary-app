@@ -179,8 +179,9 @@ export function ProfileScreen() {
         <View style={styles.statsCard}>
           <Text style={styles.statsTitle}>Keep 리마인드</Text>
           <Text style={styles.statLabel}>{pushStatus.message}</Text>
+          {pushStatus.displayWarning && <Text style={styles.statLabel}>{pushStatus.displayWarning}</Text>}
           {pushStatus.state === "syncing" ? <ActivityIndicator color={colors.accent} /> : null}
-          {pushStatus.state === "error" || pushStatus.state === "denied" ? (
+          {pushStatus.state === "error" || pushStatus.state === "denied" || pushStatus.displayWarning ? (
             <Pressable accessibilityRole="button" onPress={() => { void retryPush(); }} style={styles.statsRetryButton}>
               <Text style={styles.statsRetryButtonText}>수신 상태 다시 확인</Text>
             </Pressable>

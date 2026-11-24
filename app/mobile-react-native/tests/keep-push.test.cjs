@@ -15,7 +15,7 @@ const FIXTURE_WINDOW = { localDate: "2001-10-24", slot: "MORNING" };
 /** 실제 TypeScript 모듈을 같은 realm에서 실행하고 네이티브·API 경계를 주입한다. */
 function load(relative, dependencies = {}, environment = {}) {
   const compiled = ts.transpileModule(fs.readFileSync(path.resolve(__dirname, relative), "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
   }).outputText;
   const module = { exports: {} };
   const logs = [];
@@ -34,6 +34,7 @@ function registration(overrides = {}) {
   let latest;
   const ports = {
     cleanup: async () => {}, prepareChannel: async () => {}, permission: async () => true,
+    readDisplaySetting: async () => "not-applicable",
     projectId: () => FIXTURE_PROJECT, token: async () => FIXTURE_TOKEN,
     deviceId: async () => FIXTURE_ID, timeZone: () => "Asia/Seoul",
     register: async (...args) => { calls.push(["register", ...args]); },
@@ -279,4 +280,105 @@ test("UUID 손상은 서버 쓰기·식별자 재생성 대신 오류", async ()
   assert.equal(status.state, "error");
   assert.equal(h.stored(), "sample-corrupt-id");
   assert.equal(h.calls.filter((call) => call[0] === "register").length, 0);
+});
+/** 실제 Expo 어댑터·등록기·프로필을 연결하고 OS 호출과 서버 응답만 대체한다. */
+function channelFlow({ platform = "android", setting, granted = true, failRegistration = false } = {}) {
+  const calls = [];
+  let status;
+  let readSetting = setting;
+  let pendingRetry;
+  const fixtureImportance = { UNKNOWN: 0, MIN: 3, DEFAULT: 5, MAX: 7, NONE: 2 };
+  const { api: { keepPushRegistration } } = load("../src/notifications/keepPush.ts", {
+    "react-native": { Platform: { OS: platform } },
+    "expo-notifications": {
+      AndroidImportance: fixtureImportance,
+      getAllScheduledNotificationsAsync: async () => [],
+      setNotificationChannelAsync: async (id) => { calls.push(["create", id]); },
+      getNotificationChannelAsync: async (id) => {
+        calls.push(["read", id]);
+        if (readSetting === "failure") throw new Error("fixture native read failure");
+        return readSetting;
+      },
+      getPermissionsAsync: async () => ({ granted, status: granted ? "granted" : "denied", canAskAgain: false }),
+      getExpoPushTokenAsync: async () => ({ data: FIXTURE_TOKEN })
+    },
+    "expo-secure-store": { getItemAsync: async () => FIXTURE_ID },
+    "expo-crypto": {},
+    "../api/keepReminderApi": {
+      registerKeepReminderDevice: async (...args) => { calls.push(["register", ...args]); if (failRegistration) throw new Error("fixture registration failure"); },
+      unregisterKeepReminderDevice: async (...args) => { calls.push(["unregister", ...args]); }
+    },
+    "./keepPushRegistration": registrationModule.api
+  }, { EXPO_PUBLIC_EXPO_PROJECT_ID: FIXTURE_PROJECT });
+  keepPushRegistration.subscribe((value) => { status = value; });
+  keepPushRegistration.setOwner(FIXTURE_OWNER);
+  const native = Object.fromEntries(["ActivityIndicator", "Pressable", "ScrollView", "Text", "View"].map((name) => [name, name]));
+  const jsx = (type, props) => ({ type, props });
+  const { api: { ProfileScreen } } = load("../src/screens/ProfileScreen.tsx", {
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    react: { useState: (value) => [value, () => {}], useEffect() {}, useCallback: (fn) => fn },
+    "react-native": { ...native, StyleSheet: { create: (styles) => styles } },
+    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
+    "@react-navigation/native": { useFocusEffect() {} },
+    "../context/AuthContext": { useAuth: () => ({
+      user: null, pushStatus: status, retryPush: () => { pendingRetry = keepPushRegistration.sync(); return pendingRetry; }
+    }) },
+    "../api/journalDayApi": {}, "../theme/colors": { colors: {} }, "../types/journalDay": {},
+    "../api/client": {}, "../components/navigation/AppMenu": {}
+  });
+  function nodes(tree) {
+    return !tree || typeof tree !== "object" ? [] : [tree, ...[tree.props?.children].flat(Infinity).flatMap(nodes)];
+  }
+  function recheckButton() {
+    return nodes(ProfileScreen()).find((node) => node.type === "Pressable" && nodes(node).some(
+      (child) => child.type === "Text" && child.props.children === "수신 상태 다시 확인"));
+  }
+  return {
+    calls, status: () => status, sync: () => keepPushRegistration.sync(),
+    setSetting: (next) => { readSetting = next; },
+    labels: () => nodes(ProfileScreen()).filter((node) => node.type === "Text").map((node) => node.props.children),
+    recheckButton, retry() { recheckButton().props.onPress(); return pendingRetry; }
+  };
+}
+
+test("Android 채널 차단 중에도 기기 등록과 별도 안내를 표시하고 기존 재확인으로 회복한다", async () => {
+  const h = channelFlow({ setting: { importance: 2 } });
+  await h.sync();
+  assert.equal(h.status().state, "ready");
+  assert.ok(h.labels().some((text) => /기기가 등록/.test(text)));
+  assert.ok(h.labels().some((text) => /Keep 리마인드 알림이 꺼져 있습니다/.test(text) && /휴대폰 설정/.test(text)));
+  assert.deepEqual(h.calls.map(([event]) => event), ["create", "register", "read"]);
+  assert.ok(h.calls.filter(([event]) => event === "create" || event === "read").every(([, id]) => id === "keep-reminder"));
+  h.setSetting({ importance: 5 });
+  await h.retry();
+  assert.ok(h.labels().some((text) => /받을 준비가 됐습니다/.test(text)));
+  assert.equal(h.recheckButton(), undefined);
+  assert.deepEqual(h.calls.map(([event]) => event), ["create", "register", "read", "create", "register", "read"]);
+});
+
+test("Android 채널 미확인·읽기 실패·UNKNOWN은 차단이나 등록 실패로 취급하지 않는다", async () => {
+  for (const setting of [null, "failure", { importance: 0 }]) {
+    const h = channelFlow({ setting });
+    await h.sync();
+    assert.equal(h.status().state, "ready");
+    assert.ok(h.labels().some((text) => /표시 설정을 확인하지 못했습니다/.test(text)));
+    assert.ok(!h.labels().some((text) => /꺼져 있습니다/.test(text)));
+    assert.ok(h.recheckButton());
+    assert.deepEqual(h.calls.map(([event]) => event), ["create", "register", "read"]);
+  }
+});
+
+test("전체 권한 거부·등록 실패·iOS 흐름은 채널을 읽지 않고 그대로 유지한다", async () => {
+  for (const [input, state, calls] of [
+    [{ granted: false }, "denied", ["create", "unregister"]],
+    [{ failRegistration: true }, "error", ["create", "register"]],
+    [{ platform: "ios", setting: { importance: 2 } }, "ready", ["register"]]
+  ]) {
+    const h = channelFlow(input);
+    await h.sync();
+    assert.equal(h.status().state, state);
+    assert.deepEqual(h.calls.map(([event]) => event), calls);
+    assert.ok(!h.labels().some((text) => /Keep 리마인드 알림이 꺼져 있습니다|표시 설정을 확인하지 못했습니다/.test(text)));
+    assert.equal(Boolean(h.recheckButton()), state !== "ready");
+  }
 });

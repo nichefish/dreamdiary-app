@@ -65,6 +65,18 @@ export const keepPushRegistration = new KeepPushRegistration({
       name: "Keep 리마인드", importance: Notifications.AndroidImportance.DEFAULT
     });
   },
+  readDisplaySetting: async () => {
+    if (Platform.OS !== "android") return "not-applicable";
+    try {
+      const channel = await Notifications.getNotificationChannelAsync(KEEP_REMINDER_CHANNEL_ID);
+      if (!channel) return "unverified";
+      const { NONE, MIN, MAX } = Notifications.AndroidImportance;
+      if (channel.importance === NONE) return "blocked";
+      return channel.importance >= MIN && channel.importance <= MAX ? "enabled" : "unverified";
+    } catch {
+      return "unverified";
+    }
+  },
   permission: async () => {
     const current = await Notifications.getPermissionsAsync();
     if (current.granted) return true;
