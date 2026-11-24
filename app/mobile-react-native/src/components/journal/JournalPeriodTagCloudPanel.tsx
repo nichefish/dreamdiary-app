@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import type { JournalSectionRefresh } from "../../hooks/useJournalPeriodRefresh";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -12,6 +13,7 @@ import { cloudTagTextStyle, TAG_CTGR_COLOR } from "./journalTagStyle";
 type SectionId = "day" | "diary" | "dream";
 
 type SectionState = { tags: TagCloudItem[]; error: boolean };
+type Sections = Record<SectionId, SectionState>;
 
 const SECTIONS: Array<{ id: SectionId; label: string }> = [
   { id: "day", label: "일자 태그" },
@@ -35,6 +37,8 @@ export type JournalPeriodTagCloudPanelProps = {
   period: TagCloudPeriod;
   /** 헤더 문구 (예: "이 날의 태그", "이 주의 태그", "이 달의 태그") */
   title: string;
+  /** 화면의 당겨서 새로고침에서 현재 태그를 함께 갱신한다. */
+  refreshRef?: Ref<JournalSectionRefresh>;
 };
 
 /**
@@ -44,12 +48,15 @@ export type JournalPeriodTagCloudPanelProps = {
  * - 기간이 바뀌면 다시 불러오고, 화면 복귀(focus) 시 조용히 갱신한다. 늦게 온 이전 기간 응답은 버린다.
  * - 태그를 탭하면 태그별 기록 화면(TagResult)을 연다 — 웹 태그 메뉴 "검색"과 같은 동작(행 종류 = 태그 종류).
  */
-export function JournalPeriodTagCloudPanel({ period, title }: JournalPeriodTagCloudPanelProps) {
+export function JournalPeriodTagCloudPanel({ period, title, refreshRef }: JournalPeriodTagCloudPanelProps) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const periodKey = JSON.stringify(period);
   const [open, setOpen] = useState(rememberedOpen);
   const [loading, setLoading] = useState(true);
-  const [sections, setSections] = useState<Record<SectionId, SectionState> | null>(null);
+  const [snapshot, setSnapshot] = useState<{ key: string; sections: Sections } | null>(null);
+  const sections = snapshot?.key === periodKey ? snapshot.sections : null;
+  const [retrying, setRetrying] = useState(false);
+  const pendingSeqRef = useRef<number | null>(null);
   const [expandedRows, setExpandedRows] = useState<Record<SectionId, boolean>>({ day: false, diary: false, dream: false });
   const seqRef = useRef(0);
   const loadedKeyRef = useRef<string | null>(null);
@@ -59,23 +66,28 @@ export function JournalPeriodTagCloudPanel({ period, title }: JournalPeriodTagCl
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      ++seqRef.current;
+      pendingSeqRef.current = null;
     };
   }, []);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (onlyFailed?: SectionId[], keepPrevious = false) => {
+    const retry = onlyFailed !== undefined;
+    if (retry && (onlyFailed.length === 0 || pendingSeqRef.current !== null || loadedKeyRef.current !== periodKey)) return;
     const seq = ++seqRef.current;
+    pendingSeqRef.current = seq;
+    setRetrying(retry);
     const silent = loadedKeyRef.current === periodKey;
     if (!silent) {
       setLoading(true);
-      setSections(null);
+      setSnapshot(null);
       setExpandedRows({ day: false, diary: false, dream: false });
     }
     const target = JSON.parse(periodKey) as TagCloudPeriod;
-    const results = await Promise.allSettled([
-      getJournalDayTagCloud(target),
-      getJournalEntryTagCloud(target, "DIARY"),
-      getJournalEntryTagCloud(target, "DREAM")
-    ]);
+    const ids = onlyFailed ?? SECTIONS.map(({ id }) => id);
+    const results = await Promise.allSettled(ids.map((id) =>
+      id === "day" ? getJournalDayTagCloud(target) : getJournalEntryTagCloud(target, id === "diary" ? "DIARY" : "DREAM")
+    ));
     if (!mountedRef.current || seq !== seqRef.current) return;
 
     const toState = (r: PromiseSettledResult<TagCloudItem[]>, id: SectionId): SectionState => {
@@ -85,14 +97,27 @@ export function JournalPeriodTagCloudPanel({ period, title }: JournalPeriodTagCl
       }
       return { tags: [], error: true };
     };
-    setSections({
-      day: toState(results[0], "day"),
-      diary: toState(results[1], "diary"),
-      dream: toState(results[2], "dream")
+    const updates = ids.map((id, i) => {
+      const result = results[i];
+      const canRetain = (retry || keepPrevious) && result.status === "rejected" && !isUnauthorizedError(result.reason);
+      return { id, state: toState(result, id), canRetain };
+    });
+    setSnapshot((previous) => {
+      if (retry && previous?.key !== periodKey) return previous;
+      return {
+        key: periodKey,
+        sections: Object.assign({}, retry ? previous?.sections : undefined, Object.fromEntries(updates.map(({ id, state, canRetain }) => [id,
+          canRetain && previous?.key === periodKey ? { ...state, tags: previous.sections[id].tags } : state
+        ]))) as Sections
+      };
     });
     loadedKeyRef.current = periodKey;
+    pendingSeqRef.current = null;
+    setRetrying(false);
     setLoading(false);
   }, [periodKey]);
+
+  useImperativeHandle(refreshRef, () => () => load(undefined, true), [load]);
 
   // 포커스 중 기간 변경 시 콜백이 바뀌어 다시 실행된다 (최초 마운트 포함)
   useFocusEffect(
@@ -137,9 +162,10 @@ export function JournalPeriodTagCloudPanel({ period, title }: JournalPeriodTagCl
       <View key={id} style={styles.row}>
         <Text style={styles.rowLabel}>{label}</Text>
         <View style={styles.rowTags}>
+          {state?.error && tags.length > 0 && <Text style={styles.rowError}>새로고침 실패 · 이전 결과</Text>}
           {state == null ? (
             <Text style={styles.rowHint}>…</Text>
-          ) : state.error ? (
+          ) : state.error && tags.length === 0 ? (
             <Text style={styles.rowError}>불러오지 못했습니다</Text>
           ) : tags.length === 0 ? (
             <Text style={styles.rowHint}>-</Text>
@@ -196,7 +222,8 @@ export function JournalPeriodTagCloudPanel({ period, title }: JournalPeriodTagCl
         <View style={styles.body}>
           {SECTIONS.map((s) => renderRow(s.id, s.label))}
           {anyError && (
-            <Pressable accessibilityRole="button" onPress={() => { loadedKeyRef.current = null; void load(); }} hitSlop={6}>
+            <Pressable accessibilityRole="button" disabled={retrying}
+              onPress={() => { void load(SECTIONS.filter(({ id }) => sections?.[id].error).map(({ id }) => id)); }} hitSlop={6}>
               <Text style={styles.retryText}>다시 시도</Text>
             </Pressable>
           )}

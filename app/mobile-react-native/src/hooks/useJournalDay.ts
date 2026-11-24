@@ -18,10 +18,11 @@ export type UseJournalDayResult = {
   chapters: JournalChapter[];
   topDreams: JournalEntry[];
   hasAny: boolean;
+  hasUnconfirmedRefresh: boolean;
   /** 현재 선택 날짜의 조회 성공으로 일자 부재가 확인된 경우에만 true. */
   canRegister: boolean;
   load: (isRefresh?: boolean) => Promise<void>;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 };
 
 /**
@@ -34,10 +35,12 @@ export function useJournalDay(
 ): UseJournalDayResult {
   const { refreshOnFocus = true } = options;
   const navigation = useNavigation();
-  const [day, setDay] = useState<JournalDay | null>(null);
+  /** 성공 payload의 날짜는 마지막 시도 및 등록용 부재 확인과 별도로 유지한다. */
+  const [snapshot, setSnapshot] = useState<{ date: string; day: JournalDay | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unconfirmedDate, setUnconfirmedDate] = useState<string | null>(null);
 
   const [queriedDate, setQueriedDate] = useState<string | null>(null);
   const [resolvedDate, setResolvedDate] = useState<string | null>(null);
@@ -58,17 +61,21 @@ export function useJournalDay(
         return;
       }
       if (res.rslt !== true) throw new Error(res.message || "일자를 불러오지 못했습니다.");
-      setDay(res.rsltList?.[0] ?? null);
+      setSnapshot({ date: dateStr, day: res.rsltList?.[0] ?? null });
       setResolvedDate(dateStr);
+      setUnconfirmedDate(null);
       setQueriedDate(dateStr);
     } catch (e) {
       if (!isCurrent()) {
         console.info("[useJournalDay] stale error discarded", { dateStr, sequence });
         return;
       }
-      if (!isUnauthorizedError(e)) {
+      if (isUnauthorizedError(e)) {
+        setSnapshot(null);
+      } else {
         console.error("[useJournalDay] daily journal load failed", { dateStr }, e);
       }
+      setUnconfirmedDate(dateStr);
       setQueriedDate(dateStr);
       setError(e instanceof Error ? e.message : "불러오는 중 오류가 발생했습니다.");
     } finally {
@@ -105,21 +112,25 @@ export function useJournalDay(
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    void load(true);
+    return load(true);
   }, [load]);
 
+  const hasSnapshot = snapshot?.date === dateStr;
+  const day = hasSnapshot ? snapshot.day : null;
+  const currentError = queriedDate === dateStr ? error : null;
   const chapters = day?.journalChapterList ?? [];
   const topDreams = dreamEntriesFromDay(day);
   const hasAny = day != null && dayHasEntries(day);
 
   return {
-    day: queriedDate === dateStr ? day : null,
-    loading: loading || queriedDate !== dateStr,
+    day,
+    loading: loading || queriedDate !== dateStr || (!hasSnapshot && currentError == null),
     refreshing,
-    error: queriedDate === dateStr ? error : null,
+    error: currentError,
     chapters,
     topDreams,
     hasAny,
+    hasUnconfirmedRefresh: unconfirmedDate === dateStr,
     canRegister: resolvedDate === dateStr && !loading && !refreshing && error == null && day == null,
     load,
     onRefresh

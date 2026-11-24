@@ -11,7 +11,7 @@ export type UseJournalMonthResult = {
   refreshing: boolean;
   error: string | null;
   load: (isRefresh?: boolean) => Promise<void>;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 };
 
 /**
@@ -65,7 +65,13 @@ export function useJournalMonth(yearMonth: string): UseJournalMonthResult {
       if (!isCurrent()) return;
       if (!isUnauthorizedError(e)) console.error("[useJournalMonth] monthly journal load failed", { yearMonth: selection.period }, e);
       const error = e instanceof Error ? e.message : "불러오는 중 오류가 발생했습니다.";
-      setView((before) => ({ ...before, loading: false, refreshing: false, error }));
+      setView((before) => ({
+        ...before,
+        days: isUnauthorizedError(e) ? [] : before.days,
+        loading: false,
+        refreshing: false,
+        error,
+      }));
     }
   }, [selection]);
 
@@ -80,9 +86,7 @@ export function useJournalMonth(yearMonth: string): UseJournalMonthResult {
     }, [load])
   );
 
-  const onRefresh = useCallback(() => {
-    void load(true, true);
-  }, [load]);
+  const onRefresh = useCallback(() => load(true, true), [load]);
 
   const current = view.selection === selection;
   const days = current ? view.days : [];

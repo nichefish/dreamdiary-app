@@ -28,9 +28,40 @@ function loadModule(relativePath, dependencies, DateType = Date) {
 }
 
 /** 제어된 응답 순서로 훅의 상태를 렌더하며 실제 API나 개인정보를 사용하지 않는다. */
-function hookHarness(request) {
+function hookHarness(request, lifecycle = false) {
   const slots = [];
   let cursor = 0;
+  const callbacks = {};
+  const effects = {};
+  const listeners = {};
+  let focused = true;
+  const pending = [];
+  const queueEffect = (callback, deps) => {
+    const index = cursor++;
+    if (!effects[index] || deps.some((value, i) => !Object.is(value, effects[index].deps[i]))) {
+      pending.push(() => {
+        effects[index]?.cleanup?.();
+        effects[index] = { deps, cleanup: callback() };
+      });
+    }
+  };
+  const navigation = {
+    isFocused: () => focused,
+    addListener(event, callback) {
+      const list = listeners[event] ??= new Set();
+      list.add(callback);
+      return () => list.delete(callback);
+    }
+  };
+  const emit = (event) => listeners[event]?.forEach((listener) => listener());
+  const focusEffect = (callback) => {
+    react.useEffect(() => {
+      let cleanup = focused ? callback() : undefined;
+      const offFocus = navigation.addListener("focus", () => { cleanup = callback(); });
+      const offBlur = navigation.addListener("blur", () => { cleanup?.(); cleanup = undefined; });
+      return () => { offFocus(); offBlur(); cleanup?.(); };
+    }, [callback]);
+  };
   const react = {
     useState(initial) {
       const index = cursor++;
@@ -42,23 +73,32 @@ function hookHarness(request) {
       if (!(index in slots)) slots[index] = { current: initial };
       return slots[index];
     },
-    useCallback(callback) { return callback; },
-    useEffect() {}
+    useCallback(callback, deps) {
+      if (!lifecycle) return callback;
+      const index = cursor++;
+      if (!callbacks[index] || deps.some((value, i) => !Object.is(value, callbacks[index].deps[i]))) {
+        callbacks[index] = { callback, deps };
+      }
+      return callbacks[index].callback;
+    },
+    useEffect(callback, deps) { if (lifecycle) queueEffect(callback, deps); }
   };
   const { useJournalDay } = loadModule("hooks/useJournalDay.ts", {
     react,
-    "@react-navigation/native": { useFocusEffect() {} },
+    "@react-navigation/native": { useFocusEffect: lifecycle ? focusEffect : () => {}, useNavigation: () => navigation },
     "../api/journalDayApi": { getDailyJournalDay: request },
     "../api/client": { isUnauthorizedError: (e) => e.status === 401 },
-    "../types/journalDay": {
-      dayHasEntries: () => false,
-      dreamEntriesFromDay: () => []
-    }
+    "../types/journalDay": loadModule("types/journalDay.ts", {})
   });
-  return (date = FIXTURE_DATE) => {
+  const render = (date = FIXTURE_DATE) => {
     cursor = 0;
-    return useJournalDay(date, { refreshOnFocus: false });
+    const result = useJournalDay(date, { refreshOnFocus: lifecycle });
+    for (const effect of pending.splice(0)) effect();
+    return result;
   };
+  render.blur = () => { focused = false; emit("blur"); };
+  render.focus = () => { focused = true; emit("focus"); };
+  return render;
 }
 
 function deferred() {
@@ -324,6 +364,181 @@ test("모달 취소는 등록 요청을 보내지 않으며 401은 일반 오류
   assert.equal(modal.counts.refreshed, 0);
 });
 
+/** 실제 일 보기와 목록 JSX를 사용하고 날짜 조회 훅의 상태만 주입한다. */
+function renderDaily(selectedDate, result) {
+  const nodes = Object.fromEntries(["ActivityIndicator", "Pressable", "RefreshControl", "ScrollView", "Text", "View"].map((name) => [name, name]));
+  const native = { ...nodes, StyleSheet: { create: (styles) => styles } };
+  const jsx = (type, props) => ({ type, props });
+  const shared = { "react/jsx-runtime": { jsx, jsxs: jsx }, "react-native": native, "../../theme/colors": { colors: {} } };
+  const tags = { chapterEntries: () => [], chapterHeaderLabel: () => "", displayTagsOf: () => [] };
+  const { JournalDayList } = loadModule("components/journal/JournalDayList.tsx", {
+    ...shared,
+    "@react-navigation/native": {},
+    "../../utils/text": {},
+    "../../types/journalDay": tags,
+    "./JournalTagChips": {}
+  });
+  const expand = (type, props) => type === JournalDayList ? JournalDayList(props) : jsx(type, props);
+  const { JournalDailyView } = loadModule("components/journal/JournalDailyView.tsx", {
+    ...shared,
+    "react/jsx-runtime": { jsx: expand, jsxs: expand },
+    react: { useState: (value) => [value, () => {}] },
+    "./JournalDayList": { JournalDayList },
+    "./JournalDatePickerModal": {},
+    "./JournalDayRegistModal": {},
+    "./JournalPeriodTagCloudPanel": {},
+    "./JournalPeriodThreadPanel": {},
+    "./JournalCopyShareBar": { JournalCopyShareBar: "CopyShare" },
+    "../../hooks/useJournalPeriodRefresh": { useJournalPeriodRefresh: (_period, onRefresh) => ({ onRefresh, refreshing: false }) },
+    "../../utils/journalCopy": loadModule("utils/journalCopy.ts", {
+      "../types/journalDay": loadModule("types/journalDay.ts", {})
+    }),
+    "../../hooks/useJournalDay": { useJournalDay: (date) => { assert.equal(date, selectedDate); return result; } },
+    "../../utils/date": { formatDateDots: (date) => date },
+    "../../types/journalDay": tags
+  });
+  return JournalDailyView({ selectedDate, atToday: true });
+}
+
+
+test("다른 날 조회가 실패한 뒤 당겨서 재시도하는 동안 이전 날 카드·복사는 보이지 않는다", async () => {
+  const replies = [];
+  const render = hookHarness((date) => {
+    const reply = deferred();
+    replies.push({ date, ...reply });
+    return reply.promise;
+  }, true);
+  const firstDay = { ...FIXTURE_DAY, journalDreamSectionList: [{ entries: [{ id: 71, title: "FIXTURE_PREVIOUS_ENTRY", content: "FIXTURE_PREVIOUS_BODY" }] }] };
+  render();
+  replies[0].resolve({ rslt: true, rsltList: [firstDay] });
+  await nextTurn();
+  const firstState = render();
+  assert.equal(firstState.day.id, FIXTURE_DAY.id);
+  const firstCopy = elements(renderDaily(FIXTURE_DATE, firstState), (n) => n.type === "CopyShare")[0];
+  assert.match(firstCopy.props.buildText(), /FIXTURE_PREVIOUS_BODY/);
+
+  render(FIXTURE_OTHER_DATE);
+  replies[1].reject(new Error("FIXTURE_DAY_FAILURE"));
+  await nextTurn();
+  const failing = render(FIXTURE_OTHER_DATE);
+  assert.equal(failing.error, "FIXTURE_DAY_FAILURE");
+  assert.equal(failing.day, null);
+  const screen = renderDaily(FIXTURE_OTHER_DATE, failing);
+  const scroll = elements(screen, (node) => node.type === "ScrollView")[0];
+  scroll.props.refreshControl.props.onRefresh();
+
+  const pending = render(FIXTURE_OTHER_DATE);
+  assert.equal(pending.day, null);
+  assert.equal(pending.loading, true);
+  assert.equal(pending.refreshing, true);
+  assert.equal(pending.error, null);
+  assert.equal(pending.hasAny, false);
+  assert.equal(pending.canRegister, false);
+  assert.equal(pending.chapters.length, 0);
+  assert.equal(pending.topDreams.length, 0);
+  const pendingScreen = renderDaily(FIXTURE_OTHER_DATE, pending);
+  assert.equal(elements(pendingScreen, (n) => n.type === "CopyShare" || n.props.accessibilityHint === "엔트리 상세 열기").length, 0);
+  assert.equal(elements(pendingScreen, (n) => n.type === "ActivityIndicator").length, 1);
+  assert.deepEqual(replies.map((reply) => reply.date), [FIXTURE_DATE, FIXTURE_OTHER_DATE, FIXTURE_OTHER_DATE]);
+
+  replies[2].reject(new Error("FIXTURE_RETRY_FAILURE"));
+  await nextTurn();
+  const retryFailure = render(FIXTURE_OTHER_DATE);
+  assert.equal(retryFailure.loading, false);
+  assert.equal(retryFailure.day, null);
+  assert.equal(retryFailure.error, "FIXTURE_RETRY_FAILURE");
+  assert.equal(retryFailure.canRegister, false);
+  retryFailure.onRefresh();
+  replies[3].resolve({ rslt: true, rsltList: [] });
+  await nextTurn();
+  assert.equal(render(FIXTURE_OTHER_DATE).canRegister, true);
+
+  const selectedDay = { ...firstDay, id: 2, journalDate: FIXTURE_OTHER_DATE };
+  render(FIXTURE_OTHER_DATE).onRefresh();
+  replies[4].resolve({ rslt: true, rsltList: [selectedDay] });
+  await nextTurn();
+  assert.equal(render(FIXTURE_OTHER_DATE).day.id, 2);
+  render(FIXTURE_OTHER_DATE).onRefresh();
+  const sameDay = render(FIXTURE_OTHER_DATE);
+  assert.equal(sameDay.loading, false);
+  assert.equal(sameDay.refreshing, true);
+  assert.equal(sameDay.canRegister, false);
+  assert.equal(sameDay.day.id, 2);
+  assert.equal(elements(renderDaily(FIXTURE_OTHER_DATE, sameDay), (n) => n.type === "CopyShare").length, 1);
+  replies[5].resolve({ rslt: true, rsltList: [selectedDay] });
+  await nextTurn();
+});
+
+test("DD-180 같은 날짜 실패와 재시도 중 기록은 읽되 확인되기 전에는 복사하지 않는다", async () => {
+  const replies = [];
+  const render = hookHarness(() => { const r = deferred(); replies.push(r); return r.promise; }, true);
+  const sample = { ...FIXTURE_DAY, journalDreamSectionList: [{ entries: [{ id: 77, content: "FIXTURE_SAME_DAY" }] }] };
+  const view = () => renderDaily(FIXTURE_DATE, render());
+  const hasContent = () => elements(view(), (n) => n.props.children === "FIXTURE_SAME_DAY").length;
+  const hasExport = () => elements(view(), (n) => n.type === "CopyShare").length;
+  render();
+  replies[0].resolve({ rslt: true, rsltList: [sample] }); await nextTurn();
+  assert.equal(hasExport(), 1);
+  render().onRefresh();
+  replies[1].reject(new Error("FIXTURE_TEMPORARY")); await nextTurn();
+  assert.equal(hasContent(), 1);
+  assert.equal(hasExport(), 0);
+  assert.ok(elements(view(), (n) => n.props.children === "이전에 불러온 이 날의 기록을 표시합니다.").length);
+  findDailyAction(view(), "다시 시도")[0].props.onPress();
+  assert.equal(hasContent(), 1);
+  assert.equal(hasExport(), 0);
+  replies[2].resolve({ rslt: true, rsltList: [sample] }); await nextTurn();
+  assert.equal(hasExport(), 1);
+  render().onRefresh();
+  replies[3].reject(Object.assign(new Error("FIXTURE_401"), { status: 401 })); await nextTurn();
+  assert.equal(hasContent(), 0);
+  assert.equal(hasExport(), 0);
+});
+
+function findDailyAction(tree, label) {
+  return elements(tree, (node) => node.type === "Pressable"
+    && elements(node, (child) => child.type === "Text" && child.props.children === label).length > 0);
+}
+
+test("일 보기 조회 실패의 다시 시도는 선택 일자를 한 번 재조회한다", async () => {
+  const retryReply = deferred();
+  const calls = [];
+  const renderHook = hookHarness(async (date) => {
+    calls.push(date);
+    if (calls.length === 1) throw new Error("가상 연결 오류");
+    return calls.length === 2 ? retryReply.promise : { rslt: true, rsltList: [] };
+  });
+  const date = FIXTURE_OTHER_DATE;
+  const view = () => renderDaily(date, renderHook(date));
+  const retry = () => findDailyAction(view(), "다시 시도");
+  const register = () => findDailyAction(view(), "+ 저널일자 등록");
+  assert.equal(retry().length, 0);
+  await renderHook(date).load();
+  assert.equal(elements(view(), (node) => node.type === "Text" && node.props.children === "가상 연결 오류").length, 1);
+  assert.equal(register().length, 0);
+  assert.equal(calls.length, 1);
+  const buttons = retry();
+  assert.equal(buttons.length, 1);
+  assert.equal(buttons[0].props.accessibilityRole, "button");
+  buttons[0].props.onPress();
+  assert.deepEqual(calls, [date, date]);
+  assert.equal(retry().length, 0);
+  assert.equal(register().length, 0);
+  assert.equal(elements(view(), (node) => node.type === "ActivityIndicator").length, 1);
+
+  retryReply.resolve({ rslt: true, rsltList: [{ ...FIXTURE_DAY, journalDate: date }] });
+  await nextTurn();
+  assert.equal(retry().length, 0);
+  assert.equal(register().length, 0);
+  assert.deepEqual(calls, [date, date]);
+  const scroll = elements(view(), (node) => node.type === "ScrollView")[0];
+  scroll.props.refreshControl.props.onRefresh();
+  await nextTurn();
+  assert.deepEqual(calls, [date, date, date]);
+  assert.equal(retry().length, 0);
+  assert.equal(register().length, 1);
+});
+
 /** 화면의 모드 버튼과 실제 주·월 이동 컨트롤을 하나의 고정 날짜 위에서 연결한다. */
 function periodHub(initial = "2026-11-24") {
   class FixtureDate extends Date {
@@ -382,6 +597,7 @@ function periodHub(initial = "2026-11-24") {
         "./JournalDatePickerModal": { JournalDatePickerModal: "Picker" },
         "./JournalDaySection": {}, "./JournalPeriodTagCloudPanel": {}, "./JournalPeriodThreadPanel": {},
         "./JournalCopyShareBar": {}, "../../utils/journalCopy": {}, "../../theme/colors": { colors: {} },
+        "../../hooks/useJournalPeriodRefresh": { useJournalPeriodRefresh: (_period, onRefresh) => ({ onRefresh, refreshing: false }) },
         "../../types/journalDay": { dayHasEntries: () => false }, "../../utils/date": date,
         ["../../hooks/" + hook]: { [hook]: (selected) => { period = selected; return { days: [], loading: true }; } }
       });

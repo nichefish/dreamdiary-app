@@ -203,6 +203,22 @@ for (const [name, api, a, b] of [
     assert.equal(h.render(b).loading, false);
   });
 
+  test("DD-187: " + name + " 일시 오류는 유지하고 401은 현재 기간도 지운다", async () => {
+    const h = harness(name, api);
+    const first = h.render(a).load();
+    h.calls[0].finish([FIXTURE_DATES[0]]);
+    await first;
+    const refresh = h.render(a).onRefresh();
+    h.calls[1].fail(new Error("FIXTURE_REFRESH_ERROR"));
+    await refresh;
+    assert.equal(h.render(a).error, "FIXTURE_REFRESH_ERROR");
+    assert.deepEqual(datesOf(h.render(a)), [FIXTURE_DATES[0]]);
+    const retry = h.render(a).load();
+    h.calls[2].fail(Object.assign(new Error("FIXTURE_AUTH_ERROR"), { status: 401 }));
+    await retry;
+    assert.deepEqual(datesOf(h.render(a)), []);
+  });
+
   test(name + ": 화면 해제 이후에는 성공·실패가 상태를 갱신하지 않는다", async () => {
     const h = harness(name, api);
     h.render(a);

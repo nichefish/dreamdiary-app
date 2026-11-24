@@ -12,6 +12,7 @@ import {
 import { JournalDatePickerModal } from "./JournalDatePickerModal";
 import { JournalDaySection } from "./JournalDaySection";
 import { JournalPeriodTagCloudPanel } from "./JournalPeriodTagCloudPanel";
+import { useJournalPeriodRefresh } from "../../hooks/useJournalPeriodRefresh";
 import { JournalPeriodThreadPanel } from "./JournalPeriodThreadPanel";
 import { JournalCopyShareBar } from "./JournalCopyShareBar";
 import { buildEntriesCopyText, entriesOfDays } from "../../utils/journalCopy";
@@ -37,6 +38,7 @@ export function JournalWeeklyView({ selectedDate, setSelectedDate, modeSelector 
   const weekStartDt = getWeekStartDateStr(selectedDate);
   const [pickerVisible, setPickerVisible] = useState(false);
   const { days, loading, refreshing, error, hasAny, load, onRefresh } = useJournalWeek(weekStartDt);
+  const periodRefresh = useJournalPeriodRefresh(weekStartDt, onRefresh);
   const copyEntries = !loading && error == null ? entriesOfDays(days) : [];
 
   const thisWeekStart = getWeekStartDateStr(toDateStr(new Date()));
@@ -114,11 +116,11 @@ export function JournalWeeklyView({ selectedDate, setSelectedDate, modeSelector 
     <ScrollView
       contentContainerStyle={styles.container}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />
+        <RefreshControl refreshing={refreshing || periodRefresh.refreshing} onRefresh={periodRefresh.onRefresh} tintColor={colors.accent} />
       }
     >
-      <JournalPeriodTagCloudPanel period={{ weekStartDt }} title="이 주의 태그" />
-      <JournalPeriodThreadPanel query={{ viewType: "WEEKLY", weekStartDt }} title="이 주의 스레드" />
+      <JournalPeriodTagCloudPanel refreshRef={periodRefresh.tags} period={{ weekStartDt }} title="이 주의 태그" />
+      <JournalPeriodThreadPanel refreshRef={periodRefresh.threads} query={{ viewType: "WEEKLY", weekStartDt }} title="이 주의 스레드" />
 
       {copyEntries.length > 0 && (
         <JournalCopyShareBar
@@ -132,7 +134,8 @@ export function JournalWeeklyView({ selectedDate, setSelectedDate, modeSelector 
         <View style={styles.center}>
           <ActivityIndicator size="large" color={colors.accent} />
         </View>
-      ) : error != null ? (
+      ) : null}
+      {error != null ? (
         <View style={styles.center}>
           <Text style={styles.errorText}>{error}</Text>
           <Pressable
@@ -143,17 +146,18 @@ export function JournalWeeklyView({ selectedDate, setSelectedDate, modeSelector 
             <Text style={styles.retryButtonText}>다시 시도</Text>
           </Pressable>
         </View>
-      ) : !hasAny ? (
+      ) : !loading && !hasAny ? (
         <View style={styles.center}>
           <Text style={styles.emptyText}>이번 주 기록이 없습니다.</Text>
         </View>
-      ) : (
+      ) : null}
+      {hasAny ? (
         <View style={styles.weekList}>
           {days.map((day) => (
             <JournalDaySection key={day.id} day={day} />
           ))}
         </View>
-      )}
+      ) : null}
 
       <JournalDatePickerModal
         visible={pickerVisible}

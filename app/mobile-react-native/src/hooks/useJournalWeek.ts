@@ -12,7 +12,7 @@ export type UseJournalWeekResult = {
   error: string | null;
   hasAny: boolean;
   load: (isRefresh?: boolean) => Promise<void>;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 };
 
 /**
@@ -66,7 +66,13 @@ export function useJournalWeek(weekStartDt: string): UseJournalWeekResult {
       if (!isCurrent()) return;
       if (!isUnauthorizedError(e)) console.error("[useJournalWeek] weekly journal load failed", { weekStartDt: selection.period }, e);
       const error = e instanceof Error ? e.message : "불러오는 중 오류가 발생했습니다.";
-      setView((before) => ({ ...before, loading: false, refreshing: false, error }));
+      setView((before) => ({
+        ...before,
+        days: isUnauthorizedError(e) ? [] : before.days,
+        loading: false,
+        refreshing: false,
+        error,
+      }));
     }
   }, [selection]);
 
@@ -81,9 +87,7 @@ export function useJournalWeek(weekStartDt: string): UseJournalWeekResult {
     }, [load])
   );
 
-  const onRefresh = useCallback(() => {
-    void load(true, true);
-  }, [load]);
+  const onRefresh = useCallback(() => load(true, true), [load]);
 
   const current = view.selection === selection;
   const days = current ? view.days : [];

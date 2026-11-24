@@ -12,6 +12,7 @@ import {
 import { JournalDatePickerModal } from "./JournalDatePickerModal";
 import { JournalDaySection } from "./JournalDaySection";
 import { JournalPeriodTagCloudPanel } from "./JournalPeriodTagCloudPanel";
+import { useJournalPeriodRefresh } from "../../hooks/useJournalPeriodRefresh";
 import { JournalPeriodThreadPanel } from "./JournalPeriodThreadPanel";
 import { JournalCopyShareBar } from "./JournalCopyShareBar";
 import { buildEntriesCopyText, entriesOfDays } from "../../utils/journalCopy";
@@ -63,6 +64,7 @@ export function JournalMonthlyView({ selectedDate, setSelectedDate, modeSelector
   const yearMonth = toYearMonth(selectedDate);
   const [pickerVisible, setPickerVisible] = useState(false);
   const { days, loading, refreshing, error, load, onRefresh } = useJournalMonth(yearMonth);
+  const periodRefresh = useJournalPeriodRefresh(yearMonth, onRefresh);
 
   const atThisMonth = yearMonth >= currentYearMonth();
   const { year, month } = parseYearMonth(yearMonth);
@@ -141,11 +143,11 @@ export function JournalMonthlyView({ selectedDate, setSelectedDate, modeSelector
     <ScrollView
       contentContainerStyle={styles.container}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />
+        <RefreshControl refreshing={refreshing || periodRefresh.refreshing} onRefresh={periodRefresh.onRefresh} tintColor={colors.accent} />
       }
     >
-      <JournalPeriodTagCloudPanel period={{ yy: year, mnth: month }} title="이 달의 태그" />
-      <JournalPeriodThreadPanel query={{ viewType: "LIST", yy: year, mnth: month }} title="이 달의 스레드" />
+      <JournalPeriodTagCloudPanel refreshRef={periodRefresh.tags} period={{ yy: year, mnth: month }} title="이 달의 태그" />
+      <JournalPeriodThreadPanel refreshRef={periodRefresh.threads} query={{ viewType: "LIST", yy: year, mnth: month }} title="이 달의 스레드" />
 
       {!loading && error == null && entryDays.length > 0 && (
         <JournalCopyShareBar
@@ -159,7 +161,8 @@ export function JournalMonthlyView({ selectedDate, setSelectedDate, modeSelector
         <View style={styles.center}>
           <ActivityIndicator size="large" color={colors.accent} />
         </View>
-      ) : error != null ? (
+      ) : null}
+      {error != null ? (
         <View style={styles.center}>
           <Text style={styles.errorText}>{error}</Text>
           <Pressable
@@ -170,17 +173,18 @@ export function JournalMonthlyView({ selectedDate, setSelectedDate, modeSelector
             <Text style={styles.retryButtonText}>다시 시도</Text>
           </Pressable>
         </View>
-      ) : entryDays.length === 0 ? (
+      ) : !loading && entryDays.length === 0 ? (
         <View style={styles.center}>
           <Text style={styles.emptyText}>이 달의 기록이 없습니다.</Text>
         </View>
-      ) : (
+      ) : null}
+      {entryDays.length > 0 ? (
         <View style={styles.monthList}>
           {entryDays.map((day) => (
             <JournalDaySection key={day.id} day={day} />
           ))}
         </View>
-      )}
+      ) : null}
 
       <JournalDatePickerModal
         visible={pickerVisible}

@@ -76,6 +76,8 @@ function ChapterSection({ chapter, dayTags }: { chapter: JournalChapter; dayTags
 export type JournalDayListProps = {
   loading: boolean;
   error: string | null;
+  /** 오류 상태에서만 제공하는 선택적인 재조회 동작. */
+  onRetry?: () => void;
   hasAny: boolean;
   chapters: JournalChapter[];
   topDreams: JournalEntry[];
@@ -98,6 +100,7 @@ export type JournalDayListProps = {
 export function JournalDayList({
   loading,
   error,
+  onRetry,
   hasAny,
   chapters,
   topDreams,
@@ -107,7 +110,7 @@ export function JournalDayList({
   centerPaddingVertical = 48,
   dayTags
 }: JournalDayListProps) {
-  if (loading) {
+  if (loading && !hasAny) {
     return (
       <View style={[styles.center, { paddingVertical: centerPaddingVertical }]}>
         <ActivityIndicator size="large" color={colors.accent} />
@@ -115,13 +118,19 @@ export function JournalDayList({
     );
   }
 
-  if (error != null) {
-    return (
-      <View style={[styles.center, { paddingVertical: centerPaddingVertical }]}>
-        <Text style={styles.errorText}>{error}</Text>
-      </View>
-    );
-  }
+  const failure = error != null ? (
+    <View style={hasAny ? styles.content : [styles.center, { paddingVertical: centerPaddingVertical }]}>
+      <Text style={styles.errorText}>{error}</Text>
+      {hasAny && <Text style={styles.errorText}>이전에 불러온 이 날의 기록을 표시합니다.</Text>}
+      {onRetry && (
+        <Pressable accessibilityRole="button" onPress={onRetry} style={styles.retryButton}>
+          <Text style={styles.retryButtonText}>다시 시도</Text>
+        </Pressable>
+      )}
+    </View>
+  ) : null;
+
+  if (!hasAny && failure) return failure;
 
   if (!hasAny) {
     return (
@@ -135,6 +144,7 @@ export function JournalDayList({
 
   return (
     <View style={styles.content}>
+      {failure}
       {chapters.map((ch) => (
         <ChapterSection key={ch.id} chapter={ch} dayTags={dayTags} />
       ))}
@@ -148,6 +158,8 @@ export function JournalDayList({
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8 },
   errorText: { color: "#C0392B", fontSize: 14 },
+  retryButton: { paddingHorizontal: 12, paddingVertical: 7 },
+  retryButtonText: { color: colors.accent, fontSize: 13, fontWeight: "700" },
   emptyText: { color: colors.secondaryText, fontSize: 16, fontWeight: "600" },
   emptyHint: { color: colors.muted, fontSize: 13 },
   content: { gap: 16 },
