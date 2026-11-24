@@ -936,15 +936,16 @@ Keep 등록 모달 자체의 화면 계약은 [Prospective 화면 스펙](../pro
 - 목록 API: `GET /api/journal/entries`
 - 키워드는 ES에서 작성자·유형·활성 문서를 필터해 전체 후보 ID를 조회한다. DB는 후보에 소유권·제목/기간/태그/상태·정렬을 적용하고 기존 DTO를 조립한다. 제목 전용 부분 문자열 검색은 유지한다. TXT 내보내기도 같은 검색 진입을 사용한다.
 - 키워드 검색은 자신의 미반영 색인을 최대 3초 기다린다. 초기 색인 미완료·동기화 지연·ES 장애는 HTTP 503과 안전한 오류 코드로 알린다. 직전 결과 보존 계약을 유지하며 DB 키워드 검색으로 우회하거나 실패를 정상 0건으로 표시하지 않는다.
-- 파라미터: `type`, `tagIds`, `searchKeywords`, `states`, `title`, `sortField`
+- 파라미터: `type`, `tagIds`, `searchKeywords`, `states`, `title`, `sortField`, `includeSearchMatches`(기본 false, 키워드 표시 정보 요청)
 - 정렬: 컨트롤 바의 기준 선택(날짜/제목, `setSortField`)과 방향 토글(asc/desc, `toggleSort`)을 조합한다. 백엔드 `JournalEntrySpec.postQuery`가 `sortField=TITLE`이면 제목 정렬(빈 제목 맨 뒤·2차 일자/순번), 그 외 일자 정렬.
 - 고급 필터: 유형 토글, 키워드 입력, **제목 검색 입력**(제목만 매칭), 태그 입력, 꿈 상태 토글. 제목·꿈 상태 조건은 컨트롤 바에 배지로 표시하고 X로 제거한다. 태그 입력은 현재 `type`의 엔트리 태그 categoryMap과 태그 목록을 사용해 기존 태그만 선택하며, 선택 결과는 `tagIds` query로 보존한다. 꿈 상태는 `NHTMR`·`HALLUC`만 허용하고 둘을 함께 선택하면 OR로 조회하며, 일기 유형으로 전환하면 꿈 상태 조건을 제거한다.
 - 응답: `AjaxResponse.rsltList` (`JournalEntryDto[]`)
 - 소속 스레드: 목록 enrich 시 `JournalEntryDto.threadList` 를 채운다(`JournalEntryRelatedEnricher` → `getMapByEntryIds`, 일자 목록과 동일 계약). 검색 결과 행은 `JournalEntryItem`으로 소속 스레드 칩을 표시하며, 칩 클릭은 현재 검색 화면 위에 전역 스레드 상세 모달을 연다.
 - 공휴일·주말 표시: 목록 enrich 시 `JournalEntryDto.isHolyday` / `holydayNm` 을 채운다(`ScheduleService.getHolydayMap` + `JournalEntryHolydayHelper`, 일자 목록과 동일 계약). `isHolyday` 는 공휴일 또는 주말, `holydayNm` 은 공휴일명만(주말 단독이면 비움).
 - `type=DREAM` 응답의 태그 항목은 사용자별 꿈 태그 프로필 본문이 있으면 `tag.list[].profileContent`를 포함한다. 검색 결과 행은 `JournalEntryItem`을 통해 꿈 엔트리 본문 아래에 해당 프로필을 표시한다.
-- 검색 키워드가 있으면 검색 결과 행의 엔트리 본문에서 해당 키워드와 일치하는 텍스트를 하이라이트한다. 하이라이트는 검색 팝업에서만 활성화하며, 결과 HTML 구조와 복사/TXT 내보내기 포맷을 변경하지 않는다.
-- 형태소 검색 결과에 입력 문자열 자체가 없으면 기존 문자 일치 하이라이트는 표시되지 않을 수 있다. ES의 fragment HTML을 원문 DTO에 삽입하지 않는다.
+- 검색 팝업은 `includeSearchMatches=true`로 응답 당시 키워드별 `value`·`fields(TITLE/CONTENT/REFLECTION)`와 필드별 `snippets`를 `JournalEntryDto.searchMatch`에서 받는다. 키워드 없는 조회에는 표시 정보가 없다. TXT·연간 호출은 표시 정보를 요청하지 않는다.
+- 결과 행의 기존 엔트리 위에 `검색 일치` 영역을 표시한다. 키워드별 제목·본문·Reflection 위치 배지와 해당 필드의 관련 구절을 표시하고 segment의 `matched`에만 고정된 `mark`를 적용한다. 원문 엔트리 HTML과 복사/TXT 출력은 원래 값을 사용한다.
+- 구절은 필드별 120자 기준 최대 2개, 앞 20,000자 분석 한도다. 구절이 없으면 위치 배지와 `일치 구절을 표시할 수 없습니다`를 표시한다. 관련 구절은 모든 조건이 한 문장·한 Reflection에 있다는 뜻이 아니며 특정 Reflection으로 이동하는 액션은 없다. 검색 실패 시 이전 응답의 검색어·표시 근거·목록을 함께 보존한다.
 
 ### Behavioral Contract
 

@@ -8,6 +8,8 @@ import io.nicheblog.dreamdiary.global.exception.ServiceUnavailableException;
 import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.util.List;
+import io.nicheblog.dreamdiary.feature.journal.search.model.JournalSearchHit;
+import io.nicheblog.dreamdiary.feature.journal.search.model.JournalSearchMatch;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static io.nicheblog.dreamdiary.feature.journal.search.JournalSearchTestDatabase.*;
@@ -18,16 +20,16 @@ class JournalSearchQueryServiceTest {
         var outbox=mock(JournalSearchOutbox.class);
         var lookup=mock(JournalSearchLookup.class);
         when(outbox.pendingCount(FIXTURE_OWNER)).thenReturn(0L,1L,0L,0L);
-        when(lookup.findEntryIds(anyString(),anyString(),anyList())).thenReturn(List.of(),List.of(FIXTURE_ENTRY_ID));
+        when(lookup.findMatches(anyString(),anyString(),anyList(),eq(false))).thenReturn(List.of(),List.of(new JournalSearchHit(FIXTURE_ENTRY_ID,null)));
         assertEquals(List.of(FIXTURE_ENTRY_ID),new JournalSearchQueryService(outbox,lookup,new JournalSearchProperties())
                 .findEntryIds(FIXTURE_OWNER,"JOURNAL_DIARY",List.of(FIXTURE_TITLE)));
-        verify(lookup,times(2)).findEntryIds(FIXTURE_OWNER,"JOURNAL_DIARY",List.of(FIXTURE_TITLE));
+        verify(lookup,times(2)).findMatches(FIXTURE_OWNER,"JOURNAL_DIARY",List.of(FIXTURE_TITLE),false);
     }
     @Test void waitsForOwnedPendingWorkAndNormalizesKeywords() throws Exception {
         var outbox = mock(JournalSearchOutbox.class);
         var lookup = mock(JournalSearchLookup.class);
         when(outbox.pendingCount(FIXTURE_OWNER)).thenReturn(1L, 0L, 0L);
-        when(lookup.findEntryIds(FIXTURE_OWNER, "JOURNAL_DIARY", List.of(FIXTURE_TITLE))).thenReturn(List.of(FIXTURE_ENTRY_ID));
+        when(lookup.findMatches(FIXTURE_OWNER, "JOURNAL_DIARY", List.of(FIXTURE_TITLE),false)).thenReturn(List.of(new JournalSearchHit(FIXTURE_ENTRY_ID,null)));
         var service = new JournalSearchQueryService(outbox, lookup, new JournalSearchProperties());
         assertEquals(List.of(FIXTURE_ENTRY_ID), service.findEntryIds(FIXTURE_OWNER, "JOURNAL_DIARY", List.of(" "+FIXTURE_TITLE+" ", FIXTURE_TITLE)));
     }
@@ -43,8 +45,21 @@ class JournalSearchQueryServiceTest {
     @Test void indexFailurePropagatesAsServiceUnavailable() throws Exception {
         var outbox=mock(JournalSearchOutbox.class);
         var lookup=mock(JournalSearchLookup.class);
-        when(lookup.findEntryIds(anyString(),anyString(),anyList())).thenThrow(new java.io.IOException());
+        when(lookup.findMatches(anyString(),anyString(),anyList(),anyBoolean())).thenThrow(new java.io.IOException());
         assertThrows(ServiceUnavailableException.class, () -> new JournalSearchQueryService(outbox,lookup,new JournalSearchProperties())
                 .findEntryIds(FIXTURE_OWNER,"JOURNAL_DIARY",List.of(FIXTURE_TITLE)));
+    }
+
+    @Test void observedWriteReplacesPresentationWithTheRetriedResponse() throws Exception {
+        var outbox=mock(JournalSearchOutbox.class);
+        var lookup=mock(JournalSearchLookup.class);
+        var fresh=new JournalSearchMatch(List.of(new JournalSearchMatch.Keyword(FIXTURE_TITLE,List.of(JournalSearchMatch.Field.TITLE))),List.of());
+        when(outbox.pendingCount(FIXTURE_OWNER)).thenReturn(0L,1L,0L,0L);
+        when(lookup.findMatches(FIXTURE_OWNER,"JOURNAL_DIARY",List.of(FIXTURE_TITLE),true))
+                .thenReturn(List.of(),List.of(new JournalSearchHit(FIXTURE_ENTRY_ID,fresh)));
+        var actual=new JournalSearchQueryService(outbox,lookup,new JournalSearchProperties())
+                .findMatches(FIXTURE_OWNER,"JOURNAL_DIARY",List.of(" "+FIXTURE_TITLE+" ",FIXTURE_TITLE),true);
+        assertEquals(List.of(new JournalSearchHit(FIXTURE_ENTRY_ID,fresh)),actual);
+        verify(lookup,times(2)).findMatches(FIXTURE_OWNER,"JOURNAL_DIARY",List.of(FIXTURE_TITLE),true);
     }
 }

@@ -22,6 +22,8 @@ import io.nicheblog.dreamdiary.feature.journal._shared.model.JournalPeriodModule
 import io.nicheblog.dreamdiary.feature.journal.day.type.JournalDatePrecision;
 import io.nicheblog.dreamdiary.global.intrfc.model.Identifiable;
 import io.nicheblog.dreamdiary.global.util.date.DateUtils;
+import io.nicheblog.dreamdiary.feature.journal.search.model.JournalSearchMatch;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
 import org.jetbrains.annotations.NotNull;
@@ -43,6 +45,10 @@ public class JournalEntryDto extends BaseAttachableDto
     private String title;
     private String content;
     private String markdownContent;
+    /** 응답 당시 검색의 표시 근거. 저장·원문·복사/TXT 출력과 분리한다. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @ToString.Exclude
+    private JournalSearchMatch searchMatch;
 
     private Integer journalDayId;
     /**

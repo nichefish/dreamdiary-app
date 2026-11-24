@@ -56,6 +56,7 @@ public class JournalEntryExportController
             final @RequestParam(value = "includeReflection", defaultValue = "true") boolean includeReflection
     ) throws Exception {
         final ContentType contentType = typeResolver.resolveByRawTypeOrFallback(type, searchParam.getContentType());
+        searchParam.setIncludeSearchMatches(false);
         final List<JournalEntryDto> journalEntryList = journalEntryMyViewService.getMyList(searchParam, contentType);
         return buildTextAttachment(journalEntryList, searchParam, contentType == ContentType.JOURNAL_DIARY ? "diaries" : "dreams", includeReflection);
     }

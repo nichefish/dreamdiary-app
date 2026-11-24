@@ -96,6 +96,15 @@ export interface HistoryCmpstn {
 }
 
 
+/** 검색 표시 자료. segment의 text는 HTML이 아닌 텍스트로 렌더한다. */
+export interface JournalSearchMatch {
+  keywords: { value: string; fields: JournalSearchMatchField[] }[];
+  snippets: { field: JournalSearchMatchField; snippets: { segments: { text: string; matched: boolean }[] }[] }[];
+}
+
+/** 서버 matched_queries가 판정한 검색 투영 필드. */
+export type JournalSearchMatchField = "TITLE" | "CONTENT" | "REFLECTION";
+
 /** 저널 엔트리 (일기 / 꿈 / 노트 / 리플렉션) */
 export interface JournalEntryDto {
   id: number;
@@ -107,6 +116,8 @@ export interface JournalEntryDto {
   title?: string;
   content?: string;
   markdownContent?: string;
+  /** 검색 응답 당시 표시 자료. 저장·원문·복사/TXT에는 사용하지 않는다. */
+  searchMatch?: JournalSearchMatch;
   journalDayId?: number;
   journalChapterId?: number;
   stdrdDt?: string;

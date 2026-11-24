@@ -11,6 +11,12 @@ import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.json.JsonData;
 import io.nicheblog.dreamdiary.feature.journal.search.model.JournalSearchDocument;
 import io.nicheblog.dreamdiary.feature.journal.search.model.JournalSearchWrite;
+import io.nicheblog.dreamdiary.feature.journal.search.model.JournalSearchHit;
+import io.nicheblog.dreamdiary.feature.journal.search.model.JournalSearchMatch;
+import co.elastic.clients.elasticsearch.core.search.Highlight;
+import co.elastic.clients.elasticsearch.core.search.HighlighterType;
+import co.elastic.clients.elasticsearch.core.search.HighlighterEncoder;
+import co.elastic.clients.elasticsearch.core.search.Hit;
 import io.nicheblog.dreamdiary.feature.journal.search.port.JournalSearchIndex;
 import io.nicheblog.dreamdiary.feature.journal.search.port.JournalSearchLookup;
 import io.nicheblog.dreamdiary.feature.journal.search.port.JournalSearchIndexMaintenance;
@@ -23,6 +29,8 @@ import java.io.IOException;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.Arrays;
+import java.util.EnumSet;
 
 /** 공식 Java API client로 정본 매핑·alias·원본 버전을 검증하고 검색 투영을 반영한다. */
 @Component
@@ -107,7 +115,7 @@ public class JournalSearchElasticsearchIndex implements JournalSearchIndex, Jour
 
     /** PIT/search_after로 전체 후보를 읽고 범위 밖·삭제 문서·부분 성공을 반환하지 않는다. */
     @Override
-    public List<Integer> findEntryIds(String owner, String contentType, List<String> keywords) throws IOException {
+    public List<JournalSearchHit> findMatches(String owner, String contentType, List<String> keywords, boolean includeSearchMatches) throws IOException {
         if (owner == null || owner.isBlank() || keywords.isEmpty()) throw new IllegalArgumentException("Scoped journal search keywords are required");
         prepare();
         var mapping = client.indices().getMapping(request -> request.index(indexName)).result().get(indexName);
@@ -119,11 +127,19 @@ public class JournalSearchElasticsearchIndex implements JournalSearchIndex, Jour
                 .filter(query -> query.term(term -> term.field("owner").value(owner)))
                 .filter(query -> query.term(term -> term.field("contentType").value(contentType)))
                 .filter(query -> query.term(term -> term.field("deleted").value(false)));
-        for (String keyword : keywords) bool.must(query -> query.multiMatch(match -> match
-                .fields("title", "content", "reflectionContents").query(keyword).operator(Operator.And)));
+        // best_fields의 필드별 match + dis_max를 명시해 실제 검색 조건에서만 매칭 위치를 얻는다.
+        for (int keywordIndex=0; keywordIndex<keywords.size(); keywordIndex++) {
+            final int position=keywordIndex;
+            var fields = Arrays.stream(JournalSearchMatch.Field.values()).map(field -> Query.of(query -> query.match(match -> {
+                match.field(field.indexField()).query(keywords.get(position)).operator(Operator.And);
+                if (includeSearchMatches) match.queryName(field.queryName(position));
+                return match;
+            }))).toList();
+            bool.must(query -> query.disMax(disMax -> disMax.queries(fields)));
+        }
         Query query = bool.build()._toQuery();
         String pit = client.openPointInTime(request -> request.index(alias).keepAlive(time -> time.time("1m"))).id();
-        List<Integer> ids = new ArrayList<>();
+        List<JournalSearchHit> ids = new ArrayList<>();
         List<co.elastic.clients.elasticsearch._types.FieldValue> after = List.of();
         try {
             while (true) {
@@ -134,20 +150,54 @@ public class JournalSearchElasticsearchIndex implements JournalSearchIndex, Jour
                             .query(query).size(500).source(value -> value.fetch(false)).allowPartialSearchResults(false)
                             .sort(sort -> sort.field(field -> field.field("_shard_doc").order(SortOrder.Asc)));
                     if (!pageAfter.isEmpty()) request.searchAfter(pageAfter);
+                    if (includeSearchMatches) request.highlight(searchHighlight());
                     return request;
                 }, Void.class);
                 if (response.pitId() != null) pit = response.pitId();
                 if (response.timedOut() || response.shards().failed().intValue() > 0) throw new IOException("Journal search did not complete");
                 var hits = response.hits().hits();
                 if (hits.isEmpty()) break;
-                for (var hit : hits) ids.add(Integer.valueOf(hit.id()));
+                for (var hit : hits) ids.add(new JournalSearchHit(Integer.parseInt(hit.id()),
+                        includeSearchMatches ? presentation(hit, keywords) : null));
                 after = hits.get(hits.size()-1).sort();
             }
         } finally {
             final String closePit = pit;
             client.closePointInTime(request -> request.id(closePit));
         }
-        return ids;
+        return List.copyOf(ids);
+    }
+
+    /** 기존 매핑의 _source는 ES 내부 구절 추출에만 사용하고 응답 본문 필드는 반환하지 않는다. */
+    private static Highlight searchHighlight() {
+        var highlight = new Highlight.Builder().type(HighlighterType.Unified).encoder(HighlighterEncoder.Html)
+                .preTags("<mark>").postTags("</mark>").requireFieldMatch(true)
+                .fragmentSize(120).numberOfFragments(2).maxAnalyzedOffset(20000);
+        for (var field : JournalSearchMatch.Field.values()) highlight.fields(field.indexField(), value -> value);
+        return highlight.build();
+    }
+
+    /** 위치는 named query만 판정하고, 그 필드의 관련 구절만 안전한 텍스트 segment로 변환한다. */
+    private static JournalSearchMatch presentation(Hit<Void> hit, List<String> keywords) throws IOException {
+        var matches = new ArrayList<JournalSearchMatch.Keyword>();
+        var matchedFields = EnumSet.noneOf(JournalSearchMatch.Field.class);
+        for (int keywordIndex=0; keywordIndex<keywords.size(); keywordIndex++) {
+            final int position=keywordIndex;
+            var fields = Arrays.stream(JournalSearchMatch.Field.values())
+                    .filter(field -> hit.matchedQueries().contains(field.queryName(position))).toList();
+            if (fields.isEmpty()) throw new IOException("Journal search match metadata missing");
+            matchedFields.addAll(fields);
+            matches.add(new JournalSearchMatch.Keyword(keywords.get(position), fields));
+        }
+        var snippets = new ArrayList<JournalSearchMatch.FieldSnippets>();
+        for (var field : matchedFields) {
+            var fragments = new ArrayList<JournalSearchMatch.Snippet>();
+            for (String fragment : hit.highlight().getOrDefault(field.indexField(), List.of())) {
+                fragments.add(new JournalSearchMatch.Snippet(JournalSearchHighlightParser.parse(fragment)));
+            }
+            snippets.add(new JournalSearchMatch.FieldSnippets(field,fragments));
+        }
+        return new JournalSearchMatch(matches,snippets);
     }
 
     /** 최초 쓰기에만 bootstrap하고 기존 매핑·alias의 소유권이 다르면 오류로 중단한다. */

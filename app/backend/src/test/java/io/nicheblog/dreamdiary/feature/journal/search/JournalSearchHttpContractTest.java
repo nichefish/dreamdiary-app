@@ -13,6 +13,10 @@ import io.nicheblog.dreamdiary.global.util.MessageUtils;
 import io.nicheblog.dreamdiary.infrastructure.log.filter.TraceFilter;
 import io.nicheblog.dreamdiary.infrastructure.web.handler.BaseExceptionHandler;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.api.Test;
+import io.nicheblog.dreamdiary.feature.journal.entry.model.JournalEntryDto;
+import io.nicheblog.dreamdiary.feature.journal.search.model.JournalSearchMatch;
+import java.util.List;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -24,6 +28,44 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class JournalSearchHttpContractTest {
     private static final String FIXTURE_TRACE_ID="11111111-2222-4333-8444-555555555555";
     private static final String FIXTURE_SAFE_MESSAGE="FIXTURE_SEARCH_UNAVAILABLE";
+    private static final String FIXTURE_TXT_BODY="FIXTURE_TXT_BODY";
+    private static final String FIXTURE_SEGMENT_TEXT="<code>FIXTURE_TEXT</code>";
+
+    @Test void txtExportAlwaysDisablesPresentationAndPreservesTextAttachment() throws Exception {
+        var views=mock(JournalEntryMyViewService.class); var resolver=mock(JournalEntryTypeResolver.class);
+        var exporter=mock(io.nicheblog.dreamdiary.feature.journal.entry.service.JournalEntryExportService.class);
+        when(resolver.resolveByRawTypeOrFallback(eq("DIARY"),any())).thenReturn(ContentType.JOURNAL_DIARY);
+        when(views.getMyList(any(),eq(ContentType.JOURNAL_DIARY))).thenAnswer(invocation -> {
+            io.nicheblog.dreamdiary.feature.journal.entry.model.JournalEntrySearchParam param=invocation.getArgument(0);
+            org.junit.jupiter.api.Assertions.assertFalse(param.isIncludeSearchMatches());
+            return List.of();
+        });
+        when(exporter.buildTxt(anyList(),any(),eq(true))).thenReturn(FIXTURE_TXT_BODY);
+        var mvc=MockMvcBuilders.standaloneSetup(new io.nicheblog.dreamdiary.feature.journal.entry.controller.JournalEntryExportController(views,exporter,resolver)).build();
+        mvc.perform(get("/api/journal/entries/export").param("type","DIARY").param("searchKeywords",JournalSearchTestDatabase.FIXTURE_BODY_KEYWORD).param("includeSearchMatches","true"))
+                .andExpect(status().isOk()).andExpect(content().string(FIXTURE_TXT_BODY))
+                .andExpect(header().string("Content-Disposition",org.hamcrest.Matchers.startsWith("attachment;")));
+    }
+
+    @Test void bindsPresentationOptionAndSerializesOnlyTypedTextAndFieldValues() throws Exception {
+        var views=mock(JournalEntryMyViewService.class); var resolver=mock(JournalEntryTypeResolver.class);
+        when(resolver.resolveByRawTypeOrFallback(eq("DIARY"),any())).thenReturn(ContentType.JOURNAL_DIARY);
+        var match=new JournalSearchMatch(List.of(new JournalSearchMatch.Keyword(JournalSearchTestDatabase.FIXTURE_BODY_KEYWORD,List.of(JournalSearchMatch.Field.CONTENT))),
+                List.of(new JournalSearchMatch.FieldSnippets(JournalSearchMatch.Field.CONTENT,List.of(new JournalSearchMatch.Snippet(List.of(new JournalSearchMatch.Segment(FIXTURE_SEGMENT_TEXT,true)))))));
+        when(views.getMyList(any(),eq(ContentType.JOURNAL_DIARY))).thenAnswer(invocation -> {
+            io.nicheblog.dreamdiary.feature.journal.entry.model.JournalEntrySearchParam param=invocation.getArgument(0);
+            return List.of(JournalEntryDto.builder().id(JournalSearchTestDatabase.FIXTURE_ENTRY_ID).searchMatch(param.isIncludeSearchMatches() ? match : null).build());
+        });
+        var mvc=MockMvcBuilders.standaloneSetup(new JournalEntryRestController(mock(JournalEntryService.class),views,resolver,mock(JournalCategoryMapSaveHelper.class))).build();
+        try(var messages=mockStatic(MessageUtils.class)) {
+            mvc.perform(get("/api/journal/entries").param("type","DIARY").param("searchKeywords",JournalSearchTestDatabase.FIXTURE_BODY_KEYWORD).param("includeSearchMatches","true"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.rsltList[0].searchMatch.keywords[0].fields[0]").value("CONTENT"))
+                    .andExpect(jsonPath("$.rsltList[0].searchMatch.snippets[0].snippets[0].segments[0].text").value(FIXTURE_SEGMENT_TEXT))
+                    .andExpect(jsonPath("$.rsltList[0].searchMatch.snippets[0].snippets[0].segments[0].matched").value(true));
+            mvc.perform(get("/api/journal/entries").param("type","DIARY").param("searchKeywords",JournalSearchTestDatabase.FIXTURE_BODY_KEYWORD))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.rsltList[0].searchMatch").doesNotExist());
+        }
+    }
 
     @ParameterizedTest
     @EnumSource(value=ErrorCode.class,names={"JOURNAL_SEARCH_NOT_READY","JOURNAL_SEARCH_UNAVAILABLE"})

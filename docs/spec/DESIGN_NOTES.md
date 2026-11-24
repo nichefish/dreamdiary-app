@@ -75,13 +75,18 @@
 #### 검색 조회·초기 색인
 
 - `JournalEntryService.getListDtoByUser`가 키워드의 단일 검색 진입이다. 키워드가 있으면 ES 후보 ID를 조회하고, 서버 내부 `entryIds` 조건으로 기존 DB 소유권·타입·제목/기간/태그/상태 필터·정렬을 적용한다. 클라이언트는 후보 ID를 지정하지 않는다. `JournalEntrySpec`에 원시 키워드를 직접 전달하면 오류이며 별도의 SQL LIKE 키워드 경로를 유지하지 않는다. 제목 전용 LIKE는 유지한다.
-- 키워드별 `title`·`content`·`reflectionContents` 중 한 필드에서 분석된 단어를 모두 만족해야 하고 키워드 항목들은 AND로 결합한다. ES 단계에서도 작성자·타입·`deleted=false`를 필터한다. PIT와 `search_after`로 전체 ID를 조회해 기본 10건·10,000건 상한에 결과를 잘라 맞추지 않는다. 부분 shard 실패·검색 timeout은 실패 응답이다.
+- 키워드별 `title`·`content`·`reflectionContents` 중 한 필드에서 분석된 단어를 모두 만족해야 하고 키워드 항목들은 AND로 결합한다. 필드별 `match(operator=AND)`를 `dis_max`로 묶어 기존 `multi_match best_fields`와 같은 조건을 구성한다. ES 단계에서도 작성자·타입·`deleted=false`를 필터한다. PIT와 `search_after`로 전체 ID를 조회해 기본 10건·10,000건 상한에 결과를 잘라 맞추지 않는다. 부분 shard 실패·검색 timeout은 실패 응답이다.
+- 목록의 `includeSearchMatches=true`는 키워드 검색의 표시 정보만 요청한다. 기본 false이며 TXT·연간 조회는 표시 정보를 요청하지 않는다. 하나의 조건 builder·PIT 페이지 경로에서 표시 요청에만 고유 named query와 unified highlight를 적용한다. 키워드별 위치는 `matched_queries`로 판정하고 해당 필드의 구절만 표시한다. 후보와 표시 정보는 같은 미반영 대기·조회 후 확인을 통과하며 DB 최종 필터·정렬 뒤 남은 DTO에 `searchMatch`를 결합한다.
+- `searchMatch`는 응답 당시 정규화된 키워드별 `value`·`fields(TITLE/CONTENT/REFLECTION)`, 필드별 `snippets`를 가진다. 구절은 `{text, matched}` segment 배열로 전달한다. ES 구절은 HTML-encode한 뒤 고정 강조 태그만 해석하고 UI는 text를 텍스트 바인딩한다. 필드별 120자 기준 최대 2구절, 앞 20,000자 분석 한도를 적용한다. 구절이 없어도 매칭 위치는 보존한다. 강조는 관련 단어의 표시이며 Boolean 판정·전체 일치 위치의 증거가 아니다. Reflection 배열은 여러 원소가 필드 안 AND를 함께 만족할 수 있어 특정 Reflection ID로 연결하지 않는다.
+  - 응답 구조: `keywords: {value: string, fields: Field[]}[]`, `snippets: {field: Field, snippets: {segments: {text: string, matched: boolean}[]}[]}[]`. 구절 없는 매칭 필드는 빈 `snippets`로 보존한다. 표시 정보를 요청하지 않은 DTO는 `searchMatch`를 생략한다.
 - 키워드 검색은 해당 사용자의 미반영 작업을 최대 3초 기다린다. 조회 중 새 미반영 작업을 관측하면 같은 한도 안에서 다시 확인한다. 기초 색인 미완료·지연 지속·ES 장애는 HTTP 503으로 알리고 DB 키워드 검색으로 우회하거나 정상 0건으로 표시하지 않는다. 기존 화면의 실패 시 직전 결과 보존 계약을 따른다.
 - 초기/전수 색인은 index `_meta.initialized=false`로 시작해 모든 원본 ID와 기존 버전 행을 재요청하고, 제한된 bulk 배치의 `refresh=wait_for` 성공 후 DB 반영 버전을 기록한다. ES 일부 성공 후 오류가 있으면 해당 배치는 ack하지 않고 동일 버전으로 재시도한다. 모든 요청 반영 후에만 initialized=true가 된다. 중간 색인을 정상 빈 결과로 취급하지 않는다.
 - 검색 본문 변환 변경을 기존 색인에 적용할 때는 앱을 종료해 이전 워커의 쓰기를 멈춘 뒤 새 코드의 `journalSearchReindex`로 전수 반영하고 앱을 재기동한다. 현재 매핑·alias와 outbox 버전·삭제 표식을 보존한다.
 - 초기 색인은 기존 로컬 원문을 실행 경로에서만 읽어 loopback ES로 전달한다. 원문·검색 결과 본문을 fixture·파일·보고서·로그에 복제하지 않는다. API·TXT 내보내기와 키워드가 있는 연간 조회가 같은 경로를 사용하며 키워드 결과 캐시는 사용하지 않는다.
 
 페이지 처리와 검색 가시성은 [PIT/search_after](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/paginate-search-results.html), [bulk refresh=wait_for](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/docs-refresh.html) 절차를 따른다. 기존 날짜/제목 정렬은 DB가 소유하므로 ES 점수로 화면 순서를 바꾸지 않는다.
+
+매칭 위치는 [best_fields의 필드별 match/dis_max 구성](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/query-dsl-multi-match-query.html#type-best-fields)에 [named queries](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/query-dsl-bool-query.html#named-queries)를 붙여 실제 검색 조건에서 얻는다. 구절 표시는 [unified highlighting](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/highlighting.html)의 HTML encoder·구절/분석 한도를 사용한다. 하이라이트가 Boolean 판정을 그대로 반영하지 않는 한계 때문에 위치 판정과 표시 구절을 구별한다. API/화면 검증과 로컬 비용 비교는 `docs/DEV_NOTES.md`의 검색 일치 표시 절에서 관리한다.
 
 #### 로컬 유지보수 명령
 

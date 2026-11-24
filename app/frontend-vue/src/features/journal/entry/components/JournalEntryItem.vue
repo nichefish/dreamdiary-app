@@ -72,7 +72,7 @@
           <div
             v-if="!isCollapsed && entry.markdownContent"
             class="journal-content p-2"
-            v-html="displayMarkdownContent"
+            v-html="entry.markdownContent"
           ></div>
           <div v-else-if="isCollapsed && !entry.prefix && !entry.title" class="text-muted fs-8 fst-italic ps-2 d-flex align-items-center"><span v-if="isPending" class="fw-bold fst-normal text-warning me-1">{{ t('journal.pending.todo') }}</span>(collapsed)</div>
           <!--end::마크다운 본문-->
@@ -592,7 +592,6 @@ import { refreshJournalEntryHostForRoute } from "@/features/journal/utils/journa
 import type { JournalEntryDto } from "@/features/journal/stores/journal";
 import { hasDreamerName } from "@/features/journal/utils/journalDream";
 import { isPrimaryContentTargetedReflection } from "@/features/journal/utils/journalReflectionThread";
-import { highlightKeywordsInHtml } from "@/features/journal/utils/highlightKeywords";
 import { openJournalEntryViewPopup } from "@/features/journal/utils/journalEntryViewPopup";
 import { reinitMetronicAfterDom } from "@/shared/utils/metronicReinit";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
@@ -613,8 +612,6 @@ const props = defineProps<{
   disableLifecycleCollapse?: boolean;
   /** Parent-provided DOM id, used by popup/search contexts that render the same entry component. */
   domId?: string;
-  /** Search-only keyword highlights. Empty by default so monthly/weekly/chapter renders stay unchanged. */
-  highlightKeywords?: string[];
   /** 시스템 요약 챕터의 첫 엔트리(그날 전체 요약)를 상태 언어가 아닌 별개 '카드'로 분리 표시한다(#순번 숨김·본문 박스 카드화). 기본 false — 챕터 외 호출처 무영향. */
   isSummary?: boolean;
 }>();
@@ -711,7 +708,6 @@ const {
 });
 
 const tagList = computed(() => props.entry.tag?.list ?? []);
-const displayMarkdownContent = computed(() => highlightKeywordsInHtml(props.entry.markdownContent ?? "", props.highlightKeywords ?? []));
 /** 변경 전: 태그 프로필은 설정 모달에서만 보였음. 변경 후: 꿈 엔트리에서만 본문 아래에 프로필을 표시. */
 const dreamTagProfileList = computed(() => {
   if (!(props.isDream || props.entry.contentType === "JOURNAL_DREAM")) return [];
@@ -932,14 +928,6 @@ function refreshTagCloudAfterDelete(contentType?: string): void {
 .thread-candidate-list {
   max-height: 240px;
   overflow-y: auto;
-}
-:deep(.journal-entry-search-keyword-mark) {
-  background-color: #fff3cd;
-  border-radius: 0.25rem;
-  box-shadow: inset 0 -0.35em 0 rgba(255, 193, 7, 0.35);
-  color: inherit;
-  font-weight: 700;
-  padding: 0 0.12em;
 }
 
 /* 시스템 요약 챕터를 '그날 전체 요약' 카드로 분리 — 카드 재질은 챕터 전체(헤더+엔트리)를 감싼다(JournalChapterItem .is-summary-chapter).

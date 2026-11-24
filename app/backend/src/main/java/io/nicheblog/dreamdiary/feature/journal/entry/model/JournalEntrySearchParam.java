@@ -29,6 +29,9 @@ public class JournalEntrySearchParam extends BaseSearchParam {
     /** Reflection 한정 서브 facet: target 유형(JOURNAL_DIARY/JOURNAL_DREAM) 또는 독립(INDEPENDENT). REFLECTION 검색에서만 적용. */
     private String refContentType;
     private List<String> searchKeywords;
+    /** 검색 화면의 표시 자료 요청. 검색 포함 조건·DB 필터·정렬에는 사용하지 않는다. */
+    @Builder.Default
+    private boolean includeSearchMatches = false;
     private Integer tagId;
     private List<Integer> tagIds;
 

@@ -40,6 +40,8 @@ import io.nicheblog.dreamdiary.feature.journal.entitycatalog.service.JournalEntr
 import io.nicheblog.dreamdiary.feature.journal.entitycatalog.service.JournalEntryEntityRefSyncService;
 import io.nicheblog.dreamdiary.global.exception.BusinessException;
 import io.nicheblog.dreamdiary.feature.journal.search.service.JournalSearchQueryService;
+import io.nicheblog.dreamdiary.feature.journal.search.model.JournalSearchHit;
+import io.nicheblog.dreamdiary.feature.journal.search.model.JournalSearchMatch;
 import io.nicheblog.dreamdiary.global.util.cmm.CmmUtils;
 import io.nicheblog.dreamdiary.global.intrfc.mapstruct.BaseWriteMapstruct;
 import io.nicheblog.dreamdiary.global.model.ServiceResponse;
@@ -176,14 +178,24 @@ public class JournalEntryService
         searchParam.setContentType(policy.contentType.key);
         final List<String> keywords = JournalSearchQueryService.normalizeKeywords(searchParam.getSearchKeywords());
         if (!keywords.isEmpty()) {
-            final List<Integer> ids = journalSearchQueryService.findEntryIds(searchParam.getCreatedBy(), policy.contentType.key, keywords);
-            if (ids.isEmpty()) return List.of();
+            final var hits = journalSearchQueryService.findMatches(searchParam.getCreatedBy(), policy.contentType.key, keywords, searchParam.isIncludeSearchMatches());
+            if (hits.isEmpty()) return List.of();
             final Map<String, Object> params = CmmUtils.convertToMap(searchParam);
             params.remove("searchKeywords");
-            params.put("entryIds", ids);
-            return this.getListDto(params);
+            params.remove("includeSearchMatches");
+            params.put("entryIds", hits.stream().map(JournalSearchHit::entryId).toList());
+            final var entries = this.getListDto(params);
+            if (searchParam.isIncludeSearchMatches()) {
+                final Map<Integer, JournalSearchMatch> matches = new HashMap<>();
+                hits.forEach(hit -> matches.put(hit.entryId(), hit.searchMatch()));
+                entries.forEach(entry -> entry.setSearchMatch(matches.get(entry.getId())));
+            }
+            return entries;
         }
-        return this.getListDto(searchParam);
+        // 표시 옵션은 DB 검색 조건이 아니다. 키워드 없는 태그·제목 검색에도 전달하지 않는다.
+        final Map<String, Object> params = CmmUtils.convertToMap(searchParam);
+        params.remove("includeSearchMatches");
+        return this.getListDto(params);
     }
 
     /**
@@ -219,6 +231,7 @@ public class JournalEntryService
      */
     @Cacheable(value = ANNUAL_STATED_LIST_CACHE_NAME, condition = "#searchParam.searchKeywords == null || #searchParam.searchKeywords.isEmpty()", key = "new org.springframework.cache.interceptor.SimpleKey(#username, #contentType.key + '_' + #searchParam.toSummaryCacheKey())")
     public List<JournalEntryDto> getAnnualListDtoByUser(final String username, final JournalEntrySearchParam searchParam, final ContentType contentType) throws Exception {
+        searchParam.setIncludeSearchMatches(false);
         final List<JournalEntryDto> list = getListDtoByUser(username, searchParam, contentType);
         sortByChapterAndEntryOrder(list);
         return list;

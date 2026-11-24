@@ -463,10 +463,10 @@
             @change="toggleEntrySelection(entry.id)"
           />
           <div class="flex-grow-1 min-w-0">
+            <JournalSearchMatchSummary :match="entry.searchMatch" />
             <JournalEntryItem
               :dom-id="entry.id ? 'journal-entry-search-' + entry.id : undefined"
               :entry="entry"
-              :highlight-keywords="searchKeywords"
               :is-dream="entry.contentType === 'JOURNAL_DREAM'"
             />
           </div>
@@ -520,6 +520,7 @@ import {
   parseEntrySearchQuery,
 } from "@/features/journal/utils/entrySearchQuery";
 import JournalEntryItem from "./components/JournalEntryItem.vue";
+import JournalSearchMatchSummary from "./components/JournalSearchMatchSummary.vue";
 import JournalEntryRegistModal from "./modals/JournalEntryRegistModal.vue";
 import JournalReflectionRegistModal from "../reflection/modals/JournalReflectionRegistModal.vue";
 import CommentRegistModal from "@/features/attachable/CommentRegistModal.vue";
@@ -550,6 +551,9 @@ const threadStore = useJournalThreadStore();
 const { t } = useLocaleStore();
 
 const entries = ref<JournalEntryDto[]>([]);
+/** 늦은 이전 조건의 응답은 현재 결과와 검색 근거를 덮어쓰지 않는다. */
+let latestEntriesRequest = 0;
+onScopeDispose(() => { latestEntriesRequest++; });
 const loading = ref(false);
 const actionInProgress = ref(false);
 const conditionChangedMessage = ref("");
@@ -693,6 +697,7 @@ watch(() => route.fullPath, () => {
 }, { immediate: true });
 
 async function loadEntries(): Promise<void> {
+  const requestId = ++latestEntriesRequest;
   if (!hasSearchConditions.value) {
     entries.value = [];
     loading.value = false;
@@ -716,7 +721,9 @@ async function loadEntries(): Promise<void> {
       title: title.value,
     });
 
+    params.set("includeSearchMatches", "true");
     const res = await axios.get("/api/journal/entries", { params });
+    if (requestId !== latestEntriesRequest) return;
     if (!res.data?.rslt) {
       console.error("[JournalEntrySearchPage] entry search soft-fail", { message: res.data?.message });
       searchErrorMessage.value = (res.data?.message as string | undefined)
@@ -728,12 +735,15 @@ async function loadEntries(): Promise<void> {
     hydrateTagNamesFromEntries(entries.value);
     void hydrateMissingTagNames();
   } catch (e: unknown) {
+    if (requestId !== latestEntriesRequest) return;
     console.error("[JournalEntrySearchPage] entry search failed", e);
     searchErrorMessage.value = t("journal.entry.search.load.failure.keep-previous")
       .replace("{0}", String(entries.value.length));
   } finally {
-    loading.value = false;
-    void reinitMetronicAfterDom();
+    if (requestId === latestEntriesRequest) {
+      loading.value = false;
+      void reinitMetronicAfterDom();
+    }
   }
 }
 
