@@ -4,7 +4,7 @@ import { apiGet, apiPost, apiDelete, assertOk } from "@/shared/api/client";
 import type { RoleRow } from "@/features/admin/stores/adminPage";
 import { assertAuthenticatedBeforeModal } from "@/shared/auth/sessionPing";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
-import { swalAlert, swalFire } from "@/shared/utils/swal";
+import { swalAlert, swalFire, swalConfirm, swalAjaxResult } from "@/shared/utils/swal";
 
 export interface UserRoleRow {
   roleKey: string;
@@ -281,6 +281,8 @@ export const useUserAdminStore = defineStore("userAdmin", () => {
   const detailOpen = ref(false);
   const detailLoading = ref(false);
   const detail = ref<UserRow | null>(null);
+  /** 해제 확인부터 결과 안내·서버 상태 갱신까지 중복 실행을 막는다. */
+  const unlocking = ref(false);
 
   const formOpen = ref(false);
   const saving = ref(false);
@@ -420,6 +422,34 @@ export const useUserAdminStore = defineStore("userAdmin", () => {
     return res.message ?? t("user.admin.reset-password.success");
   }
 
+  /** 관리자 확인 후 잠금을 해제하고 현재 목록과 같은 계정의 열린 상세를 갱신한다. */
+  async function unlockUser(id: number): Promise<void> {
+    if (unlocking.value) return;
+    unlocking.value = true;
+    try {
+      const username = detail.value?.id === id ? detail.value.username : String(id);
+      if (!await swalConfirm(t("user.admin.unlock.confirm").replace("{username}", username))) return;
+      const res = await apiPost(`/api/users/${id}/unlock`);
+      await swalAjaxResult({
+        rslt: res.rslt,
+        message: res.message,
+        successFallback: t("user.admin.unlock.success"),
+        failureFallback: t("user.admin.unlock.failure"),
+      });
+      if (!res.rslt) return;
+      await fetchUsers(currentPage.value);
+      if (detailOpen.value && detail.value?.id === id) {
+        const currentDetail = detail.value;
+        const refreshed = await apiGet<UserRow>(`/api/users/${id}`);
+        assertOk(refreshed, t("user.admin.detail.load.failure"));
+        /** 해제 후 조회를 기다리는 사이 닫거나 교체한 상세는 이전 응답으로 덮어쓰지 않는다. */
+        if (detailOpen.value && detail.value === currentDetail) detail.value = refreshed.rsltObj ?? null;
+      }
+    } finally {
+      unlocking.value = false;
+    }
+  }
+
   /**
    * 계정 삭제 처리.
    * 변경 전에는 성공 직후 목록을 갱신하고 호출부가 알림을 띄웠다.
@@ -465,6 +495,7 @@ export const useUserAdminStore = defineStore("userAdmin", () => {
     detailOpen,
     detailLoading,
     detail,
+    unlocking,
     formOpen,
     saving,
     form,
@@ -480,6 +511,7 @@ export const useUserAdminStore = defineStore("userAdmin", () => {
     closeForm,
     submit,
     passwordReset,
+    unlockUser,
     deleteUser,
     usernameDuplicateCheck,
     emailDuplicateCheck,

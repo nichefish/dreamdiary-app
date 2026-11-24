@@ -200,14 +200,18 @@
 - 계정 등록은 저널 스레드·게시판·코드 관리와 동형인 뷰 툴바(`user-admin-view-toolbar`, `pe-5 mt-3 mb-1`)에 둔다. ASIDE·탭용 `mt-5` 빈 여백은 없다. 목록 카드는 `margin-top: 0`으로 툴바에 붙인다. 화면 설명은 `USER_ACCOUNT` 메뉴의 `menuDescription`으로 breadcrumb 하단에 표시한다. 본문 상단 전용 새로고침 버튼은 두지 않는다.
 - 목록 관리 열의 ⋯ 컨텍스트 메뉴는 저널 일자·게시판 목록과 동일하게 Metronic `data-kt-menu` + `data-kt-menu-overflow="true"`를 쓴다. 목록 렌더 후 `reinitMetronicAfterDom()`으로 재바인딩한다. 트리거 `@click.stop` 금지(KTMenu body 위임); 행 클릭이 있으면 `isMetronicMenuEventTarget` 가드. 본인 계정(isMe) 삭제는 disabled다. **변경 전**: Bootstrap `strategy:fixed` 땜빵(메뉴 관리와 동일하다는 주석은 사실이 아니었다).
 - 계정 목록 조회/검색/권한 필터
+- 목록의 계정 표시는 아바타 옆에 `아이디 (이름)` 한 줄로 표시한다. 이름은 기존과 같이 `userNm`, `nickname`, `-` 순으로 선택한다.
 - 계정 상세/등록/수정 (프로필·고용정보 서브폼 포함)
+- 목록·상세의 잠금 상태는 `user_state.locked_yn`을 조회 DTO의 `lockedYn`으로 매핑한 서버 확정값을 사용한다.
+- 잠긴 계정의 상세에는 `잠금 해제` 버튼을 표시한다. Swal 확인을 취소하면 상태를 유지하고, 확인하면 `menu.admin.user_account` 권한으로 `POST /api/users/{id}/unlock`을 호출한다. 확인창부터 요청·결과 안내·갱신이 끝날 때까지 중복 해제를 막는다. 성공 안내 확인 뒤 현재 검색·권한 필터·페이지의 목록과 같은 계정의 열린 상세를 다시 조회하며, 요청 중 상세를 닫거나 다른 계정을 열면 이전 응답이 상세를 바꾸지 않는다. 실패하면 기존 상태와 서버 오류 안내를 유지한다.
+- 관리자 잠금 해제는 잠금 플래그와 실패 횟수·실패 집계 시작 시각·잠금 만료 시각을 초기화한다. 기존 해제 동작에 따라 최종 로그인 시각을 현재로 갱신하여 장기 미접속 판정도 해소한다. 비밀번호·비밀번호 초기화 요구·역할·허용 IP는 유지한다.
 - 계정 등록/수정 저장 시 허용 IP 목록이 비어 있으면 `useAllowedIpYn`을 `N`으로, 허용 IP 목록을 빈 값으로 정규화해 저장한다(canonical `preModify` 계약, 등록·수정 공통). ✓
 - 계정 삭제 (본인 계정 삭제 불가)
 - 비밀번호 초기화. 초기화 전 비밀번호 해시는 `user_password_history`에 기록되어 `auth_policy.password_history_count` 재사용 제한에 포함된다.
 - 중복 체크 (아이디/이메일)
 - 고용정보 이메일 ID·도메인 입력을 유지하며 도메인 placeholder는 현재 locale의 `user.form.email-domain-placeholder` 카탈로그를 사용한다.
 - 엑셀 다운로드
-- API: `GET/POST /api/users`, `GET/POST/DELETE /api/users/{id}`, `POST .../password-reset`, `GET .../xlsx-download`
+- API: `GET/POST /api/users`, `GET/POST/DELETE /api/users/{id}`, `POST .../password-reset`, `POST .../unlock`, `GET .../xlsx-download`
 
 ---
 

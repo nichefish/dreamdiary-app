@@ -132,6 +132,7 @@ public interface ApiUrl {
     String USERS = Prefix.API + "/users";
     String USER = Prefix.API + "/users/{id}";
     String USER_PASSWORD_RESET = Prefix.API + "/users/{id}/password-reset";
+    String USER_UNLOCK = Prefix.API + "/users/{id}/unlock";
     String USERS_XLSX_DOWNLOAD = Prefix.API + "/users/xlsx-download";
     String USERS_DUPLICATE_USERNAME_CHECK = Prefix.API + "/users/duplicate-check/username";
     String USERS_DUPLICATE_EMAIL_CHECK = Prefix.API + "/users/duplicate-check/email";
