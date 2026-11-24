@@ -88,6 +88,45 @@ Java 컴파일 검증 폴백 (2026-08-14 실증): 이 셸에서는 `./gradlew co
 - Spring Boot/외부 라이브러리 공식 namespace(`spring.*`, `server.*`, `springdoc.*`)는 공식 설정 계약을 유지한다. 앱 코드가 소수 값을 직접 참조해야 하는 경우에도 별도 `app.*` 래핑을 기본값으로 만들지 않는다.
 - JWT 직접 발급 설정은 `app.auth.jwt.*`, refresh token 유지 시간은 `app.auth.refresh-token.*`에 둔다. 사용자 체감 세션 유지 시간처럼 재기동 없이 바뀌어야 하는 정책은 yml/env가 아니라 `auth_policy`를 SSOT로 둔다.
 
+## JSON 로그인 계정 전환의 인증 정합
+
+2026-11-25 초기 조사에서는 사용자 승인으로 [고정 실행 파일 비교 준비 중의 계정 불일치](#고정-실행-파일의-교대-비교-조사)를 가상 계정 두 개로 재현했다. 실행 중인 웹 앱·브라우저 로그인·DB·ES는 조작하지 않았다. `AuthAccountSwitchReproductionTest`는 실제 `AuthRestController`·`DreamdiaryAuthenticationProvider`·`JwtTokenProvider`·`JwtAuthenticationFilter`와 현재 Spring Security 5.7.11의 `SecurityContextPersistenceFilter`/`HttpSessionSecurityContextRepository`를 MockMvc에 연결한다. 사용자 조회·자격/정책 검증·refresh token 저장·이벤트 발행은 mock으로 두고 JWT 서명·검증과 쿠키 발급은 가상 키로 실제 실행한다. 식별자·비밀번호·키는 테스트의 `FIXTURE_*` 상수만 사용한다.
+
+선행 절차는 [Spring MVC의 filter 등록 테스트](https://docs.spring.io/spring-framework/docs/5.3.31/reference/html/testing.html#spring-mvc-test-server-filters)와 [Spring Security 5.7.11의 요청 간 context 저장/복원](https://docs.spring.io/spring-security/site/docs/5.7.11/api/org/springframework/security/web/context/SecurityContextPersistenceFilter.html)을 따른다. 실제 컨트롤러와 필터를 실행하며 서버 프로세스·실제 소켓·DB 없이 요청과 세션만 mock한다. 전체 보안 체인·컨테이너·세션 고정 보호·WEB/MOBILE 중복 로그인 정책·OAuth2·remember-me의 통합 검증은 이 조사에 포함하지 않는다.
+
+수정 전 재현 순서는 기존 계정으로 JSON 로그인 → 보호된 조회 한 번으로 Spring 인증을 세션에 저장 → 같은 세션에서 다른 계정으로 JSON 로그인 → 인증 확인과 보호된 조회를 비교하는 것이다. 로그인 응답의 새 JWT 쿠키와 Authorization 값은 같고 새 계정을 가리킨다. 앱 세션의 `authInfo`와 `GET /api/auth/get-auth-info` 응답도 새 계정이다. 반면 `AuthUtils.requireLoginUsername()`을 사용하는 보호된 조회와 세션의 `SPRING_SECURITY_CONTEXT`는 이전 계정을 유지한다. 이는 검색어·ES 후보·화면 렌더링에서 발생한 불일치가 아니다. 실제 저널의 `JournalEntryMyViewService.getMyList`도 같은 AuthUtils 반환값을 `getListDtoByUser`의 소유권 조건으로 전달한다.
+
+| 가상 세션의 요청 순서 | 기대값 | 수정 전 결과 |
+|---|---|---|
+| 신규 JSON 로그인 → 인증 확인/보호된 조회 | 로그인 계정으로 일치 | 통과 |
+| 첫 보호된 조회 전에 다른 계정으로 JSON 로그인 | 새 계정으로 일치 | 통과 |
+| 기존 인증 세션에서 같은 계정으로 JSON 재로그인 | 같은 계정으로 일치 | 통과 |
+| 기존 인증 세션에서 다른 계정으로 JSON 로그인 | 새 계정으로 일치 | 보호된 조회·Spring 세션 인증이 이전 계정이라 실패 |
+| 기존 세션의 JSON 로그아웃 → 다른 계정 신규 로그인 | 새 계정으로 일치 | 통과 |
+| 새 JWT만 유지하고 이전 서버 세션 없이 보호된 조회 | 새 계정으로 일치 | 통과 |
+
+수정 전 원인은 다음 호출 경로에서 확인했다. `AuthRestController.loginApiAjax`는 provider가 반환한 새 `Authentication`에서 `AuthInfo`만 꺼내 `handleJsonLoginSuccess`로 전달하며 `SecurityContextHolder`의 인증을 교체하지 않는다. provider도 새 JWT·refresh cookie와 세션 `jwt`를 발급/저장할 뿐 요청 context를 교체하지 않는다. `JwtAuthenticationFilter`는 복원된 인증이 이미 있으면 가장 먼저 통과하므로 새 JWT가 그 인증을 갱신하지 않는다. context persistence filter는 유지된 이전 인증을 다시 세션에 저장한다. `getAuthInfo`는 context와 별도로 JWT를 직접 파싱해 새 계정을 반환하므로 인증 확인만으로 이 불일치를 발견하지 못한다.
+
+수정 후보는 JSON 로그인 성공 시 반환된 `Authentication`을 Spring Security 성공 처리의 context 등록/저장 절차에 연결하는 것이다. [같은 버전의 표준 성공 처리](https://github.com/spring-projects/spring-security/blob/5.7.11/web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java#L300)는 새 context에 인증을 등록·저장한 뒤 성공 핸들러를 호출하며, 그 전에 session authentication strategy를 호출한다. 현재 JSON 경로와 이 절차의 정합, 기존 세션/클라이언트 채널 정책 및 이벤트가 참조하는 인증까지 수정 범위를 정해야 한다. 초기 조사에서는 이 수정 후보를 적용하지 않고 실패를 먼저 고정했다.
+
+재현 명령은 `.\gradlew.bat test --tests io.nicheblog.dreamdiary.auth.security.controller.AuthAccountSwitchReproductionTest --console=plain`이다. 초기 실행과 실제 응답 쿠키를 다음 요청에 재사용하도록 강화한 최종 실행 모두 6개 중 정상/대조 5개 통과·계정 전환 1개 실패·오류 0개·비활성 0개로 위 불일치를 고정했다. Vue 타입 검사·프로덕션 빌드와 Java 컴파일은 통과했고 Gradle 명령은 이 실패 테스트 때문에 종료 코드 1이었다. 전체 백엔드 회귀는 실행하지 않았다. 실패 사례는 새 계정이어야 한다는 기대값을 유지하며 비활성화하거나 현행 이전 계정 값으로 약화하지 않는다. 초기 조사 시점에는 이 테스트를 포함한 선별 검사가 실패했다. 이 기록은 수정 전 재현의 근거이며 아래 제품 수정 후 검증과 구분한다.
+
+### JSON 로그인 성공 인증의 등록·저장
+
+재현 기록을 `1b362b643`으로 커밋한 뒤 사용자 승인으로 제품 수정을 진행했다. `WebSecurityAdapter.configuredSecurity`는 기존 HttpSecurity 설정을 한 번 구성하고, 생성된 필터 체인·SessionAuthenticationStrategy·SecurityContextRepository를 불변 묶음으로 보관한다. 세션 전략 bean은 form/OAuth2 필터가 사용하는 shared object와 같은 인스턴스이고, 저장소 bean은 웹 보안 체인의 인증 복원·세션 관리 필터가 사용하는 shared object와 같다. JSON 컨트롤러는 MVC 기동 중 이 보안 구성에 재진입하지 않도록 ObjectProvider로 로그인 요청 시점에 조회한다. 별도의 세션 정책을 복제하거나 IF_REQUIRED·최대 세션 수·WEB/MOBILE 비교 규칙을 바꾸지 않는다.
+
+`AuthRestController.loginApiAjax`는 provider의 성공 인증을 받은 후 같은 세션 인증 전략을 실행하고, 새 SecurityContext에 그 Authentication을 등록해 공통 repository에 저장한다. 이후 기존 `handleJsonLoginSuccess`가 앱 세션과 성공 이벤트를 처리한다. 이 순서는 [Spring Security 5.7.11 성공 처리](https://github.com/spring-projects/spring-security/blob/5.7.11/web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java#L219)와 같이 세션 전략 → 새 context 등록·저장 → 성공 후처리를 따른다. 이전 context 객체를 직접 변경하지 않아 이전 요청/이벤트가 잡고 있는 객체의 인증도 보존한다. JWT 발급·정책 검증과 실패 응답은 기존 provider/controller 경로를 사용한다. 로그인 화면의 조작 흐름·API 응답 형태와 JWT 필터의 기존 인증 통과 경로는 유지한다.
+
+회귀 검증은 기존 6개 인증 일치 사례에 성공 이벤트가 참조하는 holder/저장소의 새 계정, 자격 거절 401·provider 내부 오류 500에서 기존 인증 보존을 추가한다. 보호된 조회 전에 Spring 인증이 이미 저장되는 점은 이번 성공 처리 계약에 맞춰 검사하며, 계정 전환의 핵심 새 계정 기대값은 유지한다. `JsonLoginSecurityChainTest`는 실제 WebSecurityAdapter와 컨트롤러를 메모리 웹 context로 기동해 중복 로그인 허용/비허용 양쪽을 검사한다. 세션 ID 변경, 이전 context 보존, 새 계정의 메서드 권한 검사와 인증 확인·조회 일치, 성공 이벤트의 인증 주체, 같은 채널의 기존 WEB 만료·MOBILE 공존·전환 뒤 새 계정의 registry 등록을 확인한다. MockMvc가 발생시키지 않는 Servlet 세션 ID 변경 listener 호출만 테스트에서 보충하고, 나머지 보안 체인은 제품 설정을 그대로 사용한다. 사용자 저장소·자격/정책 검증·refresh 저장·이벤트 외부 발행과 외부 OAuth2 제공자는 가상 경계로 둔다.
+
+로그인 screen spec에 JSON 성공 인증의 등록/저장과 계정 일치 계약을 정합했다. RBAC_USER_GROUP의 사용자 로드·권한 구성·SPA 전달 계약은 그대로 적용한다. 아래 로컬 브라우저 검수는 격리 검증과 구분하며, 실제 OAuth2/remember-me 로그인·전체 백엔드 회귀는 수행하지 않았다.
+
+최종 선별 실행은 인증 일치/실패 처리 9개·실제 보안 체인 2개·채널별 동시 세션 7개·중복 로그인 확인 6개·중복 로그인 캐시 5개·채널 유틸 4개·공개 API/WebSocket matcher 6개·Ajax 인증 예외 3개, 총 42개 통과·실패/오류/비활성 0개였다. Gradle `test`에 해당 두 신규/확장 클래스와 `auth.security.session.*`, `AuthenticationHelperDupLoginTest`, `auth.security.matcher.*`, `auth.security.filter.*`, `ClientChannelUtilsTest`, `DupIdLoginManagerTest`를 `--tests`로 지정했다. Java 컴파일·Vue 타입 검사·프로덕션 빌드는 통과했다. 이 선별 실행의 전역 JaCoCo LINE은 818/34,383(약 2.38%), INSTRUCTION은 4,483/227,946(약 1.97%)로 기준 9%에 미달해 결합 Gradle 명령은 `jacocoTestCoverageVerification`에서 종료 코드 1이었다. 전체 테스트를 실행한 프로젝트 커버리지와 구분하며 게이트를 변경하지 않았다. 인코딩·규칙 사본 동기화·공백·가상 fixture 및 최종 diff도 검사했다.
+
+2026-11-25 사용자 요청으로 수정분을 `d9e79a24b`에 커밋하고, 이전 고정 실행 앱의 소유 콘솔을 Ctrl+C로 종료한 뒤 `.\gradlew.bat localAppRun --console=plain`으로 적용했다. 같은 내장 브라우저의 메인 로그인 화면에서 사용자가 로그아웃 없이 기존 계정 → 다른 계정 → 기존 계정으로 직접 로그인했다. 각 단계에서 JWT를 확인하는 `GET /api/auth/get-auth-info`와 Spring 인증을 사용하는 보호된 `GET /api/user/my`가 모두 HTTP 200이며 인증 주체가 일치했다. 전환 사이에는 앱을 재시작하지 않았다.
+
+실제 키워드 검색은 기존 계정의 일기 15건 → 다른 계정의 일기 0건 → 복귀한 기존 계정의 일기 15건·꿈 125건으로 확인했다. 비어 있지 않은 각 응답의 작성자가 현재 계정과 같은지 메모리에서 대조했으며, 빈 목록 자체를 소유권 일치의 증거로 삼지 않았다. 메인 검색 진입으로 사용하던 기존 팝업을 다시 불러온 최종 화면은 일기 15행·검색 일치 영역 15개·하이라이트 53개, 꿈 125행·일치 영역 125개·하이라이트 298개였다. 메인과 두 팝업 모두 세션 만료 안내가 없었다. 임시 API 확인 탭은 닫고, 기존 계정의 메인과 검색 팝업 및 적용된 앱을 유지했다. 실제 계정 식별자·자격 증명·저널 원문·응답 본문은 검수 기록에 복제하지 않았다.
+
 ## 로컬 Elasticsearch 검색 투영
 
 클라이언트 구성은 `global/config/ElasticConfig`가 공식 Java API/REST client 8.10.4를 함께 사용한다. 기존 `spring.elasticsearch.uris`의 `localhost:9200` 형식을 지원하며 공식 `connection-timeout`·`socket-timeout` 기본값은 각각 2초·10초다. Hibernate 영속 이벤트 → `journal_search_outbox` → 원본 재조회 → Elasticsearch 쓰기 경로와 정본/버전/삭제 표식 계약은 `docs/spec/DESIGN_NOTES.md`의 검색 절에서 관리한다.

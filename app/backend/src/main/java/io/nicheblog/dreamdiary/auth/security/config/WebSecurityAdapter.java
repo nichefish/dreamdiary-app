@@ -36,6 +36,8 @@ import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.authentication.session.ConcurrentSessionControlAuthenticationStrategy;
+import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
+import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 
 import java.time.Duration;
@@ -112,9 +114,10 @@ public class WebSecurityAdapter {
      * HTTP 보안 설정을 구성합니다.
      *
      * @param http HttpSecurity 객체로, HTTP 보안 관련 설정을 구성하는 데 사용됩니다
+     * @return 하나의 체인에서 생성한 필터·세션 전략·인증 저장소
      */
     @Bean
-    public SecurityFilterChain securityFilterChain(final HttpSecurity http) throws Exception {
+    public ConfiguredSecurity configuredSecurity(final HttpSecurity http) throws Exception {
 
         // 인증 Provider 등록
         // → Form Login 시 사용자 인증 로직 위임 대상
@@ -228,7 +231,59 @@ public class WebSecurityAdapter {
                 .authenticationEntryPoint(ajaxAwareAuthenticationEntryPoint)
                 .accessDeniedPage(Url.ERROR_ACCESS_DENIED);
 
-        return http.build();
+        final SecurityFilterChain chain = http.build();
+        return new ConfiguredSecurity(chain,
+                http.getSharedObject(SessionAuthenticationStrategy.class),
+                http.getSharedObject(SecurityContextRepository.class));
+    }
+
+    /**
+     * 구성된 웹 보안 체인을 노출한다.
+     *
+     * @param configured 구성 완료된 체인과 공용 인증 전략
+     * @return 웹 요청에 적용할 체인
+     */
+    @Bean
+    public SecurityFilterChain securityFilterChain(final ConfiguredSecurity configured) {
+        return configured.chain();
+    }
+
+    /**
+     * JSON 로그인에 form/OAuth2 로그인과 같은 세션 인증 전략을 제공한다.
+     *
+     * @param configured 구성 완료된 체인과 공용 인증 전략
+     * @return 체인이 실제로 사용하는 세션 인증 전략
+     */
+    @Bean
+    public SessionAuthenticationStrategy jsonLoginSessionAuthenticationStrategy(final ConfiguredSecurity configured) {
+        return configured.sessionStrategy();
+    }
+
+    /**
+     * JSON 로그인에 웹 보안 체인과 같은 인증 저장소를 제공한다.
+     *
+     * @param configured 구성 완료된 체인과 공용 인증 전략
+     * @return 체인이 실제로 사용하는 인증 저장소
+     */
+    @Bean
+    public SecurityContextRepository jsonLoginSecurityContextRepository(final ConfiguredSecurity configured) {
+        return configured.contextRepository();
+    }
+
+    /**
+     * 하나의 HttpSecurity가 만든 체인·전략·저장소를 동일한 인스턴스로 보관한다.
+     *
+     * @param chain 구성 완료된 보안 체인
+     * @param sessionStrategy 체인의 세션 인증 전략
+     * @param contextRepository 체인의 인증 저장소
+     */
+    public record ConfiguredSecurity(SecurityFilterChain chain, SessionAuthenticationStrategy sessionStrategy,
+                                     SecurityContextRepository contextRepository) {
+        public ConfiguredSecurity {
+            java.util.Objects.requireNonNull(chain);
+            java.util.Objects.requireNonNull(sessionStrategy);
+            java.util.Objects.requireNonNull(contextRepository);
+        }
     }
 
     private boolean isDuplicateLoginAllowed() {
