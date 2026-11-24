@@ -58,6 +58,16 @@ Quick LAN IP examples:
 
 If the app runs on a physical device, make sure the selected backend port (`8081` or `18081`) is reachable from the same Wi-Fi network.
 
+## Source Tests
+
+With [Node 22 LTS](../../docs/migration/mobile/run-guide.md) and the mobile dependencies installed, run from `app/mobile-react-native`:
+
+```bash
+npm test
+```
+
+This runs the existing Node source tests without starting Expo, Metro, or a backend. Run `npm run type-check` and device smoke checks separately.
+
 ## Build Flow
 
 ### 1. Development Server
