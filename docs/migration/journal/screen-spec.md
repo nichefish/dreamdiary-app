@@ -935,6 +935,7 @@ Keep 등록 모달 자체의 화면 계약은 [Prospective 화면 스펙](../pro
 
 - 목록 API: `GET /api/journal/entries`
 - 키워드는 ES에서 작성자·유형·활성 문서를 필터해 전체 후보 ID를 조회한다. DB는 후보에 소유권·제목/기간/태그/상태·정렬을 적용하고 기존 DTO를 조립한다. 제목 전용 부분 문자열 검색은 유지한다. TXT 내보내기도 같은 검색 진입을 사용한다.
+- 키워드 후보의 DB 단계는 같은 읽기 snapshot에서 ID·정렬값 조회 → 엔트리 일괄 조회 → 첫 조회 순서의 DTO 매핑을 수행한다. 조건·정렬·중복 제거는 기존 `JournalEntrySpec`을 공유하고 본문을 정렬용 projection에 포함하지 않는다. ES 대기·조회 후 확인은 DB snapshot 시작 전에 끝내며 API·결과 전체·매칭 자료의 계약을 유지한다.
 - 키워드 검색은 자신의 미반영 색인을 최대 3초 기다린다. 초기 색인 미완료·동기화 지연·ES 장애는 HTTP 503과 안전한 오류 코드로 알린다. 직전 결과 보존 계약을 유지하며 DB 키워드 검색으로 우회하거나 실패를 정상 0건으로 표시하지 않는다.
 - 파라미터: `type`, `tagIds`, `searchKeywords`, `states`, `title`, `sortField`, `includeSearchMatches`(기본 false, 키워드 표시 정보 요청)
 - 정렬: 컨트롤 바의 기준 선택(날짜/제목, `setSortField`)과 방향 토글(asc/desc, `toggleSort`)을 조합한다. 백엔드 `JournalEntrySpec.postQuery`가 `sortField=TITLE`이면 제목 정렬(빈 제목 맨 뒤·2차 일자/순번), 그 외 일자 정렬.

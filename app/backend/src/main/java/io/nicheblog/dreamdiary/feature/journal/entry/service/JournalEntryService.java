@@ -87,6 +87,7 @@ public class JournalEntryService
     private final PrefixContentService prefixContentService;
     private final JournalReflectionRepository journalReflectionRepository;
     private final JournalSearchQueryService journalSearchQueryService;
+    private final JournalEntryKeywordReadService journalEntryKeywordReadService;
 
     /**
      * 콘텐츠 타입 정책을 반영해 엔트리를 등록한다.
@@ -184,7 +185,7 @@ public class JournalEntryService
             params.remove("searchKeywords");
             params.remove("includeSearchMatches");
             params.put("entryIds", hits.stream().map(JournalSearchHit::entryId).toList());
-            final var entries = this.getListDto(params);
+            final var entries = journalEntryKeywordReadService.getListDto(params);
             if (searchParam.isIncludeSearchMatches()) {
                 final Map<Integer, JournalSearchMatch> matches = new HashMap<>();
                 hits.forEach(hit -> matches.put(hit.entryId(), hit.searchMatch()));

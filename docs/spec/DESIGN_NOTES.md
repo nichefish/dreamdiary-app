@@ -75,6 +75,7 @@
 #### 검색 조회·초기 색인
 
 - `JournalEntryService.getListDtoByUser`가 키워드의 단일 검색 진입이다. 키워드가 있으면 ES 후보 ID를 조회하고, 서버 내부 `entryIds` 조건으로 기존 DB 소유권·타입·제목/기간/태그/상태 필터·정렬을 적용한다. 클라이언트는 후보 ID를 지정하지 않는다. `JournalEntrySpec`에 원시 키워드를 직접 전달하면 오류이며 별도의 SQL LIKE 키워드 경로를 유지하지 않는다. 제목 전용 LIKE는 유지한다.
+- 키워드 후보의 DB 조회는 ID·정렬값 projection으로 기존 조건·정렬·중복 제거를 적용한 뒤 해당 엔트리를 일괄 읽고 첫 조회 순서로 DTO를 조립한다. `JournalEntryKeywordReadService`의 별도 프록시가 두 DB 조회와 기존 MapStruct 매핑을 읽기 전용 REPEATABLE READ 트랜잭션으로 묶는다. ES 미반영 대기·조회 후 확인은 그 트랜잭션 전에 끝낸다. 본조회도 소유권·활성·유형을 제한하며 전체 결과를 보존한다. 키워드 없는 조회·공통 enrich·표시/복사/TXT 계약은 기존 경로를 따른다. 선택 열 축소와 ID 선조회 절차의 근거·측정 한계는 DEV NOTES의 단계별 조사에서 관리한다.
 - 키워드별 `title`·`content`·`reflectionContents` 중 한 필드에서 분석된 단어를 모두 만족해야 하고 키워드 항목들은 AND로 결합한다. 필드별 `match(operator=AND)`를 `dis_max`로 묶어 기존 `multi_match best_fields`와 같은 조건을 구성한다. ES 단계에서도 작성자·타입·`deleted=false`를 필터한다. PIT와 `search_after`로 전체 ID를 조회해 기본 10건·10,000건 상한에 결과를 잘라 맞추지 않는다. 부분 shard 실패·검색 timeout은 실패 응답이다.
 - 목록의 `includeSearchMatches=true`는 키워드 검색의 표시 정보만 요청한다. 기본 false이며 TXT·연간 조회는 표시 정보를 요청하지 않는다. 하나의 조건 builder·PIT 페이지 경로에서 표시 요청에만 고유 named query와 unified highlight를 적용한다. 키워드별 위치는 `matched_queries`로 판정하고 해당 필드의 구절만 표시한다. 후보와 표시 정보는 같은 미반영 대기·조회 후 확인을 통과하며 DB 최종 필터·정렬 뒤 남은 DTO에 `searchMatch`를 결합한다.
 - `searchMatch`는 응답 당시 정규화된 키워드별 `value`·`fields(TITLE/CONTENT/REFLECTION)`, 필드별 `snippets`를 가진다. 구절은 `{text, matched}` segment 배열로 전달한다. ES 구절은 HTML-encode한 뒤 고정 강조 태그만 해석하고 UI는 text를 텍스트 바인딩한다. 필드별 120자 기준 최대 2구절, 앞 20,000자 분석 한도를 적용한다. 구절이 없어도 매칭 위치는 보존한다. 강조는 관련 단어의 표시이며 Boolean 판정·전체 일치 위치의 증거가 아니다. Reflection 배열은 여러 원소가 필드 안 AND를 함께 만족할 수 있어 특정 Reflection ID로 연결하지 않는다.
@@ -85,6 +86,8 @@
 - 초기 색인은 기존 로컬 원문을 실행 경로에서만 읽어 loopback ES로 전달한다. 원문·검색 결과 본문을 fixture·파일·보고서·로그에 복제하지 않는다. API·TXT 내보내기와 키워드가 있는 연간 조회가 같은 경로를 사용하며 키워드 결과 캐시는 사용하지 않는다.
 
 페이지 처리와 검색 가시성은 [PIT/search_after](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/paginate-search-results.html), [bulk refresh=wait_for](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/docs-refresh.html) 절차를 따른다. 기존 날짜/제목 정렬은 DB가 소유하므로 ES 점수로 화면 순서를 바꾸지 않는다.
+
+DB의 선택 열 축소는 [Spring Data JPA 2.7 projection](https://docs.spring.io/spring-data/jpa/docs/2.7.18/reference/html/#projections), ID 선조회 → 본조회 절차는 [Doctrine ORM의 ID 조회·WHERE IN](https://www.doctrine-project.org/projects/doctrine-orm/en/3.7/tutorials/pagination.html#how-offset-pagination-works)을 선행 방식으로 삼는다. 후자는 to-many fetch join의 페이지 정확성을 위한 절차이며, 여기서는 본문을 정렬 중간 결과에 싣지 않는 데 적용한다. 현재 JPA Criteria·MapStruct와 같은 DB snapshot을 사용하고 count·LIMIT·페이지를 추가하지 않는다. 비용 개선의 검증 범위는 DEV NOTES에 기록한다.
 
 매칭 위치는 [best_fields의 필드별 match/dis_max 구성](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/query-dsl-multi-match-query.html#type-best-fields)에 [named queries](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/query-dsl-bool-query.html#named-queries)를 붙여 실제 검색 조건에서 얻는다. 구절 표시는 [unified highlighting](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/highlighting.html)의 HTML encoder·구절/분석 한도를 사용한다. 하이라이트가 Boolean 판정을 그대로 반영하지 않는 한계 때문에 위치 판정과 표시 구절을 구별한다. API/화면 검증과 로컬 비용 비교는 `docs/DEV_NOTES.md`의 검색 일치 표시 절에서 관리한다.
 

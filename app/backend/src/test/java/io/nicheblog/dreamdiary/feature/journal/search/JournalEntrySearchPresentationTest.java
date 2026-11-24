@@ -3,6 +3,7 @@ package io.nicheblog.dreamdiary.feature.journal.search;
 import io.nicheblog.dreamdiary.feature.attachable._shared.type.ContentType;
 import io.nicheblog.dreamdiary.feature.journal.entry.model.*;
 import io.nicheblog.dreamdiary.feature.journal.entry.service.JournalEntryService;
+import io.nicheblog.dreamdiary.feature.journal.entry.service.JournalEntryKeywordReadService;
 import io.nicheblog.dreamdiary.feature.journal.entry.service.policy.*;
 import io.nicheblog.dreamdiary.feature.journal.search.model.*;
 import io.nicheblog.dreamdiary.feature.journal.search.service.JournalSearchQueryService;
@@ -22,6 +23,7 @@ class JournalEntrySearchPresentationTest {
     private static final String FIXTURE_DATE="2026-01-05";
     @Mock JournalEntryPolicyResolver policyResolver;
     @Mock JournalSearchQueryService query;
+    @Mock JournalEntryKeywordReadService keywordRead;
     @Spy @InjectMocks JournalEntryService service;
 
     @Test void joinsByIdAfterDatabaseFiltersAndKeepsDatabaseOrderAndOriginalHtml() throws Exception {
@@ -31,15 +33,18 @@ class JournalEntrySearchPresentationTest {
                 .thenReturn(List.of(new JournalSearchHit(FIXTURE_ENTRY_ID,first),new JournalSearchHit(FIXTURE_FILTERED_ID,first),new JournalSearchHit(FIXTURE_LAST_ID,last)));
         var one=JournalEntryDto.builder().id(FIXTURE_ENTRY_ID).content(FIXTURE_HTML_BODY).markdownContent(FIXTURE_HTML_BODY).build();
         var three=JournalEntryDto.builder().id(FIXTURE_LAST_ID).content(FIXTURE_HTML_REFLECTION).markdownContent(FIXTURE_HTML_REFLECTION).build();
-        doReturn(List.of(three,one)).when(service).getListDto(ArgumentMatchers.<String,Object>anyMap());
+        when(keywordRead.getListDto(anyMap())).thenReturn(List.of(three,one));
         var param=JournalEntrySearchParam.builder().createdBy(FIXTURE_OTHER_OWNER).searchKeywords(List.of(FIXTURE_BODY_KEYWORD)).includeSearchMatches(true).build();
         var entries=service.getListDtoByUser(FIXTURE_OWNER,param,ContentType.JOURNAL_DIARY);
         assertEquals(List.of(FIXTURE_LAST_ID,FIXTURE_ENTRY_ID),entries.stream().map(JournalEntryDto::getId).toList());
         assertEquals(last,three.getSearchMatch()); assertEquals(first,one.getSearchMatch());
         assertEquals(FIXTURE_HTML_BODY,one.getContent()); assertEquals(FIXTURE_HTML_BODY,one.getMarkdownContent());
-        verify(service).getListDto(ArgumentMatchers.<Map<String,Object>>argThat(values -> !values.containsKey("includeSearchMatches")
+        verify(keywordRead).getListDto(ArgumentMatchers.<Map<String,Object>>argThat(values -> !values.containsKey("includeSearchMatches")
                 && !values.containsKey("searchKeywords") && FIXTURE_OWNER.equals(values.get("createdBy"))
                 && List.of(FIXTURE_ENTRY_ID,FIXTURE_FILTERED_ID,FIXTURE_LAST_ID).equals(values.get("entryIds"))));
+        var order=inOrder(query,keywordRead);
+        order.verify(query).findMatches(FIXTURE_OWNER,"JOURNAL_DIARY",List.of(FIXTURE_BODY_KEYWORD),true);
+        order.verify(keywordRead).getListDto(anyMap());
     }
 
     @Test void titleOnlySearchDoesNotCallEsOrPassPresentationOptionToDatabase() throws Exception {
@@ -47,15 +52,22 @@ class JournalEntrySearchPresentationTest {
         doReturn(List.of()).when(service).getListDto(ArgumentMatchers.<String,Object>anyMap());
         var param=JournalEntrySearchParam.builder().title(FIXTURE_TITLE).includeSearchMatches(true).build();
         assertTrue(service.getListDtoByUser(FIXTURE_OWNER,param,ContentType.JOURNAL_DIARY).isEmpty());
-        verifyNoInteractions(query);
+        verifyNoInteractions(query,keywordRead);
         verify(service).getListDto(ArgumentMatchers.<Map<String,Object>>argThat(values -> !values.containsKey("includeSearchMatches") && FIXTURE_TITLE.equals(values.get("title"))));
+    }
+
+    @Test void failedEsLookupNeverStartsTheDatabaseRead() throws Exception {
+        when(policyResolver.resolve(ContentType.JOURNAL_DIARY)).thenReturn(JournalEntryTypePolicy.from(ContentType.JOURNAL_DIARY));
+        when(query.findMatches(FIXTURE_OWNER,"JOURNAL_DIARY",List.of(FIXTURE_BODY_KEYWORD),false)).thenThrow(new IllegalStateException());
+        assertThrows(IllegalStateException.class,()->service.getListDtoByUser(FIXTURE_OWNER,JournalEntrySearchParam.builder().searchKeywords(List.of(FIXTURE_BODY_KEYWORD)).build(),ContentType.JOURNAL_DIARY));
+        verifyNoInteractions(keywordRead);
     }
 
     @Test void defaultKeywordSearchKeepsPresentationAbsent() throws Exception {
         when(policyResolver.resolve(ContentType.JOURNAL_DIARY)).thenReturn(JournalEntryTypePolicy.from(ContentType.JOURNAL_DIARY));
         when(query.findMatches(FIXTURE_OWNER,"JOURNAL_DIARY",List.of(FIXTURE_BODY_KEYWORD),false)).thenReturn(List.of(new JournalSearchHit(FIXTURE_ENTRY_ID,null)));
         var dto=JournalEntryDto.builder().id(FIXTURE_ENTRY_ID).build();
-        doReturn(List.of(dto)).when(service).getListDto(ArgumentMatchers.<String,Object>anyMap());
+        when(keywordRead.getListDto(anyMap())).thenReturn(List.of(dto));
         assertNull(service.getListDtoByUser(FIXTURE_OWNER,JournalEntrySearchParam.builder().searchKeywords(List.of(FIXTURE_BODY_KEYWORD)).build(),ContentType.JOURNAL_DIARY).get(0).getSearchMatch());
     }
 
