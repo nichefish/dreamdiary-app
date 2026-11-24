@@ -34,6 +34,15 @@ public class MarkdownUtils {
      * 꿈 본문 기억 불확실 표시용 고정 문구. 일반 괄호 패턴이 아니다.
      */
     private static final String DREAM_MEMORY_UNCERTAINTY_PHRASE = "(잘 기억이 안 난다.)";
+    /** 저널 표시용 불변 Pattern만 공유한다. Matcher와 생성 HTML 목록은 호출마다 생성한다. */
+    private static final Pattern HORIZONTAL_RULE_PATTERN = Pattern.compile("(?m)^[ \\t]*-{3,}[ \\t]*$");
+    private static final Pattern CORNER_DIALOG_PATTERN = Pattern.compile("\u300e(.*?)\u300f");
+    private static final Pattern MUTED_PATTERN = Pattern.compile("--(.*?)(--)");
+    private static final Pattern DANGER_PATTERN = Pattern.compile("!!(.*?)!!");
+    private static final Pattern UNDERLINE_PATTERN = Pattern.compile("__(.*?)__");
+    private static final Pattern LEFT_BORDER_PATTERN = Pattern.compile("\\|\\|(.*?)\\|\\|");
+    private static final Pattern AT_SENTENCE_PATTERN = Pattern.compile("<@>(.*?\\.)");
+    private static final Pattern DREAM_MEMORY_UNCERTAINTY_PATTERN = Pattern.compile("(" + Pattern.quote(DREAM_MEMORY_UNCERTAINTY_PHRASE) + ")");
     /**
      * 커스텀 인라인 마크다운을 placeholder로 치환한 뒤, 남은 텍스트를 escape하고 HTML을 복원한다.
      *
@@ -50,7 +59,7 @@ public class MarkdownUtils {
 
         String part = text;
         // 수평선은 줄 단위 구조이므로 중첩 재귀 대상이 아니다.
-        part = replaceGeneratedPattern(part, Pattern.compile("(?m)^[ \\t]*-{3,}[ \\t]*$"), maxGroupLength, generatedHtmlList, matcher -> "<hr>");
+        part = replaceGeneratedPattern(part, HORIZONTAL_RULE_PATTERN, maxGroupLength, generatedHtmlList, matcher -> "<hr>");
         part = processNestableInline(part, maxGroupLength, generatedHtmlList, 0);
 
         return escapeTextAndRestoreGeneratedHtml(part, generatedHtmlList);
@@ -77,32 +86,32 @@ public class MarkdownUtils {
 
         String part = source;
         part = replaceDialogPatternNested(part, DIALOG_PATTERN, "\u201c", "\u201d", maxGroupLength, generatedHtmlList, depth);
-        part = replaceDialogPatternNested(part, Pattern.compile("\u300e(.*?)\u300f"), "\u300e", "\u300f", maxGroupLength, generatedHtmlList, depth);
-        part = replaceGeneratedPattern(part, Pattern.compile("--(.*?)(--)"), maxGroupLength, generatedHtmlList, matcher -> {
+        part = replaceDialogPatternNested(part, CORNER_DIALOG_PATTERN, "\u300e", "\u300f", maxGroupLength, generatedHtmlList, depth);
+        part = replaceGeneratedPattern(part, MUTED_PATTERN, maxGroupLength, generatedHtmlList, matcher -> {
             final String nested = processNestableInline(matcher.group(1), maxGroupLength, generatedHtmlList, depth + 1);
             return "<span class='md-text-muted'>-" + StringEscapeUtils.escapeHtml4(nested) + "-</span>";
         });
-        part = replaceGeneratedPattern(part, Pattern.compile("!!(.*?)!!"), maxGroupLength, generatedHtmlList, matcher -> {
+        part = replaceGeneratedPattern(part, DANGER_PATTERN, maxGroupLength, generatedHtmlList, matcher -> {
             final String nested = processNestableInline(matcher.group(1), maxGroupLength, generatedHtmlList, depth + 1);
             return "<span class='md-text-danger'>" + StringEscapeUtils.escapeHtml4(nested) + "</span>";
         });
-        part = replaceGeneratedPattern(part, Pattern.compile("__(.*?)__"), maxGroupLength, generatedHtmlList, matcher -> {
+        part = replaceGeneratedPattern(part, UNDERLINE_PATTERN, maxGroupLength, generatedHtmlList, matcher -> {
             final String nested = processNestableInline(matcher.group(1), maxGroupLength, generatedHtmlList, depth + 1);
             return "<u>" + StringEscapeUtils.escapeHtml4(nested) + "</u>";
         });
-        part = replaceGeneratedPattern(part, Pattern.compile("\\|\\|(.*?)\\|\\|"), maxGroupLength, generatedHtmlList, matcher -> {
+        part = replaceGeneratedPattern(part, LEFT_BORDER_PATTERN, maxGroupLength, generatedHtmlList, matcher -> {
             final String nested = processNestableInline(matcher.group(1), maxGroupLength, generatedHtmlList, depth + 1);
             return "<span class='md-text-muted fw-bold border-end border-2 border-gray-400 pe-5 me-3'>" + StringEscapeUtils.escapeHtml4(nested) + "</span>";
         });
         // ((...)) 는 안쪽 단일 괄호 ( ) 균형을 보고 닫는다. (((본문))) = (( + (본문) + )).
         part = replaceDoubleParenBalanced(part, maxGroupLength, generatedHtmlList, depth);
-        part = replaceGeneratedPattern(part, Pattern.compile("<@>(.*?\\.)"), maxGroupLength, generatedHtmlList, matcher -> {
+        part = replaceGeneratedPattern(part, AT_SENTENCE_PATTERN, maxGroupLength, generatedHtmlList, matcher -> {
             final String nested = processNestableInline(matcher.group(1), maxGroupLength, generatedHtmlList, depth + 1);
             return "<span class='md-text-muted'>@" + StringEscapeUtils.escapeHtml4(nested) + "</span>";
         });
         part = replaceGeneratedPattern(
                 part,
-                Pattern.compile("(" + Pattern.quote(DREAM_MEMORY_UNCERTAINTY_PHRASE) + ")"),
+                DREAM_MEMORY_UNCERTAINTY_PATTERN,
                 maxGroupLength,
                 generatedHtmlList,
                 matcher -> {
