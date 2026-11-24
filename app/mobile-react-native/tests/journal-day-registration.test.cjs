@@ -10,7 +10,7 @@ const FIXTURE_OTHER_DATE = "2001-01-03";
 const FIXTURE_DAY = { id: 1, journalDate: FIXTURE_DATE, journalChapterList: [] };
 
 /** 기존 TypeScript 모듈을 격리하여 네트워크·인증 의존성만 대체한다. */
-function loadModule(relativePath, dependencies) {
+function loadModule(relativePath, dependencies, DateType = Date) {
   const source = fs.readFileSync(path.join(__dirname, "../src", relativePath), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
@@ -18,7 +18,7 @@ function loadModule(relativePath, dependencies) {
   const module = { exports: {} };
   const quietConsole = { info() {}, warn() {}, error() {} };
   vm.runInNewContext(compiled, {
-    module, exports: module.exports, FormData, Error, console: quietConsole,
+    module, exports: module.exports, FormData, Error, Date: DateType, console: quietConsole,
     require(name) {
       if (!(name in dependencies)) throw new Error("Unexpected dependency: " + name);
       return dependencies[name];
@@ -66,6 +66,48 @@ function deferred() {
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
+
+
+test("일 보기 마운트·날짜 변경은 한 번씩 조회하고 실제 같은 날짜 복귀만 조용히 조회한다", async () => {
+  const calls = [];
+  const render = hookHarness((date) => {
+    const reply = deferred();
+    calls.push({ date, ...reply });
+    return reply.promise;
+  }, true);
+  render();
+  assert.deepEqual(calls.map(({ date }) => date), [FIXTURE_DATE]);
+  render(FIXTURE_OTHER_DATE);
+  assert.deepEqual(calls.map(({ date }) => date), [FIXTURE_DATE, FIXTURE_OTHER_DATE]);
+  calls[1].resolve({ rslt: true, rsltList: [] });
+  await nextTurn();
+  calls[0].reject(new Error("가상 이전 날짜 오류"));
+  await nextTurn();
+  assert.equal(render(FIXTURE_OTHER_DATE).canRegister, true);
+  assert.equal(render(FIXTURE_OTHER_DATE).error, null);
+
+  render.focus();
+  assert.equal(calls.length, 2);
+  render.blur();
+  render.focus();
+  assert.equal(calls.length, 3);
+  assert.equal(render(FIXTURE_OTHER_DATE).loading, false);
+  assert.equal(render(FIXTURE_OTHER_DATE).canRegister, false);
+  calls[2].resolve({ rslt: true, rsltList: [] });
+  await nextTurn();
+
+  render.blur();
+  render();
+  render.focus();
+  assert.deepEqual(calls.map(({ date }) => date), [FIXTURE_DATE, FIXTURE_OTHER_DATE, FIXTURE_OTHER_DATE, FIXTURE_DATE]);
+  calls[3].resolve({ rslt: true, rsltList: [] });
+  await nextTurn();
+  render().onRefresh();
+  assert.equal(calls.length, 5);
+  assert.equal(render().refreshing, true);
+  calls[4].resolve({ rslt: true, rsltList: [] });
+  await nextTurn();
+});
 
 test("초기 상태와 조회 실패는 등록 가능한 부재로 처리하지 않는다", async () => {
   const render = hookHarness(async () => ({ rslt: false, message: "가상 조회 실패" }));
@@ -280,4 +322,122 @@ test("모달 취소는 등록 요청을 보내지 않으며 401은 일반 오류
   await nextTurn();
   assert.equal(elements(modal.render(), (element) => element.props?.accessibilityRole === "alert").length, 0);
   assert.equal(modal.counts.refreshed, 0);
+});
+
+/** 화면의 모드 버튼과 실제 주·월 이동 컨트롤을 하나의 고정 날짜 위에서 연결한다. */
+function periodHub(initial = "2026-11-24") {
+  class FixtureDate extends Date {
+    constructor(...args) { super(...(args.length ? args : ["2026-12-30T12:00:00"])); }
+  }
+  const date = loadModule("utils/date.ts", {}, FixtureDate);
+  const jsx = (type, props, key) => ({ type, props, key });
+  const native = Object.fromEntries(["ActivityIndicator", "Pressable", "RefreshControl", "ScrollView", "Text", "View"].map((name) => [name, name]));
+  native.StyleSheet = { create: (style) => style };
+  const state = {};
+  let mode = "daily";
+  let route = {};
+  let focus;
+  let anchor = initial;
+  let period;
+  function screen(file, dependencies) {
+    const slots = [];
+    let cursor = 0;
+    const react = {
+      useState(initialValue) {
+        const i = cursor++;
+        if (!(i in slots)) slots[i] = typeof initialValue === "function" ? initialValue() : initialValue;
+        return [slots[i], (next) => { slots[i] = typeof next === "function" ? next(slots[i]) : next; }];
+      },
+      useMemo: (value) => value(), useCallback: (callback) => callback
+    };
+    const exports = loadModule(file, { react, "react/jsx-runtime": { jsx, jsxs: jsx },
+      "react-native": native, ...dependencies }, FixtureDate);
+    return (props) => { cursor = 0; return Object.values(exports)[0](props); };
+  }
+  const today = screen("screens/TodayScreen.tsx", {
+    "react-native-safe-area-context": { SafeAreaView: "SafeArea" },
+    "@react-navigation/native": {
+      useNavigation: () => ({ setParams: (params) => { route = params; } }),
+      useRoute: () => ({ params: route }), useFocusEffect: (callback) => { focus = callback; }
+    },
+    "../components/journal/JournalDailyView": { JournalDailyView: "daily" },
+    "../components/journal/JournalWeeklyView": { JournalWeeklyView: "weekly" },
+    "../components/journal/JournalMonthlyView": { JournalMonthlyView: "monthly" },
+    "../hooks/useSelectedJournalDate": { useSelectedJournalDate: () => ({
+      selectedDate: anchor,
+      setSelectedDate: (value) => { anchor = date.clampDateToToday(typeof value === "function" ? value(anchor) : value); }
+    }) },
+    "../navigation/appMenu": { MENU_URL: {} }, "../components/navigation/AppMenu": {}, "../theme/colors": { colors: {} }
+  });
+  const children = {
+    weekly: ["JournalWeeklyView", "useJournalWeek"],
+    monthly: ["JournalMonthlyView", "useJournalMonth"]
+  };
+  function visits() {
+    const branch = elements(today(), (node) => ["daily", "weekly", "monthly"].includes(node.type))[0];
+    if (branch.type === "daily") { mode = "daily"; period = branch.props.selectedDate; return branch; }
+    const [componentName, hook] = children[branch.type];
+    if (mode !== branch.type || !state[branch.type]) {
+      state[branch.type] = screen("components/journal/" + componentName + ".tsx", {
+        "./JournalDatePickerModal": { JournalDatePickerModal: "Picker" },
+        "./JournalDaySection": {}, "./JournalPeriodTagCloudPanel": {}, "./JournalPeriodThreadPanel": {},
+        "./JournalCopyShareBar": {}, "../../utils/journalCopy": {}, "../../theme/colors": { colors: {} },
+        "../../types/journalDay": { dayHasEntries: () => false }, "../../utils/date": date,
+        ["../../hooks/" + hook]: { [hook]: (selected) => { period = selected; return { days: [], loading: true }; } }
+      });
+    }
+    mode = branch.type;
+    return state[mode](branch.props);
+  }
+  return {
+    period() { visits(); return period; },
+    mode(id) {
+      const root = visits();
+      const picker = root.type === "daily" ? root.props.modeSelector : root;
+      elements(picker, (node) => node.key === id)[0].props.onPress();
+    },
+    move(label) { elements(visits(), (node) => node.props?.accessibilityLabel === label)[0].props.onPress(); },
+    picker() { return elements(visits(), (node) => node.type === "Picker")[0].props; },
+    handoff(date) { route = { date }; visits(); focus(); assert.equal(route.date, undefined); }
+  };
+}
+
+test("일·주·월 제어는 보고 있던 기간을 넘기고 보기만 바꾸면 기준일을 보존한다", () => {
+  const h = periodHub();
+  h.mode("weekly");
+  assert.equal(h.period(), "2026-11-23");
+  h.mode("daily");
+  assert.equal(h.period(), "2026-11-24");
+  h.mode("monthly");
+  h.move("이전 달");
+  assert.equal(h.period(), "2026-10");
+  h.mode("weekly");
+  assert.equal(h.period(), "2026-09-28");
+  h.mode("daily");
+  assert.equal(h.period(), "2026-10-01");
+});
+
+test("주 이동의 월요일이 다른 달·연도의 기준이 되고 날짜 헤더가 일 보기를 다시 연다", () => {
+  const h = periodHub("2025-12-30");
+  h.mode("weekly");
+  h.move("다음 주");
+  h.mode("monthly");
+  assert.equal(h.period(), "2026-01");
+  h.mode("daily");
+  assert.equal(h.period(), "2026-01-05");
+  h.mode("monthly");
+  h.handoff("2024-02-29");
+  assert.equal(h.period(), "2024-02-29");
+});
+
+test("주와 월 피커의 미래 선택은 이번 기간으로 수렴한다", () => {
+  const h = periodHub();
+  h.mode("weekly");
+  h.picker().onSelect("2099-01-05");
+  assert.equal(h.period(), "2026-12-28");
+  h.mode("monthly");
+  h.picker().onSelect("2099-01");
+  assert.equal(h.period(), "2026-12");
+  h.mode("daily");
+  assert.equal(h.period(), "2026-12-28");
 });

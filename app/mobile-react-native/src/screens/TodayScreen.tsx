@@ -86,9 +86,9 @@ export function TodayScreen() {
           setSelectedDate={setSelectedDate}
         />
       ) : viewMode === "weekly" ? (
-        <JournalWeeklyView initialDate={selectedDate} modeSelector={modeSelector} />
+        <JournalWeeklyView selectedDate={selectedDate} setSelectedDate={setSelectedDate} modeSelector={modeSelector} />
       ) : (
-        <JournalMonthlyView initialDate={selectedDate} modeSelector={modeSelector} />
+        <JournalMonthlyView selectedDate={selectedDate} setSelectedDate={setSelectedDate} modeSelector={modeSelector} />
       )}
     </SafeAreaView>
   );

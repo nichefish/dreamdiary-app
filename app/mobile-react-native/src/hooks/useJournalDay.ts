@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useFocusEffect } from "@react-navigation/native";
+import { useNavigation } from "@react-navigation/native";
 import { getDailyJournalDay } from "../api/journalDayApi";
 import { isUnauthorizedError } from "../api/client";
 import type { JournalDay, JournalChapter, JournalEntry } from "../types/journalDay";
@@ -33,6 +33,7 @@ export function useJournalDay(
   options: UseJournalDayOptions = {}
 ): UseJournalDayResult {
   const { refreshOnFocus = true } = options;
+  const navigation = useNavigation();
   const [day, setDay] = useState<JournalDay | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -78,18 +79,29 @@ export function useJournalDay(
     }
   }, [dateStr]);
 
+  /** 날짜 조회와 포커스 복귀를 구분하는 마지막 날짜 조회 소유자. */
+  const dateLoad = useRef<{ date: string; load: typeof load } | null>(null);
   useEffect(() => {
+    dateLoad.current = { date: dateStr, load };
     void load();
     return () => { requestSequence.current += 1; };
-  }, [load]);
+  }, [dateStr, load]);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (refreshOnFocus) {
-        void load(true);
+  useEffect(() => {
+    if (!refreshOnFocus) return;
+    let blurredLoad: typeof dateLoad.current = null;
+    const offBlur = navigation.addListener("blur", () => {
+      blurredLoad = dateLoad.current;
+    });
+    const offFocus = navigation.addListener("focus", () => {
+      const previous = blurredLoad;
+      blurredLoad = null;
+      if (previous && previous === dateLoad.current && previous.date === currentDate.current) {
+        void previous.load(true);
       }
-    }, [load, refreshOnFocus])
-  );
+    });
+    return () => { offBlur(); offFocus(); };
+  }, [navigation, refreshOnFocus]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);

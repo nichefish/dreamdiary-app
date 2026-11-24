@@ -15,6 +15,7 @@ import { JournalPeriodTagCloudPanel } from "./JournalPeriodTagCloudPanel";
 import { JournalPeriodThreadPanel } from "./JournalPeriodThreadPanel";
 import { JournalCopyShareBar } from "./JournalCopyShareBar";
 import { buildEntriesCopyText, entriesOfDays } from "../../utils/journalCopy";
+import type { UseSelectedJournalDateResult } from "../../hooks/useSelectedJournalDate";
 import { useJournalWeek } from "../../hooks/useJournalWeek";
 import { colors } from "../../theme/colors";
 import { addDays, formatDateDots, getWeekStartDateStr, toDateStr } from "../../utils/date";
@@ -22,8 +23,9 @@ import { addDays, formatDateDots, getWeekStartDateStr, toDateStr } from "../../u
 export type JournalWeeklyViewProps = {
   /** 날짜 이동 행 왼쪽에 표시하는 일·주·월 보기 선택 컨트롤. */
   modeSelector: ReactNode;
-  /** 진입 시 기준 일자 (YYYY-MM-DD). 이 날짜가 속한 주로 시작한다. */
-  initialDate: string;
+  /** 이 날짜가 속한 주를 보여준다 (YYYY-MM-DD). */
+  selectedDate: string;
+  setSelectedDate: UseSelectedJournalDateResult["setSelectedDate"];
 };
 
 /**
@@ -31,8 +33,8 @@ export type JournalWeeklyViewProps = {
  * 월요일 시작 7일 주를 단위로 이동하며, 해당 주의 저널 일자를 날짜 순서로 읽는다.
  * 기간 라벨을 누르면 달력 피커(주 모드)가 열려 먼 주로 바로 이동할 수 있다.
  */
-export function JournalWeeklyView({ initialDate, modeSelector }: JournalWeeklyViewProps) {
-  const [weekStartDt, setWeekStartDt] = useState<string>(() => getWeekStartDateStr(initialDate));
+export function JournalWeeklyView({ selectedDate, setSelectedDate, modeSelector }: JournalWeeklyViewProps) {
+  const weekStartDt = getWeekStartDateStr(selectedDate);
   const [pickerVisible, setPickerVisible] = useState(false);
   const { days, loading, refreshing, error, hasAny, load, onRefresh } = useJournalWeek(weekStartDt);
 
@@ -41,18 +43,28 @@ export function JournalWeeklyView({ initialDate, modeSelector }: JournalWeeklyVi
   const weekEndDt = addDays(weekStartDt, 6);
   const rangeLabel = `${formatDateDots(weekStartDt)} – ${formatDateDots(weekEndDt)}`;
 
+  /** 같은 주를 고르면 날짜를 보존하고, 다른 주는 그 주의 월요일을 기준으로 삼는다. */
+  function selectWeek(resolve: (current: string) => string) {
+    setSelectedDate((previous) => {
+      const current = getWeekStartDateStr(previous);
+      const requested = resolve(current);
+      const target = requested > thisWeekStart ? thisWeekStart : requested;
+      return target === current ? previous : target;
+    });
+  }
+
   function shiftWeek(delta: number) {
-    setWeekStartDt((prev) => addDays(prev, delta * 7));
+    selectWeek((current) => addDays(current, delta * 7));
   }
 
   function goToThisWeek() {
-    if (!atThisWeek) setWeekStartDt(thisWeekStart);
+    if (!atThisWeek) selectWeek(() => thisWeekStart);
   }
 
   /** 피커에서 고른 주(월요일 시작)로 이동. 이번 주 이후는 이번 주로 수렴. */
   function handlePickWeek(nextWeekStart: string) {
     const normalized = getWeekStartDateStr(nextWeekStart);
-    setWeekStartDt(normalized > thisWeekStart ? thisWeekStart : normalized);
+    selectWeek(() => normalized);
   }
 
   return (
