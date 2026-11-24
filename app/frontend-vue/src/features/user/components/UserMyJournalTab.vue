@@ -45,7 +45,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
-import { swalAlert } from "@/shared/utils/swal";
+import { swalAlert, swalConfirm } from "@/shared/utils/swal";
 import {
   JOURNAL_DEFAULT_ENTRY_VIEWS,
   useUserJournalSettingStore,
@@ -70,6 +70,7 @@ async function load(): Promise<void> {
 }
 
 async function save(): Promise<void> {
+  if (!await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
   try {
     selectedView.value = await store.saveSetting(selectedView.value);
     void swalAlert(t("user.my.journal.save.success"));

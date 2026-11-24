@@ -2,6 +2,7 @@
 
 > Vue 라우트: `app/frontend-vue/src/app/router/index.ts` / React 라우트: `app/frontend-react/src/router.tsx`
 > 전체 라우트 목록: `docs/migration/vue-screen-overview.md`, `docs/migration/react-screen-overview.md`
+> 웹의 프로필·비밀번호·저널 설정 수정 저장과 이미지 변경·삭제는 [공통 확인 대기 계약](../common/interaction-spec.md#crud-수정삭제-확인)을 따른다. 계정 신청과 인증·로그아웃 확인은 기존 흐름을 유지한다.
 > 인증/사용자 Vue store의 API 결과 메시지는 서버 `message`를 우선 사용하고, 서버 메시지가 없을 때는 현재 locale의 클라이언트 카탈로그 메시지를 fallback으로 사용한다.
 
 ## 라우트·화면 매핑

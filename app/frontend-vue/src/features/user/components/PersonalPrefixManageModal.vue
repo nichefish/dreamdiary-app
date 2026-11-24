@@ -190,6 +190,7 @@ async function submitPrefix() {
     return;
   }
   try {
+    if (form.id != null && !await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
     await store.savePrefix(props.contentType, { ...form });
     editing.value = false;
     errorMessage.value = "";

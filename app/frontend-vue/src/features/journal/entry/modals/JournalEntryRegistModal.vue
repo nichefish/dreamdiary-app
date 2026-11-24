@@ -517,7 +517,7 @@ async function submit() {
   const fallbackDate = model.value.stdrdDt;
   submitting.value = true;
   try {
-    const confirmed = await swalConfirm(wasModify ? t("common.confirm.mdf") : t("common.confirm.reg"));
+    const confirmed = await swalConfirm(wasModify ? t("common.confirm.mdf") : t("common.confirm.reg"), { action: wasModify ? "modify" : undefined });
     if (!confirmed) return;
 
     const formData = new FormData();

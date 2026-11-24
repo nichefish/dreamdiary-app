@@ -1,6 +1,7 @@
 import { nextTick, ref } from "vue";
 import type { useChatStore, ChatSession } from "@/features/chat/stores/chat";
 import type { TranslateFn } from "@/features/chat/chatMessageFormat";
+import { swalConfirm } from "@/shared/utils/swal";
 
 type ChatStore = ReturnType<typeof useChatStore>;
 
@@ -74,7 +75,10 @@ export function useSessionRename(chat: ChatStore, t: TranslateFn) {
 
     renameCommitLocked = true;
     isRenamingSaving.value = true;
+    let confirmed = false;
     try {
+      confirmed = await swalConfirm(t("common.confirm.mdf"), { action: "modify" });
+      if (!confirmed) return;
       const updated = await chat.renameSession(session.id, nextTitle);
       if (!updated) {
         chat.lastError = t("chat.session.rename.failure");
@@ -84,8 +88,12 @@ export function useSessionRename(chat: ChatStore, t: TranslateFn) {
       chat.lastError = t("chat.session.rename.failure");
     } finally {
       isRenamingSaving.value = false;
-      renamingSessionId.value = null;
-      renameDraft.value = "";
+      if (confirmed) {
+        renamingSessionId.value = null;
+        renameDraft.value = "";
+      } else {
+        renameCommitLocked = false;
+      }
     }
   }
 

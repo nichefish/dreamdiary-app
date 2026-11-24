@@ -92,7 +92,7 @@ async function submitRegist() {
     void swalAlert(t("schedule.validate.date-range"));
     return;
   }
-  if (!await swalConfirm(registForm.id ? t("schedule.confirm.edit") : t("schedule.confirm.register"))) return;
+  if (!await swalConfirm(registForm.id ? t("schedule.confirm.edit") : t("schedule.confirm.register"), { action: registForm.id ? "modify" : undefined })) return;
 
   submitting.value = true;
   try {

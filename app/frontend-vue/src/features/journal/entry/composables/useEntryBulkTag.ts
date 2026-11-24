@@ -192,7 +192,7 @@ export function useEntryBulkTag(deps: EntryBulkTagDeps) {
       .replace("{op}", opLabel)
       .replace("{entries}", String(entryIds.length))
       .replace("{tags}", String(tagIdList.length));
-    if (!await swalConfirm(confirmText)) return;
+    if (!await swalConfirm(confirmText, { action: "modify" })) return;
 
     bulkActionInProgress.value = true;
     try {
@@ -237,6 +237,7 @@ export function useEntryBulkTag(deps: EntryBulkTagDeps) {
   async function undoLastBulk(): Promise<void> {
     const action = lastBulkAction.value;
     if (action == null || bulkActionInProgress.value) return;
+    if (!await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
     bulkActionInProgress.value = true;
     try {
       const res = await axios.post("/api/journal/entries/tags/bulk/undo", {

@@ -90,7 +90,7 @@ export function useEntryRelatedContent(options: UseEntryRelatedContentOptions) {
       });
       return;
     }
-    if (!await swalConfirm(t("related-content.unlink.confirm"))) return;
+    if (!await swalConfirm(t("related-content.unlink.confirm"), { action: "delete" })) return;
     try {
       const res = await axios.delete(`/api/related/${related.id}`);
       if (res.data?.rslt) {

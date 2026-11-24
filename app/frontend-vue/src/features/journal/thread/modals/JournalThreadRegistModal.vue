@@ -102,7 +102,7 @@ watch(
 );
 
 async function submit() {
-  const confirmed = await swalConfirm(isModify.value ? t("common.confirm.mdf") : t("common.confirm.reg"));
+  const confirmed = await swalConfirm(isModify.value ? t("common.confirm.mdf") : t("common.confirm.reg"), { action: isModify.value ? "modify" : undefined });
   if (!confirmed) return;
   const shouldRefreshDetailHost = store.hasSuspendedDetailEdit;
   const succeeded = await store.submitRegist();

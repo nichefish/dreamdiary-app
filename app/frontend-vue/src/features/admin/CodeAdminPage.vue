@@ -507,6 +507,7 @@ async function submitGroup() {
     return;
   }
   try {
+    if (store.groupForm.id != null && !await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
     await store.submitGroup();
   } catch (e) {
     void swalAlert(e instanceof Error ? e.message : t("code.group.save.failure"));
@@ -523,7 +524,7 @@ async function toggleGroupUse(row: CodeGroupRow) {
 }
 
 async function deleteGroup(row: CodeGroupRow) {
-  if (!await swalConfirm(t("code.group.delete.confirm").replace("{groupName}", row.groupName))) return;
+  if (!await swalConfirm(t("code.group.delete.confirm").replace("{groupName}", row.groupName), { action: "delete" })) return;
   try {
     await store.deleteGroup(row.id);
   } catch (e) {
@@ -549,6 +550,7 @@ async function submitItem() {
     return;
   }
   try {
+    if (store.itemForm.id != null && !await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
     await store.submitItem();
   } catch (e) {
     void swalAlert(e instanceof Error ? e.message : t("code.item.save.failure"));
@@ -556,7 +558,7 @@ async function submitItem() {
 }
 
 async function deleteItem(item: CodeItemRow) {
-  if (!await swalConfirm(t("code.item.delete.confirm").replace("{codeName}", item.codeName))) return;
+  if (!await swalConfirm(t("code.item.delete.confirm").replace("{codeName}", item.codeName), { action: "delete" })) return;
   try {
     await store.deleteItem(item.id);
   } catch (e) {
@@ -565,6 +567,7 @@ async function deleteItem(item: CodeItemRow) {
 }
 
 async function saveItemSortOrders() {
+  if (!await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
   try {
     const message = await store.saveItemSortOrders();
     if (message) void swalAlert(message);

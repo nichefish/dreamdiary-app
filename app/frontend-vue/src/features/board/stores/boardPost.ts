@@ -378,7 +378,7 @@ export const useBoardPostStore = defineStore("boardPost", () => {
    * @return 삭제에 성공했으면 true
    */
   async function deletePost(id: number): Promise<boolean> {
-    const confirmed = await swalConfirm(t("board.post.delete.confirm"));
+    const confirmed = await swalConfirm(t("board.post.delete.confirm"), { action: "delete" });
     if (!confirmed) return false;
     try {
       const res = await axios.delete(`/api/board/posts/${id}`);

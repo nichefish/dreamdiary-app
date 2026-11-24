@@ -175,6 +175,7 @@ async function submit() {
     return;
   }
   try {
+    if (store.form.id != null && !await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
     await store.submit();
   } catch (e) {
     void swalAlert(e instanceof Error ? e.message : t("tmplat.save.failure"));
@@ -182,7 +183,7 @@ async function submit() {
 }
 
 async function remove(row: TmplatRow) {
-  if (!await swalConfirm(t("tmplat.delete.confirm").replace("{title}", row.title))) return;
+  if (!await swalConfirm(t("tmplat.delete.confirm").replace("{title}", row.title), { action: "delete" })) return;
   try {
     await store.remove(row.id);
   } catch (e) {

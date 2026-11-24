@@ -69,6 +69,10 @@ Import alias: `@/features/...`, `@/shared/...`, `@/app/...`, `@metronic/...`(→
 
 `shared/utils/swal.ts`는 오류 메시지와 코드·HTTP 상태·사용 가능한 추적 ID를 SweetAlert2의 같은 창에 표시한다. 메시지·식별자는 `textContent`로 렌더한다. 「오류 정보 복사」는 코드·상태·추적 ID만 복사하며 요청 URL·본문·헤더·원시 예외를 포함하지 않는다. 복사 성공·실패는 버튼 레이블로 표시하고 오류창을 닫거나 재요청하지 않는다. 레이블과 전송 실패 안내는 ko/en 카탈로그를 사용한다. 인증 만료 중복 알림 억제·최상단 z-index·성공 알림은 유지한다. [코드 일람과 대응 기준](../../spec/ERROR_CODES.md)을 따른다.
 
+### 수정·삭제 확인 버튼 대기
+
+Vue·React의 `swalConfirm(text, { action: "modify" | "delete" })`는 `app/frontend-shared/confirmationCountdown.ts`의 웹 공통 훅을 사용한다. 이 모듈이 확인 버튼의 `3 → 2 → 1 → OK` 상태와 실행 전 3초 대기, Enter 차단, 창 종료·교체 시 타이머 정리를 소유한다. 문구는 텍스트로 표시하고 Vue의 기존 최상단 z-index를 유지한다. 호출자는 작업 종류와 확인 결과에 따른 실행만 소유한다. [SweetAlert2 공개 수명주기 API](https://sweetalert2.github.io/)의 `willOpen`에서 버튼을 잠그고 `preConfirm`으로 조기 실행을 막으며 `willClose`·`didDestroy`에서 정리한다. 세부 취소·실행 계약은 [공통 인터랙션의 CRUD 수정·삭제 확인](interaction-spec.md#crud-수정삭제-확인)을 따른다.
+
 ---
 
 ### AppRuntimeStatus

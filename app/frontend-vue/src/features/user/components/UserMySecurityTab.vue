@@ -66,7 +66,7 @@ function validate(): boolean {
   return false;
 }
 async function submit() {
-  if (!validate() || !await swalConfirm(t("user.my.pw-change.confirm"))) return;
+  if (!validate() || !await swalConfirm(t("user.my.pw-change.confirm"), { action: "modify" })) return;
   submitting.value = true;
   try {
     await store.changePassword({ username: store.user.username, currPw: form.currPw, newPw: form.newPw });

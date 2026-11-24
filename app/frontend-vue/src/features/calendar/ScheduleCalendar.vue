@@ -700,7 +700,7 @@ async function modifyDetail() {
 
 async function deleteDetail() {
   if (!detail.value?.id || !canManageDetail.value) return;
-  if (!await swalConfirm(t("schedule.delete.confirm"))) return;
+  if (!await swalConfirm(t("schedule.delete.confirm"), { action: "delete" })) return;
   try {
     const message = await scheduleStore.deleteSchedule(detail.value.id);
     closeDetail();

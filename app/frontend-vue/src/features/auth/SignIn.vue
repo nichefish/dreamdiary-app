@@ -407,6 +407,7 @@ function validatePasswordChangeForm(): boolean {
 /** 로그인 비밀번호 변경을 처리한다. */
 async function submitPasswordChange(): Promise<void> {
   if (!validatePasswordChangeForm()) return;
+  if (!await swalConfirm(t("user.my.pw-change.confirm"), { action: "modify" })) return;
 
   isPasswordChanging.value = true;
   try {

@@ -19,7 +19,8 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { deleteKeep, getKeepDetail } from "../api/keepApi";
 import { useKeepEdit } from "../components/keep/useKeepEdit";
 import { notifyBrief } from "../components/journal/JournalCopyShareBar";
-import { confirmKeepDelete, keepManageFailureMessage } from "../utils/keepManage";
+import { keepDeleteConfirmText, keepManageFailureMessage } from "../utils/keepManage";
+import { ChangeConfirmModal, useChangeConfirmation } from "../components/ChangeConfirmModal";
 import { isUnauthorizedError } from "../api/client";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { colors } from "../theme/colors";
@@ -72,9 +73,10 @@ export function KeepDetailScreen({ route, navigation }: Props) {
   const [loadedAt, setLoadedAt] = useState<Date>(() => new Date());
   const seqRef = useRef(0);
   const readBusyRef = useRef(false);
+  const confirmation = useChangeConfirmation();
   /** 통합 화면의 임시 편집값 — 저장 뒤 상세를 다시 받으며 목록은 복귀 시 갱신한다. */
   const edit = useKeepEdit({ onSaved: () => { void load(); }, onConflict: (fresh) => setDetail(fresh), isBusy: () => manageBusyRef.current, logTag: "KeepDetailScreen" });
-  /** 삭제(2-4)는 다른 쓰기·임시 변경과 함께 실행하지 않는다. */
+  /** 수정 확인·삭제(2-4)는 다른 쓰기와 함께 실행하지 않으며 삭제는 임시 변경 중에도 잠근다. */
   const manageBusyRef = useRef(false);
   /** 삭제 성공 응답을 받은 화면의 목록 복귀만 나가기 잠금에서 승인한다. */
   const deleteSucceededRef = useRef(false);
@@ -127,14 +129,14 @@ export function KeepDetailScreen({ route, navigation }: Props) {
   const item = useMemo(() => detail ?? paramItem ?? null, [detail, paramItem]);
   const today = loadedAt;
 
-  /** 삭제: 제목을 밝힌 파괴적 확인 → DELETE 한 번(잠금) → 안내 후 상세를 떠난다(목록은 포커스 갱신). 실패는 서버 메시지. */
+  /** 삭제: 제목을 밝힌 3초 대기 확인 → DELETE 한 번(잠금) → 안내 후 상세를 떠난다(목록은 포커스 갱신). 실패는 서버 메시지. */
   async function deleteThis() {
     const target = detail ?? paramItem ?? null;
     if (target == null || manageBusyRef.current || edit.savingRef.current || edit.dirty || bodyPending || bodyBusyRef.current || readBusyRef.current) return;
     manageBusyRef.current = true;
     setManageBusy(true);
     try {
-      if (!(await confirmKeepDelete(target, Alert.alert)) || !mountedRef.current) return;
+      if (!(await confirmation.confirm({ ...keepDeleteConfirmText(target), action: "delete" })) || !mountedRef.current) return;
       try {
         await deleteKeep(target.id);
       } catch (e) {
@@ -214,15 +216,27 @@ export function KeepDetailScreen({ route, navigation }: Props) {
   async function save() {
     const sourceDraft = edit.draft;
     if (!sourceDraft || edit.savingRef.current || manageBusyRef.current || readBusyRef.current || bodyBusyRef.current) return;
-    const content = await confirmBody();
-    if (content === null || !mountedRef.current) return;
-    const draft = { ...sourceDraft, content: content ?? sourceDraft.content };
-    const checked = validateQuickAdd({ ...draft, expireInput: draft.expireDt });
-    if (!checked.ok) { setInputError(checked.message); return; }
-    if (draft.location.length > 200) { setInputError("위치는 200자 이내로 입력하세요."); return; }
-    setInputError(null);
-    const result = await edit.save({ ...checked.input, location: draft.location, content: draft.content });
-    if (result.ok) setActiveField(null);
+    manageBusyRef.current = true;
+    setManageBusy(true);
+    try {
+      const content = await confirmBody();
+      if (content === null || !mountedRef.current) return;
+      const draft = { ...sourceDraft, content: content ?? sourceDraft.content };
+      const checked = validateQuickAdd({ ...draft, expireInput: draft.expireDt });
+      if (!checked.ok) { setInputError(checked.message); return; }
+      if (draft.location.length > 200) { setInputError("위치는 200자 이내로 입력하세요."); return; }
+      setInputError(null);
+      const accepted = await confirmation.confirm({ action: "modify", title: "Keep 수정", message: `'${checked.input.title}'을(를) 저장할까요?` });
+      if (!accepted || !mountedRef.current) return;
+      /** 확인 잠금을 저장 훅의 요청 잠금으로 이어 넘긴다. 상세 재조회는 사용자 확인 뒤 실행한다. */
+      manageBusyRef.current = false;
+      setManageBusy(false);
+      const result = await edit.save({ ...checked.input, location: draft.location, content: draft.content });
+      if (mountedRef.current && result.ok) setActiveField(null);
+    } finally {
+      manageBusyRef.current = false;
+      if (mountedRef.current) setManageBusy(false);
+    }
   }
 
   function onRefresh() {
@@ -317,11 +331,11 @@ export function KeepDetailScreen({ route, navigation }: Props) {
             {edit.optionError ? <Text style={styles.footerNote}>{edit.optionError}</Text> : null}
             {inputError || edit.error || bodyError ? <Text style={styles.errorText}>{inputError || edit.error || bodyError}</Text> : null}
             {edit.dirty || bodyPending || bodyBusy || edit.saving ? <View style={styles.manageRow}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Keep 변경 저장" disabled={edit.saving || bodyBusy}
+              <Pressable accessibilityRole="button" accessibilityLabel="Keep 변경 저장" disabled={edit.saving || bodyBusy || manageBusy}
                 onPress={() => { void save(); }} style={styles.manageButton}>
                 {edit.saving ? <ActivityIndicator color={colors.accent} /> : <Text style={styles.manageText}>저장</Text>}
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Keep 변경 취소" disabled={edit.saving || bodyBusy}
+              <Pressable accessibilityRole="button" accessibilityLabel="Keep 변경 취소" disabled={edit.saving || bodyBusy || manageBusy}
                 onPress={discard} style={styles.manageButton}><Text style={styles.manageText}>취소</Text></Pressable>
             </View> : null}
             <View style={styles.manageRow}>
@@ -335,6 +349,7 @@ export function KeepDetailScreen({ route, navigation }: Props) {
         )}
       </ScrollView>
       </KeyboardAvoidingView>
+      <ChangeConfirmModal {...confirmation.modalProps} />
     </SafeAreaView>
   );
 }

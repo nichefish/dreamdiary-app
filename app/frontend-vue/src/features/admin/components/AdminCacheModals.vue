@@ -145,7 +145,7 @@ function backToCacheList() {
 }
 
 async function clearCache(cacheName: string) {
-  if (!await swalConfirm(t("admin.page.cache.delete.confirm").replace("{cacheName}", cacheName))) return;
+  if (!await swalConfirm(t("admin.page.cache.delete.confirm").replace("{cacheName}", cacheName), { action: "delete" })) return;
   try {
     await store.clearCacheByName(cacheName);
   } catch (error) {
@@ -154,7 +154,7 @@ async function clearCache(cacheName: string) {
 }
 
 async function evictCacheEntry(cacheName: string, cacheKey: string) {
-  if (!await swalConfirm(t("admin.page.cache.item.delete.confirm"))) return;
+  if (!await swalConfirm(t("admin.page.cache.item.delete.confirm"), { action: "delete" })) return;
   try {
     await store.evictCacheEntry(cacheName, cacheKey);
   } catch (error) {
@@ -163,7 +163,7 @@ async function evictCacheEntry(cacheName: string, cacheKey: string) {
 }
 
 async function clearAllCaches() {
-  if (!await swalConfirm(t("admin.page.cache.all.delete.confirm"))) return;
+  if (!await swalConfirm(t("admin.page.cache.all.delete.confirm"), { action: "delete" })) return;
   try {
     void swalAlert(await store.clearAllCaches());
   } catch (error) {

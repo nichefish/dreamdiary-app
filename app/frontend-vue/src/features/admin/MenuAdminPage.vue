@@ -370,6 +370,7 @@ async function submit() {
     return;
   }
   try {
+    if (store.form.id != null && !await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
     await store.submit();
   } catch (e) {
     void swalAlert(e instanceof Error ? e.message : t("menu.save.failure"));
@@ -400,7 +401,7 @@ async function toggleUse(row: MenuNode) {
 }
 
 async function deleteMenu(row: MenuNode) {
-  if (!await swalConfirm(t("menu.delete.confirm").replace("{menuName}", row.menuName ?? t("menu.default-name")))) return;
+  if (!await swalConfirm(t("menu.delete.confirm").replace("{menuName}", row.menuName ?? t("menu.default-name")), { action: "delete" })) return;
   try {
     await store.deleteMenu(row.id);
   } catch (e) {

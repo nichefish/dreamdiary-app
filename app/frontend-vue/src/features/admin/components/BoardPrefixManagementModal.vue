@@ -162,6 +162,7 @@ async function submitPrefix() {
     return;
   }
   try {
+    if (form.id != null && !await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
     await store.savePrefix({ ...form });
     editing.value = false;
     store.error = "";

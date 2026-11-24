@@ -325,7 +325,7 @@ function close() {
 
 /** 태그 프로필 저장 */
 async function onSave() {
-  const confirmed = await swalConfirm(t("common.confirm.save"));
+  const confirmed = await swalConfirm(t("common.confirm.save"), { action: "modify" });
   if (!confirmed) return;
   submitting.value = true;
   try {
@@ -354,7 +354,7 @@ async function onSave() {
 
 /** 태그 프로필 삭제 */
 async function onDelete() {
-  const confirmed = await swalConfirm(t("common.confirm.del"));
+  const confirmed = await swalConfirm(t("common.confirm.del"), { action: "delete" });
   if (!confirmed) return;
   submitting.value = true;
   try {

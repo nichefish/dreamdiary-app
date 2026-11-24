@@ -809,7 +809,7 @@ function onEditComment(id: number): void {
 /** 인라인 댓글 삭제 — 확인 후 삭제하고 스크롤 없이 호스트를 재조회한다. */
 async function onDeleteComment(id: number): Promise<void> {
   if (!guardAxisWrite()) return;
-  if (!await swalConfirm(t("comment.delete.confirm"))) return;
+  if (!await swalConfirm(t("comment.delete.confirm"), { action: "delete" })) return;
   try {
     if (await commentStore.deleteComment(id)) {
       await swalAlert(t("common.result.deleted"));

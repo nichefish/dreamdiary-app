@@ -279,6 +279,7 @@ async function submit(): Promise<void> {
     return;
   }
   try {
+    if (form.id != null && !await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
     await store.saveProject({ id: form.id, title: form.title, description: form.description, prefixId: form.prefixId });
     editing.value = false;
     errorMessage.value = "";
@@ -295,7 +296,7 @@ async function remove(project: ProspectiveProject): Promise<void> {
   const message = t("prospective.project.delete.confirm")
     .replace("{0}", projectDisplayTitle(project))
     .replace("{1}", String(count));
-  if (!await swalConfirm(message)) return;
+  if (!await swalConfirm(message, { action: "delete" })) return;
   try {
     await store.deleteProject(project.id);
     errorMessage.value = "";

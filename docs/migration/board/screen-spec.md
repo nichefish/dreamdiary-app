@@ -2,6 +2,8 @@
 
 > 전체 라우트 목록: `docs/migration/vue-screen-overview.md`
 
+웹 게시글·댓글 수정 저장과 삭제는 [공통 확인 대기 계약](../common/interaction-spec.md#crud-수정삭제-확인)을 따른다. 등록은 기존 확인 흐름을 유지한다.
+
 ## 라우트·화면 매핑
 
 | 화면 | Vue route | Vue view | 구현 |

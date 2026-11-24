@@ -603,7 +603,7 @@ async function deleteChapter(): Promise<void> {
     return;
   }
   const stdrdDt = props.chapter.stdrdDt;
-  if (!await swalConfirm(t("journal.chapter.delete.confirm"))) return;
+  if (!await swalConfirm(t("journal.chapter.delete.confirm"), { action: "delete" })) return;
   try {
     const res = await axios.delete(`/api/journal/chapter/${props.chapter.id}`);
     if (res.data?.rslt) {

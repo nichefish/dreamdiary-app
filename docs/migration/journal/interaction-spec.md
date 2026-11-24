@@ -1,6 +1,7 @@
 # 저널 어사이드 인터랙션 스펙 (Journal Aside Interaction Spec)
 
 > 공통 인터랙션 패턴(AJAX, 모달, Tagify, TinyMCE 등)은 ``common/interaction-spec.md`` 참조.
+> 웹 수정 저장·삭제는 [공통 확인 대기 계약](../common/interaction-spec.md#crud-수정삭제-확인)에 따라 `3 → 2 → 1` 뒤 확인할 수 있다. 등록과 즉시 상태·소속 토글은 기존 흐름을 유지한다.
 
 
 
@@ -764,7 +765,7 @@ const isPopup = computed(() => ["journal-entry-search", "journal-daily", "journa
 
 ### AI 챗 세션 제목 편집 (`AppChat.vue`, `chat.ts`)
 
-세션 칩 제목을 더블클릭하면 인라인 input으로 전환된다. Enter/블러 시 `PATCH /chat/sessions/{id}` `{ title }`로 저장하고, Esc는 취소한다. 비어 있는 제목은 저장하지 않고 `chat.session.rename.empty`를 표시한다. 수동 제목은 서버 `DEFAULT_TITLE`(`새 대화`) 자동 축약 대상에서 빼지며, 클라이언트 `bumpActiveSession`도 `새 대화`/`New chat`일 때만 자동 제목을 동기화한다.
+세션 칩 제목을 더블클릭하면 인라인 input으로 전환된다. Enter/블러 시 공통 수정 확인을 거쳐 `PATCH /chat/sessions/{id}` `{ title }`로 저장하고, Esc는 취소한다. 수정 확인을 취소하면 입력과 편집 상태를 유지한다. 비어 있는 제목은 저장하지 않고 `chat.session.rename.empty`를 표시한다. 수동 제목은 서버 `DEFAULT_TITLE`(`새 대화`) 자동 축약 대상에서 빼지며, 클라이언트 `bumpActiveSession`도 `새 대화`/`New chat`일 때만 자동 제목을 동기화한다. 세션 삭제는 공통 삭제 확인 후 실행한다.
 
 ### AI 챗 빈 세션 시드 질문 (`AppChat.vue`)
 

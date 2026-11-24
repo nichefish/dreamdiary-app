@@ -451,7 +451,7 @@ async function submit() {
   applyNormalizedJournalDate(normalizedDate);
 
   const isEdit = !!model.value.id;
-  const confirmed = await swalConfirm(isEdit ? t("common.confirm.mdf") : t("common.confirm.reg"));
+  const confirmed = await swalConfirm(isEdit ? t("common.confirm.mdf") : t("common.confirm.reg"), { action: isEdit ? "modify" : undefined });
   if (!confirmed) return;
 
   /** 레거시 regAjax: 저장 직전 작성 중 메타 draft 확정 */

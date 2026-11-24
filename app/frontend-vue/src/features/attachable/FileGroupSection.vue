@@ -149,13 +149,13 @@ function removeNewFile(idx: number): void {
 
 /** 새로 추가된 파일 삭제 확인 후 제거 */
 async function deleteNewFile(idx: number): Promise<void> {
-  if (!await swalConfirm(t("attach.delete.confirm"))) return;
+  if (!await swalConfirm(t("attach.delete.confirm"), { action: "delete" })) return;
   removeNewFile(idx);
 }
 
 /** 기존 파일 삭제 플래그(atchCtrl=D) 세팅 */
 async function deleteExistingFile(fileId: number): Promise<void> {
-  if (!await swalConfirm(t("attach.delete.confirm"))) return;
+  if (!await swalConfirm(t("attach.delete.confirm"), { action: "delete" })) return;
   const file = existingList.value.find((f) => f.id === fileId);
   if (file) file.deleted = true;
 }

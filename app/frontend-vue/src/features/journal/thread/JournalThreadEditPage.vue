@@ -92,7 +92,7 @@ const { closeArmed, requestSafeClose } = useSafeModalClose(() => {
 
 /** 독립 편집 저장 뒤 같은 탭에서 해당 스레드의 독립 상세로 복귀한다. */
 async function submit(): Promise<void> {
-  const confirmed = await swalConfirm(t("common.confirm.mdf"));
+  const confirmed = await swalConfirm(t("common.confirm.mdf"), { action: "modify" });
   if (!confirmed) return;
   const id = Number(store.registModel?.id ?? route.params.id);
   const succeeded = await store.submitRegist();

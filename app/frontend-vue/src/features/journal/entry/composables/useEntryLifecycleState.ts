@@ -92,7 +92,7 @@ export function useEntryLifecycleState(options: UseEntryLifecycleStateOptions) {
     if (!guardAxisWrite()) return;
     if (!entry.value.id) return;
     const stdrdDt = entry.value.stdrdDt;
-    const confirmed = await swalConfirm(t("common.confirm.del"));
+    const confirmed = await swalConfirm(t("common.confirm.del"), { action: "delete" });
     if (!confirmed) return;
     try {
       const res = await axios.delete(`/api/journal/entry/${entry.value.id}`);

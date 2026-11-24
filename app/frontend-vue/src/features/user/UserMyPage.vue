@@ -76,6 +76,7 @@ async function uploadProfileImage(event: Event) {
     void swalAlert(t("user.my.profile-image.format.invalid")); return;
   }
   try {
+    if (!await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
     await store.uploadProfileImage(file);
     await Promise.all([reload(), authStore.verifyAuth({ force: true })]);
     void swalAlert(t("user.my.profile-image.change.success"));
@@ -84,7 +85,7 @@ async function uploadProfileImage(event: Event) {
   }
 }
 async function removeProfileImage() {
-  if (!await swalConfirm(t("user.my.profile-image.delete.confirm"))) return;
+  if (!await swalConfirm(t("user.my.profile-image.delete.confirm"), { action: "delete" })) return;
   try {
     await store.removeProfileImage();
     await Promise.all([reload(), authStore.verifyAuth({ force: true })]);

@@ -159,6 +159,7 @@ export const useUserGroupStore = defineStore("userGroup", () => {
       await swalAlert(t("common.validation.required"));
       return;
     }
+    if (form.value.id != null && !await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
     saving.value = true;
     try {
       const payload = {
@@ -186,7 +187,7 @@ export const useUserGroupStore = defineStore("userGroup", () => {
   }
 
   async function remove(id: number) {
-    const ok = await swalConfirm(t("common.delete.confirm"));
+    const ok = await swalConfirm(t("common.delete.confirm"), { action: "delete" });
     if (!ok) return;
     try {
       await apiDelete(`/api/user/groups/${id}`);

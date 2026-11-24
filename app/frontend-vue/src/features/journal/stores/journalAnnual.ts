@@ -623,7 +623,7 @@ export const useJournalAnnualStore = defineStore("journalAnnual", () => {
    * @param yy - 상세 재조회용 연도
    */
   async function deleteReview(id: number, yy?: number) {
-    const confirmed = await swalConfirm(t("journal.annual.review.delete.confirm"));
+    const confirmed = await swalConfirm(t("journal.annual.review.delete.confirm"), { action: "delete" });
     if (!confirmed) return;
     try {
       const res = await apiDelete(`/api/journal/annual/review/${id}`);

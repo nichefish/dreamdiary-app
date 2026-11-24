@@ -191,7 +191,7 @@ async function reload() {
 
 async function save() {
   if (!validate()) return;
-  if (!await swalConfirm(t("auth.policy.save.confirm"))) return;
+  if (!await swalConfirm(t("auth.policy.save.confirm"), { action: "modify" })) return;
 
   try {
     const message = await store.savePolicy({ ...form });

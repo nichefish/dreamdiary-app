@@ -163,7 +163,7 @@
 
 <script setup lang="ts">
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
-import { swalAlert, swalAjaxResult } from "@/shared/utils/swal";
+import { swalAlert, swalAjaxResult, swalConfirm } from "@/shared/utils/swal";
 import { useUserAdminStore } from "@/features/admin/stores/userAdmin";
 
 /**
@@ -192,6 +192,7 @@ async function submit() {
     return;
   }
   try {
+    if (store.isEdit && !await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
     await store.submit();
   } catch (e) {
     void swalAlert(e instanceof Error ? e.message : t("user.admin.save.failure"));

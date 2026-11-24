@@ -405,7 +405,7 @@ async function deleteDay(): Promise<void> {
     void swalAlert(t("journal.day.resolved-delete-locked"));
     return;
   }
-  if (!await swalConfirm(t("common.confirm.del"))) return;
+  if (!await swalConfirm(t("common.confirm.del"), { action: "delete" })) return;
   try {
     const res = await axios.delete(`/api/journal/day/${props.day.id}`);
     if (res.data?.rslt) {

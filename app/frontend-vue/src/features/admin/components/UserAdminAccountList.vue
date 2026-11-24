@@ -190,7 +190,7 @@ function onPageSizeChange(event: Event) {
 }
 
 async function deleteUser(row: UserRow) {
-  if (!await swalConfirm(t("user.admin.delete.confirm").replace("{username}", row.username))) return;
+  if (!await swalConfirm(t("user.admin.delete.confirm").replace("{username}", row.username), { action: "delete" })) return;
   try {
     await store.deleteUser(row.id);
   } catch (e) {

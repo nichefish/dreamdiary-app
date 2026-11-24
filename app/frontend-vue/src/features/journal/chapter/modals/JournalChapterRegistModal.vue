@@ -386,7 +386,7 @@ async function moveChapter(targetDate: string): Promise<void> {
   };
   document.addEventListener("focusin", keepAlertFocus, true);
   try {
-    const confirmed = await swalConfirm(t("journal.chapter.move.confirm").replace("{0}", targetDate));
+    const confirmed = await swalConfirm(t("journal.chapter.move.confirm").replace("{0}", targetDate), { action: "modify" });
     if (!confirmed || model.value !== draft || !modalStore.chapterRegistOpen) return;
     const res = await axios.post(
       `/api/journal/chapter/${chapterId}/move`,
@@ -437,7 +437,7 @@ async function submit() {
   const fallbackDate = model.value.stdrdDt;
   submitting.value = true;
   try {
-    const confirmed = await swalConfirm(wasModify ? t("common.confirm.mdf") : t("common.confirm.reg"));
+    const confirmed = await swalConfirm(wasModify ? t("common.confirm.mdf") : t("common.confirm.reg"), { action: wasModify ? "modify" : undefined });
     if (!confirmed) return;
     const formData = new FormData();
     if (model.value.id) formData.append("id", String(model.value.id));

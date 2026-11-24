@@ -198,7 +198,7 @@ function close() {
 
 /** 이력 복원 처리. 성공 시 상위 컴포넌트에 알린다. */
 async function onRestore(historyId: number | string) {
-  if (!await swalConfirm(t("history.restore.confirm"))) return;
+  if (!await swalConfirm(t("history.restore.confirm"), { action: "modify" })) return;
   const ok = await historyStore.restoreHistory(historyId);
   if (ok) {
     close();
@@ -210,7 +210,7 @@ async function onRestore(historyId: number | string) {
 
 /** 이력 단건 삭제 처리. store 에서 목록을 직접 갱신하므로 모달을 닫지 않는다. */
 async function onDelete(historyId: number | string) {
-  if (!await swalConfirm(t("history.delete.confirm"))) return;
+  if (!await swalConfirm(t("history.delete.confirm"), { action: "delete" })) return;
   const ok = await historyStore.deleteHistory(historyId);
   if (!ok) void swalFire({ icon: "error", text: t("history.delete.failure") });
 }
@@ -243,7 +243,7 @@ async function copyHistory(item: { markdownContent?: string; previewContent?: st
 
 /** 이력 전체 삭제 처리. 성공 시 상위 컴포넌트에 알린다. */
 async function onClear() {
-  if (!await swalConfirm(t("history.delete-all.confirm"))) return;
+  if (!await swalConfirm(t("history.delete-all.confirm"), { action: "delete" })) return;
   const ok = await historyStore.clearHistory();
   if (ok) {
     close();

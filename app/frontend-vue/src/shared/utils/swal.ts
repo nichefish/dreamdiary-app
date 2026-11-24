@@ -8,6 +8,8 @@ import type { SweetAlertOptions, SweetAlertResult } from "sweetalert2";
 import { isAuthExpiredError } from "@/shared/utils/authError";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { SWAL_Z } from "@/shared/utils/overlayZIndex";
+import { createConfirmationCountdown, type SwalConfirmOptions } from "../../../../frontend-shared/confirmationCountdown";
+export type { SwalConfirmOptions } from "../../../../frontend-shared/confirmationCountdown";
 
 /** Ajax 오류 응답 본문의 message 필드 추출 */
 export function getAjaxResponseMessage(error: unknown): string | undefined {
@@ -96,10 +98,16 @@ export async function swalAjaxResult(options: SwalAjaxResultOptions): Promise<vo
 /**
  * 확인 다이얼로그. 사용자가 확인하면 true 반환.
  * 레거시 cF.ui.swalOrConfirm 의 confirm 분기와 동일.
+ * 수정·삭제는 버튼의 3·2·1 표시가 끝난 뒤 확인할 수 있고, 취소는 즉시 가능하다.
  */
-export async function swalConfirm(text: string): Promise<boolean> {
-  const result = await swalFire({ text, showCancelButton: true });
-  return result.isConfirmed;
+export async function swalConfirm(text: string, options: SwalConfirmOptions = {}): Promise<boolean> {
+  const countdown = options.action ? createConfirmationCountdown(() => Swal.getConfirmButton()) : undefined;
+  try {
+    const result = await swalFire({ text, showCancelButton: true, ...countdown?.hooks });
+    return result.isConfirmed === true;
+  } finally {
+    countdown?.cleanup();
+  }
 }
 
 /**

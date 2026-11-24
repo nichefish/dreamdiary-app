@@ -28,6 +28,9 @@ function harness(overrides = {}) {
   const alerts = [];
   const calls = [];
   const cache = new Map();
+  let now = 0;
+  let nextTimer = 0;
+  const timers = new Map();
   let prevent = null;
   const jsx = (type, props) => ({ type, props });
   const same = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
@@ -51,7 +54,7 @@ function harness(overrides = {}) {
   };
   const api = Object.fromEntries(Object.entries(apis).map(([name, fn]) => [name, (...args) => { calls.push({ name, args }); return fn(...args); }]));
   const native = Object.fromEntries(["View", "Text", "TextInput", "Pressable", "ScrollView", "RefreshControl", "ActivityIndicator",
-    "KeyboardAvoidingView", "Switch"].map((name) => [name, name]));
+    "KeyboardAvoidingView", "Switch", "Modal"].map((name) => [name, name]));
   Object.assign(native, { Keyboard: { dismiss() {} }, StyleSheet: { create: (styles) => styles },
     Alert: { alert: (...args) => alerts.push(args) } });
   function load(file) {
@@ -60,7 +63,11 @@ function harness(overrides = {}) {
     const compiled = ts.transpileModule(fs.readFileSync(file, "utf8"), {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX }
     }).outputText;
-    vm.runInNewContext(compiled, { module, exports: module.exports, Error, Date, FormData, JSON, Math, console: { warn() {}, info() {}, error() {} },
+    vm.runInNewContext(compiled, { module, exports: module.exports, Error, Date, FormData, JSON, Math,
+      performance: { now: () => now },
+      setInterval: (callback) => { const id = ++nextTimer; timers.set(id, callback); return id; },
+      clearInterval: (id) => timers.delete(id),
+      console: { warn() {}, info() {}, error() {} },
       require(name) {
         if (name === "react") return react;
         if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
@@ -86,6 +93,8 @@ function harness(overrides = {}) {
   function render(fn, props) { current = fn; cursor = 0; if (!fibers.has(fn)) fibers.set(fn, []); return fn(props); }
   return {
     load: (file) => load(path.resolve(__dirname, "../src", file)), render, api, calls, alerts,
+    advance(ms) { now += ms; for (const callback of [...timers.values()]) callback(); },
+    timerCount: () => timers.size,
     effect() { for (const callback of effects.splice(0)) { const cleanup = callback(); if (typeof cleanup === "function") cleanups.push(cleanup); } },
     unmount() { for (const cleanup of cleanups) cleanup(); },
     prevent: () => prevent
@@ -106,6 +115,82 @@ async function controller(overrides) {
   await view().initialize(FIXTURE_DETAIL);
   return { h, view, saved };
 }
+
+const FIXTURE_CONFIRM_TITLE = "FIXTURE_CONFIRM_TITLE";
+const FIXTURE_CONFIRM_MESSAGE = "FIXTURE_CONFIRM_MESSAGE";
+
+/** 실제 확인 훅과 모달을 렌더하며 서버 요청 없이 사용자 결정을 관측한다. */
+function confirmationController() {
+  const h = harness();
+  const { useChangeConfirmation, ChangeConfirmModal } = h.load("components/ChangeConfirmModal.tsx");
+  const view = () => h.render(useChangeConfirmation);
+  const modal = () => h.render(ChangeConfirmModal, view().modalProps);
+  view(); h.effect();
+  return { h, view, modal };
+}
+
+for (const action of ["modify", "delete"]) test(`${action}: 표시 후 3·2·1 동안 차단하고 OK를 눌러야 한 번 결정한다`, async () => {
+  const c = confirmationController();
+  let completed = false;
+  const answer = c.view().confirm({ action, title: FIXTURE_CONFIRM_TITLE, message: FIXTURE_CONFIRM_MESSAGE })
+    .then((result) => { completed = true; return result; });
+  const button = () => [...walk(c.modal())].find((n) => n.type === "Pressable" && n.props.accessibilityLabel !== "취소" && n.props.accessible !== false);
+  c.h.advance(5000);
+  assert.equal(button().props.disabled, true, "창이 표시되기 전에는 대기가 시작되지 않음");
+  c.view().modalProps.onConfirm();
+  assert.equal(completed, false);
+  c.view().modalProps.onShow();
+  assert.equal(button().props.children.props.children, 3);
+  for (const [ms, label] of [[1000, 2], [1000, 1], [999, 1]]) {
+    c.h.advance(ms);
+    assert.equal(button().props.disabled, true);
+    assert.equal(button().props.children.props.children, label);
+    c.view().modalProps.onConfirm();
+    await flush(); assert.equal(completed, false);
+  }
+  c.h.advance(1);
+  assert.equal(button().props.disabled, false);
+  assert.equal(button().props.children.props.children, "OK");
+  assert.equal(completed, false);
+  const ready = c.view().modalProps;
+  ready.onConfirm(); ready.onCancel();
+  assert.equal(await answer, true);
+  assert.equal(c.h.timerCount(), 0);
+  assert.equal(c.view().modalProps.request, null);
+});
+
+test("확인 취소·Android 뒤로는 즉시 false, 다음 창은 다시 3초이고 오래된 콜백은 무시", async () => {
+  const c = confirmationController();
+  const config = { action: "delete", title: FIXTURE_CONFIRM_TITLE, message: FIXTURE_CONFIRM_MESSAGE };
+  const first = c.view().confirm(config);
+  c.view().modalProps.onShow(); c.h.advance(1000);
+  const old = c.view().modalProps;
+  c.modal().props.onRequestClose();
+  assert.equal(await first, false);
+  assert.equal(c.h.timerCount(), 0);
+  const second = c.view().confirm(config);
+  old.onShow(); old.onConfirm(); old.onCancel();
+  assert.equal(c.view().modalProps.remaining, 3);
+  c.view().modalProps.onShow(); c.h.advance(2999);
+  assert.equal(c.view().modalProps.remaining, 1);
+  [...walk(c.modal())].find((n) => n.props.accessibilityLabel === "취소").props.onPress();
+  assert.equal(await second, false);
+});
+
+test("배경 취소·화면 해제는 요청을 취소하고 타이머를 정리하며 중복 확인은 실행하지 않음", async () => {
+  const c = confirmationController();
+  const config = { action: "modify", title: FIXTURE_CONFIRM_TITLE, message: FIXTURE_CONFIRM_MESSAGE };
+  const first = c.view().confirm(config); c.view().modalProps.onShow();
+  assert.equal(await c.view().confirm(config), false);
+  [...walk(c.modal())].find((n) => n.props.accessible === false).props.onPress();
+  assert.equal(await first, false);
+  const second = c.view().confirm(config); c.view().modalProps.onShow();
+  const stale = c.view().modalProps;
+  c.h.unmount();
+  assert.equal(await second, false);
+  stale.onConfirm(); c.h.advance(4000);
+  assert.equal(c.h.timerCount(), 0);
+});
 
 test("읽기 항목을 누르면 해당 항목 아래만 열리고 입력은 API 없이 임시 값 변경", () => {
   const h = harness();
@@ -273,14 +358,19 @@ test("삭제 진행 중 나가기는 차단하고 성공 응답 뒤에는 목록
   screen(); h.effect(); await flush();
   const button = [...walk(screen())].find((n) => n.props.accessibilityLabel === "Keep 삭제");
   button.props.onPress();
-  screen();
-  const confirmation = h.alerts.at(-1);
-  confirmation[2].find((b) => b.style === "destructive").onPress();
+  let tree = screen();
+  const dialog = [...walk(tree)].find((n) => n.type?.name === "ChangeConfirmModal");
+  assert.equal(dialog.props.request.action, "delete");
+  assert.ok(dialog.props.request.message.includes(FIXTURE_TITLE));
+  dialog.props.onShow();
+  h.advance(2999); dialog.props.onConfirm(); await flush();
+  assert.equal(h.calls.filter((c) => c.name === "deleteKeep").length, 0);
+  h.advance(1); dialog.props.onConfirm(); dialog.props.onConfirm();
   await flush();
   assert.equal(h.calls.filter((c) => c.name === "deleteKeep").length, 1);
   h.prevent().callback({ data: { action } });
   assert.equal(dispatched.length, 0);
-  assert.equal(h.alerts.length, 1);
+  assert.equal(h.alerts.length, 0);
   pending.resolve();
   await flush();
   assert.equal(dispatched.length, 1);
@@ -373,5 +463,34 @@ test("에디터 마지막 입력은 접기·저장 전에 확인하고 확인 �
   const latest = FIXTURE_HTML.replace("가상 ", "가상 마지막 입력 ");
   inline.props.bodyReader.current = async () => latest;
   save.props.onPress(); await flush();
+  assert.equal(h.calls.some((c) => c.name === "modifyKeep"), false);
+  const dialog = [...walk(screen())].find((n) => n.type?.name === "ChangeConfirmModal");
+  dialog.props.onShow(); h.advance(3000); dialog.props.onConfirm(); await flush();
   assert.equal(h.calls.find((c) => c.name === "modifyKeep").args[1].content, latest);
+});
+
+test("수정 확인 취소는 본문·입력·편집 영역을 유지하고 재조회·저장·중복 확인을 실행하지 않음", async () => {
+  const FIXTURE_EDITED_TITLE = "FIXTURE_EDITED_TITLE";
+  const h = harness();
+  const fn = h.load("screens/KeepDetailScreen.tsx").KeepDetailScreen;
+  const props = { route: { params: { id: FIXTURE_ID, item: FIXTURE_DETAIL } }, navigation: { goBack() {}, dispatch() {} } };
+  const screen = () => h.render(fn, props);
+  screen(); h.effect(); await flush();
+  const inline = () => [...walk(screen())].find((n) => n.type?.name === "KeepInlineEditor");
+  inline().props.onOpen("title");
+  inline().props.onChange({ title: FIXTURE_EDITED_TITLE });
+  const callsBefore = h.calls.length;
+  const save = [...walk(screen())].find((n) => n.props.accessibilityLabel === "Keep 변경 저장");
+  save.props.onPress(); save.props.onPress(); await flush();
+  const dialog = [...walk(screen())].find((n) => n.type?.name === "ChangeConfirmModal");
+  assert.equal(dialog.props.request.action, "modify");
+  assert.equal(inline().props.disabled, true);
+  save.props.onPress(); await flush();
+  assert.equal(h.calls.length, callsBefore);
+  dialog.props.onCancel(); await flush();
+  assert.equal(h.calls.length, callsBefore);
+  assert.equal(inline().props.draft.title, FIXTURE_EDITED_TITLE);
+  assert.equal(inline().props.active, "title");
+  assert.equal(inline().props.disabled, false);
+  assert.equal(h.timerCount(), 0);
 });

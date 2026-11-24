@@ -140,7 +140,7 @@ function close() {
 
 async function submit() {
   if (!model.value?.journalAnnualId) return;
-  const confirmed = await swalConfirm(isModify.value ? t("journal.annual.confirm.edit") : t("journal.annual.confirm.register"));
+  const confirmed = await swalConfirm(isModify.value ? t("journal.annual.confirm.edit") : t("journal.annual.confirm.register"), { action: isModify.value ? "modify" : undefined });
   if (!confirmed) return;
   await store.submitReviewRegist();
 }

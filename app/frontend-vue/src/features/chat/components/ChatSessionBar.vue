@@ -59,7 +59,7 @@
         <span
           class="chat-session-chip__delete"
           :title="t('chat.action.delete')"
-          @click.stop="chat.deleteSession(session.id)"
+          @click.stop="deleteSession(session.id)"
         >
           <i class="ki-duotone ki-trash fs-5">
             <span class="path1"></span>
@@ -81,6 +81,7 @@
 import { type ChatSession, useChatStore } from "@/features/chat/stores/chat";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { useSessionRename } from "@/features/chat/useSessionRename";
+import { swalConfirm, swalRequestError } from "@/shared/utils/swal";
 
 /**
  * 세션 칩 바. 세션 목록 표시·선택·생성·삭제와 칩 제목 더블클릭 인라인 이름변경을 담당한다.
@@ -88,6 +89,16 @@ import { useSessionRename } from "@/features/chat/useSessionRename";
  */
 const chat = useChatStore();
 const { t } = useLocaleStore();
+
+/** 세션 삭제는 공통 삭제 확인이 끝난 뒤 실행한다. */
+async function deleteSession(id: number): Promise<void> {
+  if (!await swalConfirm(t("common.confirm.del"), { action: "delete" })) return;
+  try {
+    await chat.deleteSession(id);
+  } catch (error) {
+    await swalRequestError(error);
+  }
+}
 
 const {
   renamingSessionId,

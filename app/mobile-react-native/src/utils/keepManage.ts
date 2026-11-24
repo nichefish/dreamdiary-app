@@ -4,30 +4,10 @@ import { keepProjectLifecycleKeyOf, keepProjectTitle, type KeepItem, type KeepPr
  * Keep 삭제·Project 이동 규칙 (모바일 2-4). 요청은 `deleteKeep`·`moveKeepProject`, 화면 잠금은 각 화면이 맡는다.
  */
 
-/** 확인 대화상자 버튼 (React Native Alert.alert 와 같은 모양) */
-export type KeepConfirmButton = { text: string; style?: "default" | "cancel" | "destructive"; onPress?: () => void };
-export type KeepConfirmAlert = (title: string, message: string, buttons: KeepConfirmButton[], options?: { cancelable?: boolean; onDismiss?: () => void }) => void;
-
 /** 삭제 확인 문구 — 제목을 밝히고 되돌릴 수 없음을 알린다. */
 export function keepDeleteConfirmText(item: Pick<KeepItem, "title">): { title: string; message: string } {
   const name = item.title?.trim() || "(제목 없음)";
   return { title: "Keep 삭제", message: `'${name}'을(를) 삭제할까요?\n삭제하면 되돌릴 수 없습니다.` };
-}
-
-/**
- * 파괴적 확인 대화상자를 띄우고 사용자의 답을 돌려준다. `삭제`(destructive)만 true, 취소·바깥 누름은 false.
- * 한 번만 resolve 한다.
- */
-export function confirmKeepDelete(item: Pick<KeepItem, "title">, alert: KeepConfirmAlert): Promise<boolean> {
-  const { title, message } = keepDeleteConfirmText(item);
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (value: boolean) => { if (!done) { done = true; resolve(value); } };
-    alert(title, message, [
-      { text: "취소", style: "cancel", onPress: () => finish(false) },
-      { text: "삭제", style: "destructive", onPress: () => finish(true) }
-    ], { cancelable: true, onDismiss: () => finish(false) });
-  });
 }
 
 /** Project 이동 선택지 한 줄 */

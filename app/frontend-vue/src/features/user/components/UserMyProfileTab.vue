@@ -165,7 +165,7 @@ async function save() {
     void swalAlert(t("user.signup.nickname.required"));
     return;
   }
-  if (!await swalConfirm(t("user.my.profile.update.confirm"))) return;
+  if (!await swalConfirm(t("user.my.profile.update.confirm"), { action: "modify" })) return;
   try {
     await store.updateMyInfo({
       nickname: form.nickname.trim(),

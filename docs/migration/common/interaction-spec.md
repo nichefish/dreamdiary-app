@@ -138,9 +138,15 @@ Vue SPA의 `UserAccountMenu.vue`와 `SidebarFooter.vue`는 현재 locale의 `acc
 
 401 세션 만료 확인·이동은 위 「Vue SPA 에러 핸들링」의 `confirmSessionExpired()` 단일 경로를 따른다.
 
-### CRUD 삭제 확인
+### CRUD 수정·삭제 확인
 
-삭제 확인은 `shared/utils/swal.ts`의 `swalConfirm()`(SweetAlert2)으로 표시한다.
+웹의 수정 저장·이름 변경·설정 저장과 삭제 확인은 `shared/utils/swal.ts`의 `swalConfirm(text, { action: "modify" | "delete" })`(SweetAlert2)로 표시한다. 호출자가 실제 작업 종류를 전달하며, 공통 함수가 3초 대기 규칙을 소유한다. 등록·수정 공용 폼은 기존 항목 수정일 때만 `action: "modify"`를 전달한다.
+
+- 확인 버튼은 창이 열릴 때부터 비활성화하고 `3 → 2 → 1`을 표시한다. 열린 뒤 3초가 경과하면 원래 확인 버튼 문구(기본 `OK`)로 복원해 활성화한다. 시간이 끝나도 자동으로 저장·삭제하거나 창을 닫지 않으며, 사용자가 확인해야 실행한다.
+- 대기 중 Enter·확인 버튼 조작으로 실행할 수 없다. 취소·Escape·바깥 클릭은 기존 취소 동작을 유지하며 요청·입력 초기화·목록 갱신을 수행하지 않는다.
+- 창 닫기·교체·정리 시 카운트다운 타이머를 해제한다. 새 확인창은 이전 타이머와 독립적으로 3초부터 시작한다.
+- 등록, 로그인·로그아웃, 화면 이탈 확인과 결과·오류 안내는 기존 확인 동작을 유지한다. 수정·삭제 확인창이 없던 명시적 저장·삭제 경로에도 같은 공통 확인을 연결한다.
+- 별·중요·완료·사용 여부·Prefix 활성 상태 같은 즉시 토글, 스레드 소속 토글과 드래그 정렬은 기존 조작 흐름을 유지한다. 저장 버튼으로 확정하는 정렬·일괄 태그 변경은 수정 저장 확인을 따른다.
 
 Vue SPA에서 Bootstrap 모달이 열린 상태의 SweetAlert2 확인 다이얼로그는 활성 모달 위에 표시한다. z-index SSOT는 `shared/utils/overlayZIndex.ts`의 `SWAL_Z`(6200)이며, `App.vue` CSS(`!important`)와 `swalFire` `didOpen` inline 강제·모달 스택 `MODAL_MAX_Z` 캡이 함께 확인창이 모달 뒤로 가려지지 않게 한다. 같은 모달 안의 TinyMCE code/link 등 보조 UI(`.tox-tinymce-aux`)는 `TINYMCE_AUX_Z`(6190)로 올려 모달(6100+)·Tagify(6120)에 가려지지 않게 하고, SweetAlert보다는 아래에 둔다. 또한 `.tox-tinymce-aux`로의 `focusin`을 `installModalStacking`이 capture 단계에서 가로채 Bootstrap 모달 FocusTrap의 포커스 회수를 면제하므로, 모달 안 에디터에서 find/replace·link 등 다이얼로그 입력창에 타이핑할 수 있다.
 

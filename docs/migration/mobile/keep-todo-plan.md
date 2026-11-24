@@ -327,6 +327,8 @@ ProspectiveProject (prospective_project, soft delete)
 
 ### 6.1 진행 현황 (2026-10-12 코드 기준으로 갱신)
 
+Keep 수정 저장·삭제의 확인창은 [모바일 화면 계약 §4.15](screen-spec.md#수정삭제-확인-대기)의 `3 → 2 → 1 → OK` 대기를 따른다. 즉시 상태 토글·드래그는 기존 흐름을 유지한다.
+
 상태 표기는 `tagcloud-thread-port-plan.md` §6.1과 같다: **완료**(실기기 확인까지), `구현·미검증`(코드 반영, 실기기 미확인), 예정.
 
 | 단계 | 상태 | 내용 |

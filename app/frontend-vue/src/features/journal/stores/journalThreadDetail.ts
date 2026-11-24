@@ -322,7 +322,7 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
    * @param id - 스레드 ID
    */
   async function deleteThread(id: number) {
-    const confirmed = await swalConfirm(t("journal.thread.delete.confirm"));
+    const confirmed = await swalConfirm(t("journal.thread.delete.confirm"), { action: "delete" });
     if (!confirmed) return;
     try {
       const res = await apiDelete(`/api/journal/threads/${id}`);
@@ -448,6 +448,7 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
    * @returns 처리 성공 여부
    */
   async function removeRelatedThread(baseThreadId: number, relatedContentId: number): Promise<boolean> {
+    if (!await swalConfirm(t("related-content.unlink.confirm"), { action: "delete" })) return false;
     try {
       const res = await apiDelete(`/api/related/${relatedContentId}`);
       const rslt = res.rslt === true;

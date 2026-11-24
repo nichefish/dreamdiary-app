@@ -428,7 +428,7 @@ export const useUserAdminStore = defineStore("userAdmin", () => {
     unlocking.value = true;
     try {
       const username = detail.value?.id === id ? detail.value.username : String(id);
-      if (!await swalConfirm(t("user.admin.unlock.confirm").replace("{username}", username))) return;
+      if (!await swalConfirm(t("user.admin.unlock.confirm").replace("{username}", username), { action: "modify" })) return;
       const res = await apiPost(`/api/users/${id}/unlock`);
       await swalAjaxResult({
         rslt: res.rslt,

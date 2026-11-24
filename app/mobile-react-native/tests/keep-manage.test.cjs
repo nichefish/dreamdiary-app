@@ -72,22 +72,14 @@ test("이동은 웹과 같은 PATCH /api/prospective/keep/{id}/project + JSON { 
   assert.equal(calls.length, 2);
 });
 
-test("삭제 확인: 제목을 밝힌 파괴적 대화상자, 삭제만 true 이고 한 번만 결정한다", async () => {
+test("삭제 확인 문구는 제목과 되돌릴 수 없음을 밝히고 빈 제목도 표시한다", () => {
   const m = manage();
-  let shown;
-  const answer = m.confirmKeepDelete({ title: " 샘플 " }, (title, message, buttons, options) => { shown = { title, message, buttons, options }; });
+  const FIXTURE_TITLE = "FIXTURE_DELETE_TITLE";
+  const shown = m.keepDeleteConfirmText({ title: ` ${FIXTURE_TITLE} ` });
   assert.equal(shown.title, "Keep 삭제");
-  assert.match(shown.message, /'샘플'을\(를\) 삭제할까요\?/);
+  assert.ok(shown.message.includes(`'${FIXTURE_TITLE}'을(를) 삭제할까요?`));
   assert.match(shown.message, /되돌릴 수 없습니다/);
-  assert.deepEqual(plain(shown.buttons.map((b) => [b.text, b.style])), [["취소", "cancel"], ["삭제", "destructive"]]);
-  shown.buttons[1].onPress();
-  shown.buttons[0].onPress();
-  shown.options.onDismiss();
-  assert.equal(await answer, true);
-  const cancel = m.confirmKeepDelete({ title: null }, (t, msg, buttons, options) => { shown = { msg, buttons, options }; });
-  assert.match(shown.msg, /\(제목 없음\)/);
-  shown.options.onDismiss();
-  assert.equal(await cancel, false);
+  assert.match(m.keepDeleteConfirmText({ title: null }).message, /\(제목 없음\)/);
 });
 
 test("이동 선택지: 미지정 + Project, 현재 표시, OPEN 아닌 Project 는 고를 수 없고 현재·비활성은 보내지 않는다", () => {

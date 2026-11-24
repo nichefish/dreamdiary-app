@@ -166,7 +166,7 @@ function close() {
 }
 
 async function submit() {
-  const confirmed = await swalConfirm(isModify.value ? t("board.post.confirm.edit") : t("board.post.confirm.register"));
+  const confirmed = await swalConfirm(isModify.value ? t("board.post.confirm.edit") : t("board.post.confirm.register"), { action: isModify.value ? "modify" : undefined });
   if (!confirmed) return;
   await store.submitRegist();
 }

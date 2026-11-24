@@ -148,7 +148,7 @@ function emplymText(row: UserRow): string {
 }
 
 async function passwordReset(id: number) {
-  if (!await swalConfirm(t("user.admin.reset-password.confirm"))) return;
+  if (!await swalConfirm(t("user.admin.reset-password.confirm"), { action: "modify" })) return;
   try {
     void swalFire({ icon: "success", text: await store.passwordReset(id) });
   } catch (e) {

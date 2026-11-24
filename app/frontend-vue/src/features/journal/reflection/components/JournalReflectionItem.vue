@@ -535,7 +535,7 @@ function onEditComment(id: number): void {
 /** 인라인 댓글 삭제 — 확인 후 삭제하고 호스트를 재조회한다. */
 async function onDeleteComment(id: number): Promise<void> {
   if (!guardWrite()) return;
-  if (!await swalConfirm(t("comment.delete.confirm"))) return;
+  if (!await swalConfirm(t("comment.delete.confirm"), { action: "delete" })) return;
   try {
     if (await commentStore.deleteComment(id)) {
       await swalAlert(t("common.result.deleted"));
@@ -681,7 +681,7 @@ async function deleteReflection(): Promise<void> {
   if (!guardWrite()) return;
   if (!props.reflection.id) return;
   const stdrdDt = props.reflection.stdrdDt;
-  const confirmed = await swalConfirm(t("journal.reflection.delete.confirm"));
+  const confirmed = await swalConfirm(t("journal.reflection.delete.confirm"), { action: "delete" });
   if (!confirmed) return;
   try {
     const res = await axios.delete(`/api/journal/reflection/${props.reflection.id}`);
@@ -736,7 +736,7 @@ async function wrapEntireNoti(): Promise<void> {
     return;
   }
 
-  const confirmed = await swalConfirm(t("journal.reflection.wrap-noti.confirm"));
+  const confirmed = await swalConfirm(t("journal.reflection.wrap-noti.confirm"), { action: "modify" });
   if (!confirmed) return;
 
   try {

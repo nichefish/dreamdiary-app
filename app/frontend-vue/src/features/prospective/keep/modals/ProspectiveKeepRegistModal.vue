@@ -569,7 +569,7 @@ async function submit() {
     return;
   }
 
-  const confirmed = await swalConfirm(isModify.value ? t("common.confirm.mdf") : t("common.confirm.reg"));
+  const confirmed = await swalConfirm(isModify.value ? t("common.confirm.mdf") : t("common.confirm.reg"), { action: isModify.value ? "modify" : undefined });
   if (!confirmed) return;
 
   submitting.value = true;

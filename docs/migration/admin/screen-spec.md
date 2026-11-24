@@ -3,6 +3,7 @@
 > 라우트: `app/frontend-vue/src/app/router/index.ts`
 > 전체 라우트 목록: `docs/migration/vue-screen-overview.md`
 > 모든 관리자 화면은 `DefaultLayout` 하위, `MNGR` 권한 필요.
+> 웹 수정 폼·설정·정렬의 명시적 저장과 삭제는 [공통 확인 대기 계약](../common/interaction-spec.md#crud-수정삭제-확인)을 따른다. 계정 잠금 해제·비밀번호 초기화도 수정 확인을 사용한다. 신규 등록·즉시 토글·드래그 정렬은 기존 흐름을 유지한다.
 > 관리자 화면 본문 상단은 breadcrumb와 중복되는 화면 제목·설명문을 렌더링하지 않는다. 화면 설명은 `menu.menu_description`을 SSOT로 삼아 공통 breadcrumb 하단에 표시하고, 본문 상단에는 필요한 액션 버튼만 표시한다.
 > 관리자 화면의 API 결과 메시지는 서버 `message`를 우선 표시하고, 서버 메시지가 없을 때는 현재 locale의 클라이언트 카탈로그 메시지를 fallback으로 표시한다. 메뉴 확장 방식 선택지도 현재 locale 변경에 반응해 갱신한다. 계정·코드·메뉴·게시판 그룹·사용자 그룹·로그 목록 조회 실패는 `store.error`로 표시하며 정상 빈 목록과 구분하고, 실패 시 직전 성공 목록을 유지한다.
 

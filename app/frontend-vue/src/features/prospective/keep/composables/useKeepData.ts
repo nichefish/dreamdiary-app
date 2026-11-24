@@ -124,7 +124,7 @@ function completeKeep(id: number): void { void setLifecycle(id, "RESOLVED"); }
  * 사이드바 Keep 카드와 같은 계약이다.
  */
 async function deleteKeep(id: number): Promise<void> {
-  if (!await swalConfirm(t("prospective.keep.delete.confirm"))) return;
+  if (!await swalConfirm(t("prospective.keep.delete.confirm"), { action: "delete" })) return;
   try {
     const res = await axios.delete(`/api/prospective/keep/${id}`);
     if (res.data?.rslt === true) {
