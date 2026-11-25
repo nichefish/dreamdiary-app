@@ -73,37 +73,64 @@ function AnnualCard({ annual, onPress }: { annual: JournalAnnual; onPress: () =>
 export function AnnualListScreen({ navigation }: Props) {
   const [list, setList] = useState<JournalAnnual[]>([]);
   const [total, setTotal] = useState<JournalAnnual | null>(null);
+  const [totalLoading, setTotalLoading] = useState(true);
+  const [totalFailed, setTotalFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const seqRef = useRef(0);
+  const totalSeqRef = useRef(0);
+  const refreshSeqRef = useRef(0);
 
-  /** 목록과 총 집계를 따로 조회 — 총 집계 실패는 카드에 `-` 만 표시하고 목록은 그대로 보여준다 */
-  const load = useCallback(async (silent = false) => {
+  /** 집계의 단독 재시도와 전체 갱신에서 같은 최신 조회 기준을 사용한다. */
+  const loadTotal = useCallback(async () => {
+    const seq = ++totalSeqRef.current;
+    const isCurrent = () => seq === totalSeqRef.current;
+    setTotalLoading(true);
+    setTotalFailed(false);
+    try {
+      const aggregate = await getJournalAnnualTotal();
+      if (isCurrent()) setTotal(aggregate);
+    } catch (e) {
+      if (!isCurrent()) return;
+      const unauthorized = isUnauthorizedError(e);
+      if (!unauthorized) console.warn("[AnnualListScreen] annual total load failed", e);
+      setTotal(null);
+      setTotalFailed(!unauthorized);
+    } finally {
+      if (isCurrent()) setTotalLoading(false);
+    }
+  }, []);
+
+  const loadList = useCallback(async (silent = false) => {
     const seq = ++seqRef.current;
+    const isCurrent = () => seq === seqRef.current;
     if (!silent) setLoading(true);
     setError(null);
-    const [listRes, totalRes] = await Promise.allSettled([getJournalAnnualList(), getJournalAnnualTotal()]);
-    if (seq !== seqRef.current) return;
-    if (listRes.status === "fulfilled") {
-      setList(listRes.value);
-    } else {
-      if (!isUnauthorizedError(listRes.reason)) console.error("[AnnualListScreen] annual list load failed", listRes.reason);
+
+    try {
+      const rows = await getJournalAnnualList();
+      if (isCurrent()) setList(rows);
+    } catch (e) {
+      if (!isCurrent()) return;
+      if (isUnauthorizedError(e)) setList([]);
+      else console.error("[AnnualListScreen] annual list load failed", e);
       setError("결산 목록을 불러오지 못했습니다.");
-      setList([]);
+    } finally {
+      if (isCurrent()) setLoading(false);
     }
-    if (totalRes.status === "fulfilled") {
-      setTotal(totalRes.value);
-    } else {
-      if (!isUnauthorizedError(totalRes.reason)) console.warn("[AnnualListScreen] annual total load failed", totalRes.reason);
-      setTotal(null);
-    }
-    setLoading(false);
-    setRefreshing(false);
   }, []);
+
+  /** 전체 갱신 표시는 목록 전용 재시도와 독립적으로 두 요청의 완료를 기다린다. */
+  const load = useCallback(async (silent = false) => {
+    const seq = ++refreshSeqRef.current;
+    await Promise.allSettled([loadList(silent), loadTotal()]);
+    if (seq === refreshSeqRef.current) setRefreshing(false);
+  }, [loadList, loadTotal]);
 
   useEffect(() => {
     void load();
+    return () => { ++seqRef.current; ++totalSeqRef.current; ++refreshSeqRef.current; };
   }, [load]);
 
   function onRefresh() {
@@ -120,37 +147,46 @@ export function AnnualListScreen({ navigation }: Props) {
       >
         <View style={styles.totalCard}>
           <Text style={styles.totalLabel}>총 꿈 기록</Text>
-          <Text style={styles.totalValue}>{total ? dreamStatLabel(total) : loading ? "…" : "-"}</Text>
+          {totalFailed ? (
+            <View style={styles.totalError}>
+              <Text style={styles.errorText}>총 꿈 기록을 불러오지 못했습니다.</Text>
+              <Pressable accessibilityRole="button" onPress={() => { void loadTotal(); }} style={styles.retryButton}>
+                <Text style={styles.retryText}>총계 다시 시도</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Text style={styles.totalValue}>{totalLoading ? "…" : total ? dreamStatLabel(total) : "-"}</Text>
+          )}
         </View>
 
         {loading && !refreshing ? (
           <ActivityIndicator style={styles.loader} color={colors.accent} />
-        ) : error != null ? (
+        ) : null}
+        {error != null ? (
           <View style={styles.stateBox}>
             <Text style={styles.errorText}>{error}</Text>
-            <Pressable accessibilityRole="button" onPress={() => { void load(); }} style={styles.retryButton}>
+            <Pressable accessibilityRole="button" onPress={() => { void loadList(); }} style={styles.retryButton}>
               <Text style={styles.retryText}>다시 시도</Text>
             </Pressable>
           </View>
-        ) : list.length === 0 ? (
+        ) : !loading && list.length === 0 ? (
           <View style={styles.stateBox}>
             <Text style={styles.emptyText}>결산 데이터가 없습니다.</Text>
           </View>
-        ) : (
-          list.map((annual, index) => {
-            const yy = annual.yy;
-            return (
-              <AnnualCard
-                key={yy ?? annual.id ?? `i${index}`}
-                annual={annual}
-                onPress={() => {
-                  if (yy == null) return;
-                  navigation.push("AnnualDetail", { yy, title: annualTitle(annual) });
-                }}
-              />
-            );
-          })
-        )}
+        ) : null}
+        {list.map((annual, index) => {
+          const yy = annual.yy;
+          return (
+            <AnnualCard
+              key={yy ?? annual.id ?? `i${index}`}
+              annual={annual}
+              onPress={() => {
+                if (yy == null) return;
+                navigation.push("AnnualDetail", { yy, title: annualTitle(annual) });
+              }}
+            />
+          );
+        })}
       </ScrollView>
     </SafeAreaView>
   );
@@ -170,6 +206,7 @@ const styles = StyleSheet.create({
   },
   totalLabel: { color: colors.secondaryText, fontSize: 14, fontWeight: "700" },
   totalValue: { color: colors.accent, fontSize: 15, fontWeight: "800" },
+  totalError: { flex: 1, alignItems: "flex-start", gap: 6 },
   card: {
     backgroundColor: colors.input,
     borderWidth: 1,

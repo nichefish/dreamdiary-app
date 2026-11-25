@@ -205,3 +205,134 @@ test("다음 페이지 실패 중 자동 이벤트를 막고 버튼으로만 한
   assert.deepEqual(h.calls.map(({ query }) => query.page), [0, 1, 1, 2, 0, 1]);
 });
 
+
+/** 실제 결산 화면에서 새로고침·재시도 버튼과 각 요청의 상태를 확인한다. */
+function annualScreen() {
+  const list = [];
+  const total = [];
+  const enqueue = (target) => { const item = deferred(); target.push(item); return item.promise; };
+  const h = fixture("AnnualListScreen", { "../api/journalAnnualApi": {
+    getJournalAnnualList: () => enqueue(list), getJournalAnnualTotal: () => enqueue(total)
+  } });
+  const view = () => nodes(h.render());
+  const value = () => view().find((n) => n.type === "Text" && n.props.style?.fontSize === 15).props.children;
+  return {
+    list, total, errors: h.errors, warnings: h.warnings, value,
+    years: () => view().filter((n) => n.props?.annual).map((n) => n.props.annual.yy),
+    spinner: () => view().some((n) => n.type === "ActivityIndicator"),
+    refresh: () => view().find((n) => n.type === "ScrollView").props.refreshControl.props,
+    shows: (label) => view().some((n) => n.type === "Text" && n.props.children === label),
+    retry: (label = "다시 시도") => view().find((n) => n.type === "Pressable" && n.props.children?.props?.children === label).props.onPress()
+  };
+}
+
+test("연도별 결산은 집계가 대기 또는 실패해도 먼저 표시한다", async () => {
+  const h = annualScreen();
+  assert.deepEqual([h.list.length, h.total.length], [1, 1]);
+  h.list[0].resolve([{ yy: 2001 }]); await flush();
+  assert.deepEqual(h.years(), [2001]);
+  assert.equal(h.spinner(), false);
+  assert.equal(h.value(), "…");
+  h.total[0].reject(new Error("fixture aggregate")); await flush();
+  assert.equal(h.shows("총 꿈 기록을 불러오지 못했습니다."), true);
+  assert.equal(h.warnings.length, 1);
+  h.retry("총계 다시 시도");
+  assert.deepEqual([h.list.length, h.total.length], [1, 2]);
+  assert.equal(h.value(), "…");
+  h.total[1].resolve(null); await flush();
+  assert.equal(h.value(), "-");
+  assert.deepEqual(h.years(), [2001]);
+});
+
+test("집계가 먼저 오면 집계를 보이고 목록 실패는 별도 재시도를 유지한다", async () => {
+  const h = annualScreen();
+  h.total[0].resolve({ dreamDayCnt: 1, dreamCnt: 2 }); await flush();
+  assert.equal(h.value(), "1일 / 2회");
+  assert.equal(h.spinner(), true);
+  h.list[0].reject(new Error("fixture list")); await flush();
+  assert.equal(h.spinner(), false);
+  h.retry();
+  h.list[1].reject(Object.assign(new Error("fixture unauthorized"), { status: 401 })); await flush();
+  assert.equal(h.errors.length, 1);
+  assert.equal(h.spinner(), false);
+  assert.equal(h.value(), "1일 / 2회");
+  h.retry();
+  assert.deepEqual([h.list.length, h.total.length], [3, 1]);
+});
+
+test("DD-186: 연도 카드가 새로고침 실패와 목록 전용 재시도 중에도 남는다", async () => {
+  const h = annualScreen();
+  h.list[0].resolve([{ yy: 2001 }]); h.total[0].resolve(null); await flush();
+  h.refresh().onRefresh();
+  h.list[1].reject(new FixtureApiError(503)); h.total[1].resolve(null); await flush();
+  assert.deepEqual(h.years(), [2001]);
+  assert.equal(h.shows("결산 목록을 불러오지 못했습니다."), true);
+  h.retry();
+  assert.deepEqual([h.list.length, h.total.length], [3, 2]);
+  assert.deepEqual(h.years(), [2001]);
+  h.list[2].resolve([]); await flush();
+  assert.deepEqual(h.years(), []);
+  assert.equal(h.shows("결산 데이터가 없습니다."), true);
+});
+
+test("DD-186: 인증 만료는 확인된 연도 카드도 지운다", async () => {
+  const h = annualScreen();
+  h.list[0].resolve([{ yy: 2001 }]); h.total[0].resolve(null); await flush();
+  h.refresh().onRefresh();
+  h.list[1].reject(new FixtureApiError(401)); h.total[1].resolve(null); await flush();
+  assert.deepEqual(h.years(), []);
+  assert.equal(h.shows("결산 데이터가 없습니다."), false);
+});
+
+test("목록 재시도는 느린 전체 집계와 독립적이며 새 전체 갱신이 이전 응답을 폐기한다", async () => {
+  const h = annualScreen();
+  h.list[0].resolve([{ yy: 2001 }]); h.total[0].resolve(null); await flush();
+  h.refresh().onRefresh();
+  h.list[1].reject(new Error("FIXTURE_LIST_FAILURE")); await flush();
+  assert.equal(h.refresh().refreshing, true);
+  h.retry();
+  assert.deepEqual([h.list.length, h.total.length], [3, 2]);
+  assert.equal(h.value(), "…");
+  h.total[1].reject(new Error("FIXTURE_TOTAL_FAILURE")); await flush();
+  assert.equal(h.refresh().refreshing, false);
+  assert.equal(h.shows("총 꿈 기록을 불러오지 못했습니다."), true);
+  h.refresh().onRefresh();
+  h.list[3].resolve([{ yy: 2003 }]); h.total[2].resolve(null); await flush();
+  h.list[2].resolve([{ yy: 2002 }]); await flush();
+  assert.deepEqual(h.years(), [2003]);
+  assert.equal(h.value(), "-");
+  assert.equal(h.refresh().refreshing, false);
+});
+
+test("연속 당겨서 새로고침은 현재 목록과 집계가 끝나면 종료하고 이전 응답을 버린다", async () => {
+  const h = annualScreen();
+  h.list[0].resolve([{ yy: 2000 }]); h.total[0].resolve({ dreamDayCnt: 1, dreamCnt: 2 }); await flush();
+  h.refresh().onRefresh();
+  h.refresh().onRefresh();
+  assert.equal(h.refresh().refreshing, true);
+  assert.equal(h.value(), "…");
+  assert.deepEqual([h.list.length, h.total.length], [3, 3]);
+  h.list[2].resolve([{ yy: 2002 }]); await flush();
+  assert.equal(h.refresh().refreshing, true);
+  assert.deepEqual(h.years(), [2002]);
+  h.list[1].resolve([{ yy: 2001 }]); h.total[1].reject(new Error("fixture stale total")); await flush();
+  assert.equal(h.warnings.length, 0);
+  assert.equal(h.value(), "…");
+  h.total[2].resolve({ dreamDayCnt: 4, dreamCnt: 5 }); await flush();
+  assert.equal(h.value(), "4일 / 5회");
+  assert.equal(h.refresh().refreshing, false);
+  assert.deepEqual(h.years(), [2002]);
+});
+
+test("현재 총계가 먼저 끝나도 목록 실패까지 당겨서 새로고침을 유지한다", async () => {
+  const h = annualScreen();
+  h.list[0].resolve([{ yy: 2000 }]); h.total[0].resolve(null); await flush();
+  h.refresh().onRefresh();
+  h.total[1].reject(new Error("FIXTURE_TOTAL_FAILURE")); await flush();
+  assert.equal(h.refresh().refreshing, true);
+  assert.equal(h.shows("총 꿈 기록을 불러오지 못했습니다."), true);
+  assert.deepEqual(h.years(), [2000]);
+  h.list[1].reject(new Error("FIXTURE_LIST_FAILURE")); await flush();
+  assert.equal(h.refresh().refreshing, false);
+  assert.equal(h.shows("결산 목록을 불러오지 못했습니다."), true);
+});
