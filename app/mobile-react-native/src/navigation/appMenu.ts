@@ -2,6 +2,7 @@ import { CommonActions } from "@react-navigation/native";
 import type { NavigationProp, ParamListBase } from "@react-navigation/native";
 import { getUserMenus } from "../api/menuApi";
 import { isUnauthorizedError } from "../api/client";
+import { httpLogContext } from "../utils/httpLogContext";
 import type { MenuDto } from "../types/menu";
 
 /**
@@ -213,7 +214,7 @@ export function loadAppMenu(force = false): Promise<AppMenu> {
       return menu;
     })
     .catch((e: unknown): AppMenu => {
-      if (!isUnauthorizedError(e)) console.warn("[appMenu] user menu load failed — fallback menu", e);
+      if (!isUnauthorizedError(e)) console.warn("[appMenu] user menu load failed — fallback menu", httpLogContext(e));
       return { sections: toMenuSections(FALLBACK_USER_MENU), source: "fallback" };
     })
     .finally(() => {

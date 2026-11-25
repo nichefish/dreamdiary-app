@@ -12,6 +12,7 @@ const FIXTURE_DETACH_ERROR = "샘플 해제 실패";
 
 /** 실제 공통 요청을 가상 fetch·수동 시계로 실행한다. */
 function client(fetch) {
+  const errors = [];
   const timers = new Map();
   let timerId = 0;
   let unauthorized = 0;
@@ -22,7 +23,7 @@ function client(fetch) {
   }).outputText;
   vm.runInNewContext(source, {
     module, exports: module.exports, Error, TypeError, AbortController, URL, FormData,
-    console: { info() {}, warn() {}, error() {} },
+    console: { info() {}, warn() {}, error(...args) { errors.push(args); } },
     setTimeout(callback, delay) { assert.equal(delay, 15000); timers.set(++timerId, callback); return timerId; },
     clearTimeout(id) { timers.delete(id); }, fetch,
     require(name) {
@@ -35,7 +36,7 @@ function client(fetch) {
     }
   });
   module.exports.setUnauthorizedHandler(() => unauthorized++);
-  return { api: module.exports, timers, expire() { for (const cb of [...timers.values()]) cb(); },
+  return { api: module.exports, timers, errors, expire() { for (const cb of [...timers.values()]) cb(); },
     unauthorized: () => unauthorized, clearedTokens: () => clearedTokens };
 }
 function response(status = 200, body = { rslt: true }) {
@@ -235,4 +236,15 @@ test("푸시 해제 확인 후 서버 로그아웃과 로컬 토큰 정리 순�
   await a.render().logout();
   assert.deepEqual(calls, ["detach", "logout", "clear"]);
   assert.equal(a.render().user, null);
+});
+test("unexpected HTTP errors keep their original caller body but only log path and status", async () => {
+  const privateText = "fixture-private-text";
+  for (const [body, plain] of [[{ message: FIXTURE_MESSAGE, marker: "fixture-private-json" }, false], [privateText, true]]) {
+    const c = client(async () => plain
+      ? { ...response(500), headers: { get: () => "text/plain" }, text: async () => body }
+      : response(500, body));
+    await assert.rejects(c.api.request(FIXTURE_PATH), (e) => e instanceof c.api.ApiError && e.body === body
+      && e.status === 500 && e.message === (plain ? "요청 처리 중 오류가 발생했습니다. (500)" : FIXTURE_MESSAGE));
+    assert.deepEqual(JSON.parse(JSON.stringify(c.errors)), [["[API] Request failed", { path: FIXTURE_PATH, status: 500 }]]);
+  }
 });

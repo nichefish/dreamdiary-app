@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const ts = require("typescript");
+const logContext = require("./helpers/httpLogContext.cjs");
 
 const FIXTURE_TAG_ID = 71;
 const FIXTURE_PAST = 2004;
@@ -56,6 +57,7 @@ function fixture(kind = "day") {
       searchEntries(params) { const reply = deferred(); days.push({ params, ...reply }); return reply.promise; }
     },
     "../api/tagApi": { getTagProfile: async () => null },
+    "../utils/httpLogContext": logContext,
     "../api/client": { isUnauthorizedError: (error) => error.status === 401 },
     "../navigation/dailyHub": {},
     "../theme/colors": { colors: {} },

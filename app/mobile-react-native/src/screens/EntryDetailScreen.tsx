@@ -11,6 +11,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { getJournalEntryThreads } from "../api/journalThreadApi";
 import { isUnauthorizedError } from "../api/client";
+import { httpLogContext } from "../utils/httpLogContext";
 import { colors } from "../theme/colors";
 import { displayTagsOf, type JournalThreadEntry } from "../types/journalDay";
 import { JournalTagChips, JournalThreadChips } from "../components/journal/JournalTagChips";

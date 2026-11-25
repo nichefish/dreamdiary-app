@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const ts = require("typescript");
+const logContext = require("./helpers/httpLogContext.cjs");
 
 const FIXTURE_BODY = "FIXTURE_ANNUAL_BODY";
 const FIXTURE_REVIEW = "FIXTURE_ANNUAL_REVIEW";
@@ -35,6 +36,7 @@ function detail() {
       ScrollView: "ScrollView", Text: "Text", View: "View", StyleSheet: { create: (styles) => styles }
     },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
+    "../utils/httpLogContext": logContext,
     "../api/client": { isUnauthorizedError: (e) => e.status === 401 },
     "../api/journalAnnualApi": {},
 

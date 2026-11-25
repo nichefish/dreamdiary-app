@@ -4,6 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { getJournalAnnualList, getJournalAnnualTotal } from "../api/journalAnnualApi";
 import { isUnauthorizedError } from "../api/client";
+import { httpLogContext } from "../utils/httpLogContext";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { MENU_URL } from "../navigation/appMenu";
 import { colors } from "../theme/colors";
@@ -94,7 +95,7 @@ export function AnnualListScreen({ navigation }: Props) {
     } catch (e) {
       if (!isCurrent()) return;
       const unauthorized = isUnauthorizedError(e);
-      if (!unauthorized) console.warn("[AnnualListScreen] annual total load failed", e);
+      if (!unauthorized) console.warn("[AnnualListScreen] annual total load failed", httpLogContext(e));
       setTotal(null);
       setTotalFailed(!unauthorized);
     } finally {
@@ -114,7 +115,7 @@ export function AnnualListScreen({ navigation }: Props) {
     } catch (e) {
       if (!isCurrent()) return;
       if (isUnauthorizedError(e)) setList([]);
-      else console.error("[AnnualListScreen] annual list load failed", e);
+      else console.error("[AnnualListScreen] annual list load failed", httpLogContext(e));
       setError("결산 목록을 불러오지 못했습니다.");
     } finally {
       if (isCurrent()) setLoading(false);

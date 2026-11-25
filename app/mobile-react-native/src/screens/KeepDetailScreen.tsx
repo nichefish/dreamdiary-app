@@ -21,7 +21,7 @@ import { useKeepEdit } from "../components/keep/useKeepEdit";
 import { notifyBrief } from "../components/journal/JournalCopyShareBar";
 import { keepDeleteConfirmText, keepManageFailureMessage } from "../utils/keepManage";
 import { ChangeConfirmModal, useChangeConfirmation } from "../components/ChangeConfirmModal";
-import { isUnauthorizedError } from "../api/client";
+import { ApiError, isUnauthorizedError } from "../api/client";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { colors } from "../theme/colors";
 import {
@@ -39,6 +39,16 @@ type Props = NativeStackScreenProps<RootStackParamList, "KeepDetail">;
 
 /** 지난 기한(미종결) 경고색 — 웹 `text-warning fw-bold` */
 const OVERDUE_COLOR = "#B7791F";
+
+/** 상세 실패 로그에는 검증된 숫자 HTTP 상태 외의 응답 정보를 넘기지 않는다. */
+function logDetailFailure(message: string, error: unknown): void {
+  const status = error instanceof ApiError ? error.status : undefined;
+  if (status !== undefined && Number.isInteger(status) && status >= 100 && status <= 599) {
+    console.error(message, { status });
+  } else {
+    console.error(message);
+  }
+}
 
 function errorMessage(e: unknown, fallback: string): string {
   return e instanceof Error && e.message ? e.message : fallback;
@@ -110,7 +120,7 @@ export function KeepDetailScreen({ route, navigation }: Props) {
       } else {
         const e: unknown = detailRes.reason;
         if (!isUnauthorizedError(e)) {
-          console.error("[KeepDetailScreen] keep detail load failed", { id }, e);
+          logDetailFailure("[KeepDetailScreen] keep detail load failed", e);
           setError(errorMessage(e, "Keep을 불러오지 못했습니다."));
         }
       }
@@ -141,7 +151,7 @@ export function KeepDetailScreen({ route, navigation }: Props) {
         await deleteKeep(target.id);
       } catch (e) {
         if (!mountedRef.current || isUnauthorizedError(e)) return;
-        console.error("[KeepDetailScreen] delete failed", { id: target.id }, e);
+        logDetailFailure("[KeepDetailScreen] delete failed", e);
         notifyBrief(keepManageFailureMessage(e, "Keep을 삭제하지 못했습니다."));
         return;
       }

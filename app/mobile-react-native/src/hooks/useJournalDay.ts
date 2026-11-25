@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigation } from "@react-navigation/native";
 import { getDailyJournalDay } from "../api/journalDayApi";
 import { isUnauthorizedError } from "../api/client";
+import { httpLogContext } from "../utils/httpLogContext";
 import type { JournalDay, JournalChapter, JournalEntry } from "../types/journalDay";
 import { dayHasEntries, dreamEntriesFromDay } from "../types/journalDay";
 
@@ -57,7 +58,7 @@ export function useJournalDay(
     try {
       const res = await getDailyJournalDay(dateStr);
       if (!isCurrent()) {
-        console.info("[useJournalDay] stale response discarded", { dateStr, sequence });
+        console.info("[useJournalDay] stale response discarded");
         return;
       }
       if (res.rslt !== true) throw new Error(res.message || "일자를 불러오지 못했습니다.");
@@ -67,13 +68,13 @@ export function useJournalDay(
       setQueriedDate(dateStr);
     } catch (e) {
       if (!isCurrent()) {
-        console.info("[useJournalDay] stale error discarded", { dateStr, sequence });
+        console.info("[useJournalDay] stale error discarded");
         return;
       }
       if (isUnauthorizedError(e)) {
         setSnapshot(null);
       } else {
-        console.error("[useJournalDay] daily journal load failed", { dateStr }, e);
+        console.error("[useJournalDay] daily journal load failed", httpLogContext(e));
       }
       setUnconfirmedDate(dateStr);
       setQueriedDate(dateStr);

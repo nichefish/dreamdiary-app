@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const ts = require("typescript");
+const logContext = require("./helpers/httpLogContext.cjs");
 
 const FIXTURE_TERM = "fixture diary keyword";
 const FIXTURE_MESSAGE = "fixture response message";
@@ -39,6 +40,7 @@ function searchScreen(request, tagApi = {}) {
     "../api/journalDayApi": { searchEntries: (query) => { calls.push(query); return request(query); } },
     "../theme/colors": { colors: {} }, "../utils/text": {},
     "../utils/journalCopy": { buildResultListCopyText: (header) => header.join("\n") },
+    "../utils/httpLogContext": logContext,
     "../api/client": { ApiError, isUnauthorizedError: (error) => error instanceof ApiError && error.status === 401 },
     "../components/journal/JournalTagChips": { JournalTagChips: "JournalTagChips" },
     "../components/journal/JournalCopyShareBar": { JournalCopyShareBar: "JournalCopyShareBar" }, "../components/navigation/AppMenu": {}
@@ -129,6 +131,70 @@ test("필터 전환과 초기화 뒤 이전 태그 재시도는 화면에 표시
   assert.equal(h.hasCopy(), false);
   assert.equal(h.action(FIXTURE_RETRY_TAGS), undefined);
 });
+
+test("검색 버튼 실패에서 필터와 HTTP 상태만 남기고 기존 화면 오류를 표시한다", async () => {
+  const h = searchScreen(async () => { throw new ApiError(503); });
+  h.enter(" " + FIXTURE_TERM + " ");
+  h.submit();
+  await flush();
+  assert.deepEqual(h.calls, [{ keyword: FIXTURE_TERM, type: "DIARY" }]);
+  assert.ok(h.shows(FIXTURE_MESSAGE));
+  const log = JSON.stringify(h.diagnostics);
+  for (const value of [FIXTURE_TERM, FIXTURE_MESSAGE, FIXTURE_PAYLOAD, FIXTURE_STACK]) {
+    assert.ok(!log.includes(value), "only bounded fields may be logged");
+  }
+  assert.deepEqual(h.diagnostics, [["[SearchScreen] entry search failed", { filterType: "DIARY", status: 503 }]]);
+});
+
+test("상태 없는 오류는 필터만 남기고 401은 진단하지 않는다", async () => {
+  const h = searchScreen(async () => { throw new Error(FIXTURE_MESSAGE); });
+  h.enter(FIXTURE_TERM);
+  h.press("꿈");
+  h.keyboard();
+  await flush();
+  assert.deepEqual(h.calls, [{ keyword: FIXTURE_TERM, type: "DREAM" }]);
+  assert.ok(h.shows(FIXTURE_MESSAGE));
+  assert.deepEqual(h.diagnostics, [["[SearchScreen] entry search failed", { filterType: "DREAM" }]]);
+  const unauthorized = searchScreen(async () => { throw new ApiError(401); });
+  unauthorized.enter(FIXTURE_TERM);
+  unauthorized.submit();
+  await flush();
+  assert.deepEqual(unauthorized.diagnostics, []);
+  assert.ok(unauthorized.shows(FIXTURE_MESSAGE));
+  assert.equal(unauthorized.action(FIXTURE_RETRY_ENTRIES), undefined);
+});
+
+test("새 키보드 검색 뒤에는 이전 검색 오류를 기록하거나 표시하지 않는다", async () => {
+  let reject;
+  const older = new Promise((_, no) => { reject = no; });
+  const h = searchScreen(({ keyword }) => keyword === FIXTURE_TERM ? older : Promise.resolve({ rsltList: [] }));
+  h.enter(FIXTURE_TERM);
+  h.keyboard();
+  h.enter("fixture newer");
+  h.keyboard();
+  await flush();
+  reject(new ApiError(503));
+  await flush();
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.diagnostics.length, 0);
+  assert.equal(h.shows(FIXTURE_MESSAGE), false);
+});
+
+const FIXTURE_RETRY_ENTRIES = "본문 검색 다시 시도";
+const FIXTURE_OTHER_KEYWORD = "fixture newer";
+const FIXTURE_PARTIAL_TAG_ERROR = "일부 태그 목록을 불러오지 못했습니다.";
+const FIXTURE_TAG_QUERY = "fixture";
+
+function entryRetryFixture() {
+  const entries = [];
+  const tags = [];
+  const enqueueTag = (key) => new Promise((resolve, reject) => tags.push({ key, resolve, reject }));
+  const h = searchScreen(() => new Promise((resolve, reject) => entries.push({ resolve, reject })), {
+    getJournalDayTagCatalog: () => enqueueTag("DAY"),
+    getJournalEntryTagCatalog: (key) => enqueueTag(key)
+  });
+  return { h, entries, tags };
+}
 
 test("DD-111: 본문 재시도는 미제출 입력을 쓰지 않고 성공한 태그만 유지한다", async () => {
   const { h, entries, tags } = entryRetryFixture();

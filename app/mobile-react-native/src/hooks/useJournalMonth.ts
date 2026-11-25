@@ -3,6 +3,7 @@ import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { getMonthlyJournalDays } from "../api/journalDayApi";
 import type { JournalDay } from "../types/journalDay";
 import { isUnauthorizedError } from "../api/client";
+import { httpLogContext } from "../utils/httpLogContext";
 
 export type UseJournalMonthResult = {
   /** 기준 연·월에 속한 저널 일자 목록 (날짜 내림차순(웹 기본값 DESC와 동일)) */
@@ -63,7 +64,7 @@ export function useJournalMonth(yearMonth: string): UseJournalMonthResult {
       setView({ selection, days, loading: false, refreshing: false, error: null });
     } catch (e) {
       if (!isCurrent()) return;
-      if (!isUnauthorizedError(e)) console.error("[useJournalMonth] monthly journal load failed", { yearMonth: selection.period }, e);
+      if (!isUnauthorizedError(e)) console.error("[useJournalMonth] monthly journal load failed", httpLogContext(e));
       const error = e instanceof Error ? e.message : "불러오는 중 오류가 발생했습니다.";
       setView((before) => ({
         ...before,

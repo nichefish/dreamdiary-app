@@ -17,6 +17,7 @@ import { navigateToDailyHub } from "../navigation/dailyHub";
 import { colors } from "../theme/colors";
 import { displayTagsOf, type JournalEntry, type JournalThread } from "../types/journalDay";
 import { normalizeDateStr } from "../utils/date";
+import { httpLogContext } from "../utils/httpLogContext";
 import { buildResultListCopyText, copyDateLabel, htmlToPlainText } from "../utils/journalCopy";
 import { JournalTagChips } from "../components/journal/JournalTagChips";
 import { JournalCopyShareBar } from "../components/journal/JournalCopyShareBar";
@@ -167,7 +168,7 @@ export function ThreadResultScreen({ route, navigation }: Props) {
       if (isCurrent()) setThreadHeader({ threadId, data });
     } catch (reason: unknown) {
       if (isCurrent() && !isUnauthorizedError(reason)) {
-        console.warn("[ThreadResultScreen] thread detail load failed", { threadId }, reason);
+        console.warn("[ThreadResultScreen] thread detail load failed", httpLogContext(reason));
         setHeaderErrorThread(threadId);
       }
     }
@@ -186,7 +187,7 @@ export function ThreadResultScreen({ route, navigation }: Props) {
     } catch (reason: unknown) {
       if (!isCurrent()) return;
       if (!isUnauthorizedError(reason)) {
-        console.error("[ThreadResultScreen] thread entries load failed", { threadId }, reason);
+        console.error("[ThreadResultScreen] thread entries load failed", httpLogContext(reason));
       }
       if (isUnauthorizedError(reason)) setEntriesSnapshot(null);
       setEntriesFailure({ threadId, message: errorMessage(reason, "스레드 글 목록을 불러오지 못했습니다.") });

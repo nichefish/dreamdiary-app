@@ -3,6 +3,16 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const ts = require("typescript");
+const logContext = require("./helpers/httpLogContext.cjs");
+
+class FixtureApiError extends Error {
+  constructor(status) {
+    super("FIXTURE_PRIVATE_MESSAGE");
+    this.status = status;
+    this.body = "FIXTURE_PRIVATE_RESPONSE";
+    this.stack = "FIXTURE_PRIVATE_STACK";
+  }
+}
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 function fixture(screen, overrides, props = { navigation: {} }) {
@@ -26,7 +36,8 @@ function fixture(screen, overrides, props = { navigation: {} }) {
     "react/jsx-runtime": { jsx, jsxs: jsx }, "react-native": native,
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
     "@react-navigation/native": { useNavigation: () => ({}) },
-    "../api/client": { isUnauthorizedError: (e) => e.status === 401 },
+    "../utils/httpLogContext": logContext,
+    "../api/client": { ApiError: FixtureApiError, isUnauthorizedError: (e) => e.status === 401 },
     "../navigation/appMenu": { MENU_URL: {} }, "../navigation/threadResult": {}, "../theme/colors": { colors: {} },
     "../types/journalDay": {}, "../utils/date": {}, "../utils/journalCopy": {},
     "../components/navigation/AppMenu": {}, "../components/journal/JournalTagChips": {},
@@ -210,6 +221,27 @@ test("다음 페이지 실패 중 자동 이벤트를 막고 버튼으로만 한
   assert.deepEqual(h.calls.map(({ query }) => query.page), [0, 1, 1, 2, 0, 1]);
 });
 
+test("스레드 목록 실패 진단은 페이지와 확인된 HTTP 상태만 남긴다", async () => {
+  const h = threadScreen();
+  h.reply(0, [1]); await flush();
+  h.flat().onEndReached();
+  h.search("FIXTURE_PRIVATE_TITLE");
+  h.calls[1].reject(new FixtureApiError(502));
+  h.calls[2].reject(new FixtureApiError(503)); await flush();
+  h.search("FIXTURE_SECOND_TITLE");
+  h.reply(3, [2]); await flush();
+  h.flat().onEndReached();
+  h.calls[4].reject(new FixtureApiError(504)); await flush();
+  h.search("FIXTURE_THIRD_TITLE");
+  h.calls[5].reject(new Error("FIXTURE_PRIVATE_NETWORK")); await flush();
+  h.search("FIXTURE_FOURTH_TITLE");
+  h.calls[6].reject(new FixtureApiError(401)); await flush();
+  assert.deepEqual(h.errors, [
+    ["[ThreadListScreen] thread list load failed", { page: 0, status: 503 }],
+    ["[ThreadListScreen] thread list next page failed", { page: 1, status: 504 }],
+    ["[ThreadListScreen] thread list load failed", { page: 0 }]
+  ]);
+});
 
 /** 실제 결산 화면에서 새로고침·재시도 버튼과 각 요청의 상태를 확인한다. */
 function annualScreen() {
@@ -531,3 +563,26 @@ test("스레드 정보 대기 중 글 실패를 재시도하고 선택 정보 �
   assert.deepEqual(h.entries.map(({ id }) => id), [7, 7, 7, 7, 7]);
 });
 
+const testCases = [503, "503", 503.25, 600, 401, undefined];
+for (const status of testCases) {
+  test("thread result failures log operation and only a valid HTTP status: " + status, async () => {
+    const h = threadResultScreen();
+    h.headers[0].reject(new FixtureApiError(status));
+    h.entries[0].reject(new FixtureApiError(status));
+    await flush();
+    const context = status === 503 ? { status } : {};
+    assert.deepEqual(h.warnings, status === 401 ? [] : [["[ThreadResultScreen] thread detail load failed", context]]);
+    assert.deepEqual(h.errors, status === 401 ? [] : [["[ThreadResultScreen] thread entries load failed", context]]);
+    if (status !== 401) {
+      assert.ok(h.headerRetry());
+      assert.ok(h.retry());
+      h.headerRetry().props.onPress();
+      assert.equal(h.headers.length, 2);
+      assert.equal(h.entries.length, 1);
+      h.retry().props.onPress();
+      assert.equal(h.headers.length, 2);
+      assert.equal(h.entries.length, 2);
+    }
+    h.unmount();
+  });
+}

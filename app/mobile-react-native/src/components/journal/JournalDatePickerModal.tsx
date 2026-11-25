@@ -3,6 +3,7 @@ import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "rea
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getMonthlyJournalDays } from "../../api/journalDayApi";
 import { isUnauthorizedError } from "../../api/client";
+import { httpLogContext } from "../../utils/httpLogContext";
 import { dayHasEntries } from "../../types/journalDay";
 import { colors } from "../../theme/colors";
 import { getWeekStartDateStr, normalizeDateStr, toDateStr } from "../../utils/date";
@@ -145,7 +146,7 @@ export function JournalDatePickerModal({ visible, mode, value, onSelect, onClose
       if (mountedRef.current) setEntryCache((prev) => ({ ...prev, [ym]: dates }));
     } catch (e) {
       if (!isUnauthorizedError(e)) {
-        console.error("[JournalDatePickerModal] monthly entry markers load failed", { ym }, e);
+        console.error("[JournalDatePickerModal] monthly entry markers load failed", httpLogContext(e));
       }
       if (mountedRef.current) setErrorYms((prev) => ({ ...prev, [ym]: true }));
     } finally {

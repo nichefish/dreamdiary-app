@@ -13,6 +13,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { getJournalDayTagYears, searchEntries, searchJournalDaysByTag } from "../api/journalDayApi";
 import { getTagProfile } from "../api/tagApi";
 import { isUnauthorizedError } from "../api/client";
+import { httpLogContext } from "../utils/httpLogContext";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { navigateToDailyHub } from "../navigation/dailyHub";
 import type { TagResultKind } from "../navigation/tagResult";
@@ -131,7 +132,7 @@ export function TagResultScreen({ route, navigation }: Props) {
         if (alive) setProfile(profileText(p?.content));
       })
       .catch((e) => {
-        if (!isUnauthorizedError(e)) console.warn("[TagResultScreen] tag profile load failed", { tagId, kind }, e);
+        if (!isUnauthorizedError(e)) console.warn("[TagResultScreen] tag profile load failed", httpLogContext(e));
       });
     return () => {
       alive = false;
@@ -157,7 +158,7 @@ export function TagResultScreen({ route, navigation }: Props) {
     } catch (e) {
       if (sequence !== yearSequence.current) return;
       const unauthorized = isUnauthorizedError(e);
-      if (!unauthorized) console.warn("[TagResultScreen] day tag years load failed", { tagId }, e);
+      if (!unauthorized) console.warn("[TagResultScreen] day tag years load failed", httpLogContext(e));
       setYearCatalogFailed(!unauthorized);
       setYearSelection((prev) => prev ?? { value: current, provisional: true });
     } finally {
@@ -179,7 +180,7 @@ export function TagResultScreen({ route, navigation }: Props) {
       setDayResults(res.rsltList ?? []);
     } catch (e) {
       if (seq !== seqRef.current) return;
-      if (!isUnauthorizedError(e)) console.error("[TagResultScreen] day tag results load failed", { tagId, target }, e);
+      if (!isUnauthorizedError(e)) console.error("[TagResultScreen] day tag results load failed", httpLogContext(e));
       setError(errorMessage(e, "일자 목록을 불러오지 못했습니다."));
       if (!silent || isUnauthorizedError(e) || successfulScope.current !== scope) {
         successfulScope.current = null;
@@ -216,7 +217,7 @@ export function TagResultScreen({ route, navigation }: Props) {
         prev == null || (prev.value !== "all" && !ys.includes(prev.value)) ? { value: "all" } : prev);
     } catch (e) {
       if (seq !== seqRef.current) return;
-      if (!isUnauthorizedError(e)) console.error("[TagResultScreen] entry tag results load failed", { tagId, kind }, e);
+      if (!isUnauthorizedError(e)) console.error("[TagResultScreen] entry tag results load failed", httpLogContext(e));
       setError(errorMessage(e, "엔트리 목록을 불러오지 못했습니다."));
       if (!silent || isUnauthorizedError(e) || successfulScope.current !== entryScopeKey) {
         successfulScope.current = null;

@@ -5,6 +5,7 @@ import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { getJournalPeriodThreadSummary, type ThreadPeriodQuery } from "../../api/journalThreadApi";
 import { isUnauthorizedError } from "../../api/client";
+import { httpLogContext } from "../../utils/httpLogContext";
 import type { RootStackParamList } from "../../navigation/AppNavigator";
 import { openThreadResult } from "../../navigation/threadResult";
 import { colors } from "../../theme/colors";
@@ -78,7 +79,7 @@ export function JournalPeriodThreadPanel({ query, title, refreshRef }: JournalPe
       if (!mountedRef.current || seq !== seqRef.current) return;
       const unauthorized = isUnauthorizedError(e);
       if (!unauthorized) {
-        console.error("[JournalPeriodThreadPanel] period thread summary load failed", { query: target }, e);
+        console.error("[JournalPeriodThreadPanel] period thread summary load failed", httpLogContext(e));
       }
       setError(true);
       if (!keepPrevious || !silent || unauthorized) {

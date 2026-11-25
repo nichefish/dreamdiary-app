@@ -4,6 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { getJournalAnnual } from "../api/journalAnnualApi";
 import { isUnauthorizedError } from "../api/client";
+import { httpLogContext } from "../utils/httpLogContext";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { MENU_URL } from "../navigation/appMenu";
 import { colors } from "../theme/colors";
@@ -55,7 +56,7 @@ export function AnnualDetailScreen({ route }: Props) {
       if (seq !== seqRef.current) return;
       const unauthorized = isUnauthorizedError(e);
       if (unauthorized || !silent) setSnapshot(null);
-      if (!unauthorized) console.error("[AnnualDetailScreen] annual detail load failed", { yy }, e);
+      if (!unauthorized) console.error("[AnnualDetailScreen] annual detail load failed", httpLogContext(e, { yy }));
       setFailedYear(yy);
     } finally {
       if (seq === seqRef.current) {

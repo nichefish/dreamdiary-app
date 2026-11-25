@@ -3,6 +3,7 @@ import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { getWeeklyJournalDays } from "../api/journalDayApi";
 import type { JournalDay } from "../types/journalDay";
 import { isUnauthorizedError } from "../api/client";
+import { httpLogContext } from "../utils/httpLogContext";
 
 export type UseJournalWeekResult = {
   /** 주 시작일이 속한 주의 저널 일자 목록 (날짜 내림차순(웹 기본값 DESC와 동일)) */
@@ -64,7 +65,7 @@ export function useJournalWeek(weekStartDt: string): UseJournalWeekResult {
       setView({ selection, days, loading: false, refreshing: false, error: null });
     } catch (e) {
       if (!isCurrent()) return;
-      if (!isUnauthorizedError(e)) console.error("[useJournalWeek] weekly journal load failed", { weekStartDt: selection.period }, e);
+      if (!isUnauthorizedError(e)) console.error("[useJournalWeek] weekly journal load failed", httpLogContext(e));
       const error = e instanceof Error ? e.message : "불러오는 중 오류가 발생했습니다.";
       setView((before) => ({
         ...before,

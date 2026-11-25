@@ -21,7 +21,8 @@ import { buildResultListCopyText } from "../utils/journalCopy";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import type { TagResultKind } from "../navigation/tagResult";
 import type { DisplayTag, JournalEntry } from "../types/journalDay";
-import { isUnauthorizedError } from "../api/client";
+import { ApiError, isUnauthorizedError } from "../api/client";
+import { httpLogContext } from "../utils/httpLogContext";
 import { JournalTagChips } from "../components/journal/JournalTagChips";
 import { JournalCopyShareBar } from "../components/journal/JournalCopyShareBar";
 import { AppMenuButton } from "../components/navigation/AppMenu";
@@ -202,7 +203,7 @@ export function SearchScreen() {
       }
       failedKeys.push(source.key);
       if (!isUnauthorizedError(res.reason)) {
-        console.warn("[SearchScreen] tag catalog load failed", { catalog: source.key }, res.reason);
+        console.warn("[SearchScreen] tag catalog load failed", httpLogContext(res.reason, { catalog: source.key }));
       }
     });
     failedTagKeysRef.current = failedKeys;

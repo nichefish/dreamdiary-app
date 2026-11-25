@@ -26,6 +26,9 @@ function harness(overrides = {}) {
   const effects = [];
   const cleanups = [];
   const alerts = [];
+  const errors = [];
+  const warnings = [];
+  const notices = [];
   const calls = [];
   const cache = new Map();
   let now = 0;
@@ -67,7 +70,7 @@ function harness(overrides = {}) {
       performance: { now: () => now },
       setInterval: (callback) => { const id = ++nextTimer; timers.set(id, callback); return id; },
       clearInterval: (id) => timers.delete(id),
-      console: { warn() {}, info() {}, error() {} },
+      console: { warn: (...args) => warnings.push(args), info() {}, error: (...args) => errors.push(args) },
       require(name) {
         if (name === "react") return react;
         if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
@@ -82,7 +85,7 @@ function harness(overrides = {}) {
         if (name === "@react-navigation/native") return { usePreventRemove: (enabled, callback) => { prevent = { enabled, callback }; } };
         if (name.endsWith("/keepApi")) return api;
         if (name.endsWith("/client")) return { ApiError, isUnauthorizedError: (e) => e.status === 401 };
-        if (name.endsWith("/JournalCopyShareBar")) return { notifyBrief() {}, copyTextToClipboard() {}, shareText() {} };
+        if (name.endsWith("/JournalCopyShareBar")) return { notifyBrief: (message) => notices.push(message), copyTextToClipboard() {}, shareText() {} };
         if (!name.startsWith(".")) throw new Error("Unexpected dependency: " + name);
         const base = path.resolve(path.dirname(file), name);
         return load(fs.existsSync(base + ".ts") ? base + ".ts" : base + ".tsx");
@@ -92,7 +95,7 @@ function harness(overrides = {}) {
   }
   function render(fn, props) { current = fn; cursor = 0; if (!fibers.has(fn)) fibers.set(fn, []); return fn(props); }
   return {
-    load: (file) => load(path.resolve(__dirname, "../src", file)), render, api, calls, alerts,
+    load: (file) => load(path.resolve(__dirname, "../src", file)), render, api, calls, alerts, errors, warnings, notices, ApiError,
     advance(ms) { now += ms; for (const callback of [...timers.values()]) callback(); },
     timerCount: () => timers.size,
     effect() { for (const callback of effects.splice(0)) { const cleanup = callback(); if (typeof cleanup === "function") cleanups.push(cleanup); } },
@@ -115,6 +118,31 @@ async function controller(overrides) {
   await view().initialize(FIXTURE_DETAIL);
   return { h, view, saved };
 }
+
+test("편집 조회 로그에는 고정 작업명과 유효한 HTTP 상태만 남긴다", async () => {
+  const FIXTURE_PRIVATE = "FIXTURE_KEEP_PRIVATE_RESPONSE";
+  const failure = (status) => async () => {
+    throw Object.assign(new Error(FIXTURE_PRIVATE), { status, body: { content: FIXTURE_PRIVATE } });
+  };
+  const { h, view } = await controller({
+    getKeepProjects: failure(503),
+    getKeepPrefixOptions: failure(0),
+    getKeepTagCategoryMap: failure(422),
+    getKeepDetail: failure(502)
+  });
+  assert.ok(view().optionError);
+  view().patch({ title: "가상 수정 제목" });
+  await view().save(view().draft);
+  assert.equal(view().draft.title, "가상 수정 제목");
+  assert.match(view().error, /저장하지 않았습니다/);
+  assert.equal(h.calls.some((call) => call.name === "modifyKeep"), false);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.warnings)), [
+    ["[fixture] edit project options failed", { status: 503 }],
+    ["[fixture] edit prefix options failed", {}],
+    ["[fixture] edit tag options failed", { status: 422 }],
+    ["[fixture] edit pre-check failed", { status: 502 }]
+  ]);
+});
 
 test("선택지 재시도는 실패 종류만 읽고 활성 입력 및 정상 후보를 그대로 둔다", async () => {
   const pending = deferred();
@@ -473,6 +501,39 @@ test("목록 수정은 같은 통합 화면의 제목으로 들어가고 빠른 
   assert.match(source("screens/KeepHomeScreen.tsx"), /editField: "title"/);
   assert.doesNotMatch(source("screens/KeepHomeScreen.tsx"), /useKeepEditSheet|edit\.sheetProps/);
   assert.doesNotMatch(source("components/keep/KeepQuickAddSheet.tsx"), /KeepSheetInitial|const editing/);
+});
+
+test("Keep 상세 조회와 삭제 로그는 내용 대신 검증한 상태만 기록한다", async () => {
+  for (const status of [503, 0, 401]) {
+    let loadError;
+    const h = harness({ getKeepDetail: async () => { throw loadError; } });
+    loadError = Object.assign(new h.ApiError("FIXTURE_READ_MESSAGE", status), { body: "FIXTURE_PRIVATE_READ", stack: "FIXTURE_PRIVATE_STACK" });
+    const fn = h.load("screens/KeepDetailScreen.tsx").KeepDetailScreen;
+    const props = { route: { params: { id: FIXTURE_ID } }, navigation: { goBack() {}, dispatch() {} } };
+    const screen = () => h.render(fn, props);
+    screen(); h.effect(); await flush();
+    const expected = status === 401 ? [] : [[ "[KeepDetailScreen] keep detail load failed", ...(status === 503 ? [{ status }] : []) ]];
+    assert.equal(JSON.stringify(h.errors), JSON.stringify(expected));
+    if (status !== 401) assert.match(JSON.stringify(screen()), /FIXTURE_READ_MESSAGE/);
+
+    let deleteError;
+    const d = harness({ deleteKeep: async () => { throw deleteError; } });
+    deleteError = Object.assign(new d.ApiError("FIXTURE_DELETE_MESSAGE", status), { body: "FIXTURE_PRIVATE_DELETE", stack: "FIXTURE_PRIVATE_STACK" });
+    const df = d.load("screens/KeepDetailScreen.tsx").KeepDetailScreen;
+    const backs = [];
+    const render = () => d.render(df, { route: { params: { id: FIXTURE_ID, item: FIXTURE_DETAIL } },
+      navigation: { goBack() { backs.push(true); }, dispatch() {} } });
+    render(); d.effect(); await flush();
+    [...walk(render())].find((n) => n.props.accessibilityLabel === "Keep 삭제").props.onPress();
+    const dialog = [...walk(render())].find((n) => n.type?.name === "ChangeConfirmModal");
+    dialog.props.onShow(); d.advance(3000); dialog.props.onConfirm(); await flush();
+    assert.equal(d.calls.filter((c) => c.name === "deleteKeep").length, 1);
+    assert.equal(backs.length, 0);
+    assert.equal(JSON.stringify(d.errors), JSON.stringify(status === 401 ? [] : [
+      ["[KeepDetailScreen] delete failed", ...(status === 503 ? [{ status }] : [])]
+    ]));
+    if (status !== 401) assert.equal(d.notices.length, 1);
+  }
 });
 
 test("삭제 진행 중 나가기는 차단하고 성공 응답 뒤에는 목록으로 복귀", async () => {

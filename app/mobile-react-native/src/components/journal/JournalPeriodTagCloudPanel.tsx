@@ -5,6 +5,7 @@ import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { getJournalDayTagCloud, getJournalEntryTagCloud, type TagCloudItem, type TagCloudPeriod } from "../../api/tagApi";
 import { isUnauthorizedError } from "../../api/client";
+import { httpLogContext } from "../../utils/httpLogContext";
 import type { RootStackParamList } from "../../navigation/AppNavigator";
 import { openTagResult } from "../../navigation/tagResult";
 import { colors } from "../../theme/colors";
@@ -93,7 +94,7 @@ export function JournalPeriodTagCloudPanel({ period, title, refreshRef }: Journa
     const toState = (r: PromiseSettledResult<TagCloudItem[]>, id: SectionId): SectionState => {
       if (r.status === "fulfilled") return { tags: r.value, error: false };
       if (!isUnauthorizedError(r.reason)) {
-        console.error("[JournalPeriodTagCloudPanel] tag cloud load failed", { section: id, period: target }, r.reason);
+        console.error("[JournalPeriodTagCloudPanel] tag cloud load failed", httpLogContext(r.reason));
       }
       return { tags: [], error: true };
     };

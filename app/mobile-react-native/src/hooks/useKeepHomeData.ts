@@ -3,6 +3,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { createKeep, getKeepList, getKeepTagCategoryMap, getKeepPrefixOptions, getKeepProjects, getKeepTags, setKeepLifecycle, toggleKeepState } from "../api/keepApi";
 import { getKeepReminderList } from "../api/keepReminderApi";
 import { isUnauthorizedError } from "../api/client";
+import { httpLogContext } from "../utils/httpLogContext";
 import { keepLifecycleKeyOf, type KeepItem, type KeepProject, type KeepTagOption, type KeepPrefixOption, type KeepLifecycleKey, type KeepStateKey } from "../types/prospectiveKeep";
 import { normalizeExpireDt } from "../utils/keepExpire";
 import { notifyBrief } from "../components/journal/JournalCopyShareBar";
@@ -50,7 +51,7 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
     getKeepTagCategoryMap()
       .then((map) => { if (isCurrent()) setTagMap(map); })
       .catch((e: unknown) => {
-        if (isCurrent() && !isUnauthorizedError(e)) console.warn("[KeepHomeScreen] tag category map load failed", e);
+        if (isCurrent() && !isUnauthorizedError(e)) console.warn("[KeepHomeScreen] tag category map load failed", httpLogContext(e));
       });
   }, []);
 
@@ -106,7 +107,7 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
       setProjectsKnown(true);
     }, (e: unknown) => {
       if (!optionsCurrent()) return;
-      if (!isUnauthorizedError(e)) console.warn("[KeepHomeScreen] project list load failed", e);
+      if (!isUnauthorizedError(e)) console.warn("[KeepHomeScreen] project list load failed", httpLogContext(e));
       setProjectError(true);
       setProjectsKnown(true);
     });
@@ -114,14 +115,14 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
       if (optionsCurrent()) setServerTags(result);
     }, (e: unknown) => {
       if (!optionsCurrent()) return;
-      if (!isUnauthorizedError(e)) console.warn("[KeepHomeScreen] keep tag list load failed", e);
+      if (!isUnauthorizedError(e)) console.warn("[KeepHomeScreen] keep tag list load failed", httpLogContext(e));
       setServerTags((previous) => previous ?? null);
     });
     void getKeepPrefixOptions().then((result) => {
       if (optionsCurrent()) setServerPrefixes(result);
     }, (e: unknown) => {
       if (!optionsCurrent()) return;
-      if (!isUnauthorizedError(e)) console.warn("[KeepHomeScreen] keep prefix options load failed", e);
+      if (!isUnauthorizedError(e)) console.warn("[KeepHomeScreen] keep prefix options load failed", httpLogContext(e));
       setServerPrefixes((previous) => previous ?? null);
     });
     const [listRes] = await Promise.allSettled([listRequest]);
@@ -138,7 +139,7 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
     } else {
       const e: unknown = listRes.reason;
       if (!isUnauthorizedError(e)) {
-        console.error("[KeepHomeScreen] keep list load failed", { mode }, e);
+        console.error("[KeepHomeScreen] keep list load failed", httpLogContext(e));
         if (loadedRef.current) {
           if (mode === "refresh") notifyBrief("Keep 목록을 새로 고치지 못했습니다.");
         } else {

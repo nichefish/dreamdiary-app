@@ -13,7 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { getJournalThreadPage } from "../api/journalThreadApi";
-import { isUnauthorizedError } from "../api/client";
+import { ApiError, isUnauthorizedError } from "../api/client";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { MENU_URL } from "../navigation/appMenu";
 import { openThreadResult } from "../navigation/threadResult";
@@ -25,6 +25,12 @@ import { JournalTagChips } from "../components/journal/JournalTagChips";
 import { colorFromTextClass } from "../components/journal/journalTagStyle";
 import { LIFECYCLE_META } from "../components/journal/journalLifecycle";
 
+
+/** 실패 진단에는 페이지와 확인된 HTTP 상태만 남긴다. */
+function threadListFailureContext(page: number, error: unknown) {
+  const status = error instanceof ApiError ? error.status : undefined;
+  return status !== undefined && Number.isInteger(status) && status >= 100 && status <= 599 ? { page, status } : { page };
+}
 
 /** 한 번에 받을 스레드 수 (웹 목록은 10) */
 const PAGE_SIZE = 20;
@@ -122,7 +128,7 @@ export function ThreadListScreen() {
       setTotalElements(res.totalElements);
     } catch (e) {
       if (seq !== seqRef.current) return;
-      if (!isUnauthorizedError(e)) console.error("[ThreadListScreen] thread list load failed", { keyword: kw }, e);
+      if (!isUnauthorizedError(e)) console.error("[ThreadListScreen] thread list load failed", threadListFailureContext(0, e));
       setError("스레드 목록을 불러오지 못했습니다.");
       if (isUnauthorizedError(e)) {
         setThreads([]);
@@ -168,7 +174,7 @@ export function ThreadListScreen() {
         setError("스레드 목록을 불러오지 못했습니다.");
         return;
       }
-      console.error("[ThreadListScreen] thread list next page failed", { page: page + 1 }, e);
+      console.error("[ThreadListScreen] thread list next page failed", threadListFailureContext(page + 1, e));
       owner.failed = true;
       setMoreError(true);
     } finally {

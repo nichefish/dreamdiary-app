@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const ts = require("typescript");
+const logContext = require("./helpers/httpLogContext.cjs");
 
 const FIXTURE_OWNER = "Alice";
 const FIXTURE_OTHER = "Bob";
@@ -20,7 +21,7 @@ function load(relative, dependencies = {}, environment = {}, DateCtor = Date) {
   const module = { exports: {} };
   const logs = [];
   new Function("module", "exports", "require", "console", "process", "Date", compiled)(module, module.exports,
-    (name) => { if (name in dependencies) return dependencies[name]; throw new Error("Unexpected dependency: " + name); },
+    (name) => { if (name === "../utils/httpLogContext") return logContext; if (name in dependencies) return dependencies[name]; throw new Error("Unexpected dependency: " + name); },
     { info: (...args) => logs.push(args), warn: (...args) => logs.push(args), error: (...args) => logs.push(args) }, { env: environment }, DateCtor);
   return { api: module.exports, logs };
 }

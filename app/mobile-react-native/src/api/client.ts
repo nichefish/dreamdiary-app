@@ -213,7 +213,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         if (response.status === 401 || expectedErrorStatuses?.includes(response.status)) {
           console.info("[API] Expected error response", { path, status: response.status });
         } else {
-          console.error("[API] Request failed", { path, status: response.status, responseBody });
+          console.error("[API] Request failed", { path, status: response.status });
         }
         throw new ApiError(getResponseErrorMessage(responseBody, response.status), response.status, responseBody);
       }

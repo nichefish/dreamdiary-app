@@ -67,6 +67,7 @@ function harness(name, api) {
     react,
     "@react-navigation/native": { useFocusEffect: (fn) => { focusEffect = fn; }, useNavigation: () => navigation },
     "../api/journalDayApi": { [api]: request },
+    "../utils/httpLogContext": require("./helpers/httpLogContext.cjs"),
     "../api/client": { isUnauthorizedError: (error) => error.status === 401 },
   };
   const source = fs.readFileSync(path.join(__dirname, "..", "src", "hooks", name + ".ts"), "utf8");

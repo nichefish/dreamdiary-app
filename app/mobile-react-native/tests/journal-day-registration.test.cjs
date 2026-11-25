@@ -87,6 +87,7 @@ function hookHarness(request, lifecycle = false) {
     react,
     "@react-navigation/native": { useFocusEffect: lifecycle ? focusEffect : () => {}, useNavigation: () => navigation },
     "../api/journalDayApi": { getDailyJournalDay: request },
+    "../utils/httpLogContext": require("./helpers/httpLogContext.cjs"),
     "../api/client": { isUnauthorizedError: (e) => e.status === 401 },
     "../types/journalDay": loadModule("types/journalDay.ts", {})
   });

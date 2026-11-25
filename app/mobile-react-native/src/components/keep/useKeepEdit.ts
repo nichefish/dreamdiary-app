@@ -8,6 +8,7 @@ import { keepHasState, type KeepItem, type KeepPrefixOption, type KeepProject } 
 import { keepChangedSince, keepEditFailureMessage, keepEditDraft, copyKeepEditDraft, keepEditDraftChanged, keepEditPrefixOptions, keepEditProjectOptions } from "../../utils/keepEdit";
 import type { KeepQuickAddResult } from "../../utils/keepQuickAdd";
 import { keepDetailTags } from "../../utils/keepTags";
+import { httpLogContext } from "../../utils/httpLogContext";
 
 const EDIT_OPTION_KEYS = ["project", "prefix", "tag"] as const;
 type EditOptionKey = typeof EDIT_OPTION_KEYS[number];
@@ -77,7 +78,7 @@ export function useKeepEdit({ onSaved, onConflict, isBusy, logTag, screenId }: {
     const failed: EditOptionKey[] = [];
     for (const [name, result] of [["project", project], ["prefix", prefix], ["tag", tag]] as const) {
       if (result.status === "rejected" && !isUnauthorizedError(result.reason)) {
-        console.warn(`[${logTag}] edit ${name} options failed`, result.reason);
+        console.warn(`[${logTag}] edit ${name} options failed`, httpLogContext(result.reason));
         failed.push(name);
       }
     }
@@ -163,7 +164,7 @@ export function useKeepEdit({ onSaved, onConflict, isBusy, logTag, screenId }: {
         fresh = await getKeepDetail(base.id);
       } catch (e) {
         if (isUnauthorizedError(e)) return { ok: false, message: null };
-        console.warn(`[${logTag}] edit pre-check failed`, { id: base.id }, e);
+        console.warn(`[${logTag}] edit pre-check failed`, httpLogContext(e));
         return { ok: false, message: "Keep을 다시 확인하지 못해 저장하지 않았습니다. 잠시 후 다시 시도하세요." };
       }
       if (!mountedRef.current) return { ok: false, message: null };

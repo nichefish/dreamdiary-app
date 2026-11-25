@@ -19,6 +19,7 @@ import { colors } from "../theme/colors";
 import type { JournalDay } from "../types/journalDay";
 import { chapterEntries, dayHasEntries, dreamEntriesFromDay } from "../types/journalDay";
 import { isUnauthorizedError } from "../api/client";
+import { httpLogContext } from "../utils/httpLogContext";
 import { AppMenuButton } from "../components/navigation/AppMenu";
 
 // ─── 통계 집계 유틸 ──────────────────────────────────────────
@@ -90,7 +91,7 @@ export function ProfileScreen() {
     } catch (e) {
       if (request !== statsRequest.current) return;
       unauthorized = isUnauthorizedError(e);
-      if (!unauthorized) console.error("[ProfileScreen] monthly stats load failed", e);
+      if (!unauthorized) console.error("[ProfileScreen] monthly stats load failed", httpLogContext(e));
       if (unauthorized) lastStats.current = null;
       next = { ym, phase: "error", request, stats: unauthorized ? undefined : previous,
         message: e instanceof Error ? e.message : "이번 달 통계를 불러오지 못했습니다." };
