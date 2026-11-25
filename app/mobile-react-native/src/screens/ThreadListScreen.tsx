@@ -99,16 +99,23 @@ export function ThreadListScreen() {
   const [error, setError] = useState<string | null>(null);
   const [moreError, setMoreError] = useState(false);
   const seqRef = useRef(0);
+  const [pageGeneration, setPageGeneration] = useState(0);
+  /** 현재 첫 페이지의 커서와 진행 중인 다음 페이지를 한 소유자에 묶는다. */
+  const pageOwnerRef = useRef<{ seq: number; page: number; pending: boolean; failed: boolean } | null>(null);
 
   /** 첫 페이지 조회 (검색 제출·새로고침·재시도). 늦게 도착한 이전 응답은 버린다 */
   const loadFirst = useCallback(async (kw: string, silent = false) => {
     const seq = ++seqRef.current;
+    pageOwnerRef.current = null;
+    setLoadingMore(false);
     if (!silent) setLoading(true);
     setError(null);
     setMoreError(false);
     try {
       const res = await getJournalThreadPage({ page: 0, size: PAGE_SIZE, keyword: kw });
       if (seq !== seqRef.current) return;
+      pageOwnerRef.current = { seq, page: res.page, pending: false, failed: false };
+      setPageGeneration(seq);
       setThreads(res.content);
       setPage(res.page);
       setTotalPages(res.totalPages);
@@ -117,9 +124,11 @@ export function ThreadListScreen() {
       if (seq !== seqRef.current) return;
       if (!isUnauthorizedError(e)) console.error("[ThreadListScreen] thread list load failed", { keyword: kw }, e);
       setError("스레드 목록을 불러오지 못했습니다.");
-      setThreads([]);
-      setTotalElements(0);
-      setTotalPages(0);
+      if (isUnauthorizedError(e)) {
+        setThreads([]);
+        setTotalElements(0);
+        setTotalPages(0);
+      }
     } finally {
       if (seq === seqRef.current) {
         setLoading(false);
@@ -129,14 +138,18 @@ export function ThreadListScreen() {
   }, []);
 
   /** 다음 페이지 — 이미 받은 스레드는 다시 넣지 않는다 */
-  const loadMore = useCallback(async () => {
-    if (loading || loadingMore || refreshing || error != null || page + 1 >= totalPages) return;
-    const seq = seqRef.current;
+  const loadMore = useCallback(async (retry = false) => {
+    const owner = pageOwnerRef.current;
+    if (!owner || owner.seq !== pageGeneration || owner.page !== page || owner.pending || owner.failed !== retry
+      || loading || refreshing || error != null || page + 1 >= totalPages) return;
+    owner.pending = true;
+    owner.failed = false;
     setLoadingMore(true);
     setMoreError(false);
     try {
       const res = await getJournalThreadPage({ page: page + 1, size: PAGE_SIZE, keyword: submittedKeyword });
-      if (seq !== seqRef.current) return;
+      if (owner !== pageOwnerRef.current) return;
+      owner.page = res.page;
       setThreads((prev) => {
         const seen = new Set(prev.map((t) => t.id));
         return [...prev, ...res.content.filter((t) => !seen.has(t.id))];
@@ -145,30 +158,50 @@ export function ThreadListScreen() {
       setTotalPages(res.totalPages);
       setTotalElements(res.totalElements);
     } catch (e) {
-      if (seq !== seqRef.current) return;
-      if (!isUnauthorizedError(e)) console.error("[ThreadListScreen] thread list next page failed", { page: page + 1 }, e);
+      if (owner !== pageOwnerRef.current) return;
+      if (isUnauthorizedError(e)) {
+        pageOwnerRef.current = null;
+        setThreads([]);
+        setTotalElements(0);
+        setTotalPages(0);
+        setLoadingMore(false);
+        setError("스레드 목록을 불러오지 못했습니다.");
+        return;
+      }
+      console.error("[ThreadListScreen] thread list next page failed", { page: page + 1 }, e);
+      owner.failed = true;
       setMoreError(true);
     } finally {
-      setLoadingMore(false);
+      if (owner === pageOwnerRef.current) {
+        owner.pending = false;
+        setLoadingMore(false);
+      }
     }
-  }, [error, loading, loadingMore, page, refreshing, submittedKeyword, totalPages]);
+  }, [error, loading, page, pageGeneration, refreshing, submittedKeyword, totalPages]);
 
   useEffect(() => {
     void loadFirst("");
   }, [loadFirst]);
 
-  function submitSearch() {
-    const kw = keyword.trim();
-    setSubmittedKeyword(kw);
+  /** 검색 범위가 바뀌면 이전 범위의 행을 비워 첫 페이지 로딩을 표시한다. */
+  function applySearch(kw: string) {
+    if (kw !== submittedKeyword) {
+      setSubmittedKeyword(kw);
+      setThreads([]);
+      setTotalElements(0);
+      setTotalPages(0);
+      setRefreshing(false);
+    }
     void loadFirst(kw);
+  }
+
+  function submitSearch() {
+    applySearch(keyword.trim());
   }
 
   function clearInput() {
     setKeyword("");
-    if (submittedKeyword) {
-      setSubmittedKeyword("");
-      void loadFirst("");
-    }
+    if (submittedKeyword) applySearch("");
   }
 
   function onRefresh() {
@@ -226,7 +259,16 @@ export function ThreadListScreen() {
                 <Text style={styles.searchButtonText}>검색</Text>
               </Pressable>
             </View>
-            {!loading && error == null ? <Text style={styles.summary}>{summary}</Text> : null}
+            {threads.length > 0 || (!loading && error == null) ? <Text style={styles.summary}>{summary}</Text> : null}
+            {error != null && threads.length > 0 ? (
+              <View style={styles.stateBox}>
+                <Text style={styles.errorText}>{error}</Text>
+                <Text style={styles.errorText}>이전에 불러온 스레드를 표시합니다.</Text>
+                <Pressable accessibilityRole="button" onPress={() => { void loadFirst(submittedKeyword); }} style={styles.retryButton}>
+                  <Text style={styles.retryText}>다시 시도</Text>
+                </Pressable>
+              </View>
+            ) : null}
           </View>
         }
         ListEmptyComponent={
@@ -249,7 +291,7 @@ export function ThreadListScreen() {
           loadingMore ? (
             <ActivityIndicator style={styles.footer} color={colors.muted} />
           ) : moreError ? (
-            <Pressable accessibilityRole="button" onPress={() => { void loadMore(); }} style={styles.footer}>
+            <Pressable accessibilityRole="button" onPress={() => { void loadMore(true); }} style={styles.footer}>
               <Text style={styles.moreErrorText}>더 불러오지 못했습니다. 다시 시도 ›</Text>
             </Pressable>
           ) : null
