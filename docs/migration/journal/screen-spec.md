@@ -222,7 +222,7 @@
 | Modal | 컴포넌트 | 열리는 조건 |
 |-------|----------|-----------|
 | 저널 일자 등록/수정 | `JournalDayRegistModal.vue` | 일자 등록/수정 버튼 클릭 |
-| 저널 일자 상세 | `JournalDayDetailModal.vue` | 일자 행 클릭 |
+| 저널 일자 상세 | `JournalDayDetailModal.vue` | 일자 행 클릭. 최신 열기만 인증·조회 결과를 반영하며 닫으면 대기 중인 결과를 폐기한다. |
 | 일기/꿈/노트 등록/수정 | `JournalEntryRegistModal.vue` | 일기/꿈/노트 등록/수정 버튼 클릭 |
 | 챕터 등록 | `JournalChapterRegistModal.vue` | 챕터 등록 버튼 클릭 |
 | 리플렉션 등록 | `JournalReflectionRegistModal.vue` | 리플렉션 등록 버튼 클릭 |
