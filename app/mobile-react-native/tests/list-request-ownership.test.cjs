@@ -5,11 +5,13 @@ const path = require("node:path");
 const ts = require("typescript");
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
-function fixture(screen, overrides) {
+function fixture(screen, overrides, props = { navigation: {} }) {
   const jsx = (type, props) => ({ type, props });
   const states = [];
   let index = 0;
-  let mount;
+  const mounts = [];
+  const cleanups = [];
+  let mounted = false;
   const errors = [];
   const warnings = [];
   const native = { StyleSheet: { create: (styles) => styles } };
@@ -18,7 +20,8 @@ function fixture(screen, overrides) {
     react: {
       useState(value) { const i = index++; if (!(i in states)) states[i] = value; return [states[i], (v) => { states[i] = typeof v === "function" ? v(states[i]) : v; }]; },
       useRef(value) { const i = index++; if (!(i in states)) states[i] = { current: value }; return states[i]; },
-      useCallback: (fn) => fn, useEffect(fn) { mount ??= fn; }
+      useCallback: (fn) => fn, useMemo: (fn) => fn(),
+      useEffect(fn) { if (!mounted) mounts.push(fn); }
     },
     "react/jsx-runtime": { jsx, jsxs: jsx }, "react-native": native,
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
@@ -38,9 +41,11 @@ function fixture(screen, overrides) {
   new Function("require", "exports", "console", js)((name) => {
     assert.ok(name in deps, name); return deps[name];
   }, exports, { error: (...args) => errors.push(args), warn: (...args) => warnings.push(args) });
-  const render = () => { index = 0; return exports[screen]({ navigation: {} }); };
-  render(); mount();
-  return { render, errors, warnings };
+  const render = () => { index = 0; return exports[screen](props); };
+  render();
+  mounted = true;
+  cleanups.push(...mounts.map((fn) => fn()));
+  return { render, errors, warnings, unmount: () => cleanups.forEach((fn) => fn?.()) };
 }
 function nodes(tree) {
   return !tree || typeof tree !== "object" ? [] : [tree, ...[tree.props?.children].flat(Infinity).flatMap(nodes)];
@@ -336,3 +341,193 @@ test("현재 총계가 먼저 끝나도 목록 실패까지 당겨서 새로고�
   assert.equal(h.refresh().refreshing, false);
   assert.equal(h.shows("결산 목록을 불러오지 못했습니다."), true);
 });
+
+function threadResultScreen(title = "fixture route title") {
+  const headers = [];
+  const entries = [];
+  const pushes = [];
+  const enqueue = (target, id) => { const item = deferred(); target.push({ id, ...item }); return item.promise; };
+  const screen = fixture("ThreadResultScreen", {
+    "../api/journalThreadApi": {
+      getJournalThread: (id) => enqueue(headers, id), getJournalThreadEntries: (id) => enqueue(entries, id)
+    },
+    "../navigation/dailyHub": {},
+    "../types/journalDay": { displayTagsOf: () => [] },
+    "../utils/date": { normalizeDateStr: (s) => s },
+    "../utils/journalCopy": {
+      htmlToPlainText: (s) => s ?? "", copyDateLabel: (s) => s,
+      buildResultListCopyText: (header, rows) => [header, rows.map(({ entry }) => entry.id)]
+    },
+    "../components/journal/JournalCopyShareBar": { JournalCopyShareBar: "JournalCopyShareBar" },
+    "../components/journal/journalTagStyle": { colorFromTextClass: () => null },
+    "../components/journal/journalLifecycle": { LIFECYCLE_META: {} }
+  }, { navigation: { push: (...args) => pushes.push(args) }, route: { params: { threadId: 7, title } } });
+  const find = (predicate) => nodes(screen.render()).find(predicate);
+  return {
+    ...screen, headers, entries, pushes,
+    title: () => find((n) => n.props?.accessibilityRole === "header").props.children,
+    loading: () => Boolean(find((n) => n.type === "ActivityIndicator")),
+    card: () => find((n) => n.type?.name === "ThreadEntryCard"),
+    headerRetry: () => find((n) => n.type === "Pressable" && n.props.children?.props?.children === "스레드 정보 다시 시도"),
+    shows: (text) => Boolean(find((n) => n.type === "Text" && n.props.children === text)),
+    copy: () => find((n) => n.type === "JournalCopyShareBar")?.props,
+    refresh: () => find((n) => n.type === "ScrollView").props.refreshControl.props,
+    retry: () => find((n) => n.type === "Pressable" && n.props.children?.props?.children === "다시 시도")
+  };
+}
+
+const FIXTURE_THREAD_ENTRY = {
+  id: 71, stdrdDt: "2026-01-01", contentType: "JOURNAL_DREAM", reflectionList: [{ id: 72 }]
+};
+const FIXTURE_THREAD_HEADER = { title: "fixture enriched heading", prefix: { name: "fixture prefix" } };
+
+test("스레드 정보만 실패하면 소속 글을 열 수 있고 정보만 다시 조회한다", async () => {
+  const h = threadResultScreen();
+  h.entries[0].resolve([FIXTURE_THREAD_ENTRY]);
+  h.headers[0].reject(new Error("FIXTURE_HEADER_TIMEOUT")); await flush();
+  assert.ok(h.headerRetry());
+  h.card().props.onPress();
+  assert.equal(h.pushes[0][0], "EntryDetail");
+  h.headerRetry().props.onPress();
+  assert.equal(h.entries.length, 1);
+  h.headers[1].resolve({ ...FIXTURE_THREAD_HEADER, content: "FIXTURE_HEADER_BODY" }); await flush();
+  assert.equal(h.title(), FIXTURE_THREAD_HEADER.title);
+  assert.equal(h.shows("FIXTURE_HEADER_BODY"), true);
+  assert.equal(h.headerRetry(), undefined);
+  h.refresh().onRefresh();
+  h.entries[1].resolve([FIXTURE_THREAD_ENTRY]);
+  h.headers[2].reject(new Error("FIXTURE_REFRESH_TIMEOUT")); await flush();
+  assert.equal(h.shows("FIXTURE_HEADER_BODY"), true);
+  assert.ok(h.headerRetry());
+});
+
+test("늦은 헤더 실패와 401은 현재 성공 헤더에 별도 재시도를 붙이지 않는다", async () => {
+  const h = threadResultScreen();
+  h.refresh().onRefresh();
+  h.headers[1].resolve(FIXTURE_THREAD_HEADER);
+  h.entries[1].resolve([FIXTURE_THREAD_ENTRY]); await flush();
+  h.headers[0].reject(new Error("FIXTURE_STALE_HEADER")); await flush();
+  assert.equal(h.title(), FIXTURE_THREAD_HEADER.title);
+  assert.equal(h.headerRetry(), undefined);
+  h.refresh().onRefresh();
+  h.entries[2].resolve([FIXTURE_THREAD_ENTRY]);
+  h.headers[2].reject(Object.assign(new Error("FIXTURE_AUTH"), { status: 401 })); await flush();
+  assert.equal(h.headerRetry(), undefined);
+  assert.equal(h.warnings.length, 0);
+});
+
+test("스레드 정보가 대기해도 소속 글을 읽고 표시 제목으로 복사·공유한다", async () => {
+  const h = threadResultScreen();
+  h.entries[0].resolve([FIXTURE_THREAD_ENTRY]); await flush();
+  assert.equal(h.loading(), false);
+  assert.equal(h.title(), "fixture route title");
+  assert.equal(h.copy().shareTitle, "스레드 fixture route title");
+  assert.deepEqual(h.copy().buildText(), [["스레드: fixture route title", "소속 엔트리 1건 · 최신순"], [71]]);
+  h.card().props.onPress();
+  const [[name, { entry, isDream, loadThreads }]] = h.pushes;
+  assert.equal(name, "EntryDetail");
+  assert.deepEqual(entry.reflectionList, FIXTURE_THREAD_ENTRY.reflectionList);
+  assert.deepEqual(entry.threadList.map(({ threadId, threadTitle }) => [threadId, threadTitle]), [[7, "fixture route title"]]);
+  assert.equal(isDream, true);
+  assert.equal(loadThreads, true);
+  h.headers[0].resolve(FIXTURE_THREAD_HEADER); await flush();
+  assert.equal(h.title(), FIXTURE_THREAD_HEADER.title);
+  assert.equal(h.copy().buildText()[0][0], "스레드: [fixture prefix] fixture enriched heading");
+});
+
+test("스레드 정보가 먼저 와도 목록은 소속 글 응답을 기다린다", async () => {
+  const h = threadResultScreen("");
+  assert.equal(h.title(), "스레드");
+  h.headers[0].resolve(FIXTURE_THREAD_HEADER); await flush();
+  assert.equal(h.title(), FIXTURE_THREAD_HEADER.title);
+  assert.equal(h.loading(), true);
+  assert.equal(h.copy(), undefined);
+  h.entries[0].resolve([FIXTURE_THREAD_ENTRY]); await flush();
+  assert.equal(h.loading(), false);
+  assert.equal(h.card().props.entry.id, 71);
+});
+
+test("스레드 새로고침 중에는 기존 글만 남고 최신 성공 뒤 복사·공유가 돌아온다", async () => {
+  const h = threadResultScreen();
+  const FIXTURE_UPDATED_ENTRY = { ...FIXTURE_THREAD_ENTRY, id: 81 };
+  assert.equal(h.copy(), undefined);
+  h.entries[0].resolve([FIXTURE_THREAD_ENTRY]); await flush();
+  assert.deepEqual(h.copy().buildText()[1], [71]);
+
+  h.refresh().onRefresh();
+  assert.equal(h.card().props.entry.id, 71);
+  assert.equal(h.copy(), undefined);
+  h.refresh().onRefresh();
+  h.entries[1].resolve([{ ...FIXTURE_THREAD_ENTRY, id: 80 }]); await flush();
+  assert.equal(h.card().props.entry.id, 71);
+  assert.equal(h.refresh().refreshing, true);
+  assert.equal(h.copy(), undefined);
+
+  h.entries[2].resolve([FIXTURE_UPDATED_ENTRY]); await flush();
+  assert.deepEqual(h.copy().buildText()[1], [81]);
+  assert.equal(h.copy().shareTitle, "스레드 fixture route title");
+  h.refresh().onRefresh();
+  h.entries[3].resolve([]); await flush();
+  assert.equal(h.copy(), undefined);
+  assert.equal(h.card(), undefined);
+});
+
+test("DD-176 같은 스레드 실패에는 글과 건수를 유지하되 복사하지 않고 목록만 재시도한다", async () => {
+  const h = threadResultScreen();
+  h.entries[0].resolve([FIXTURE_THREAD_ENTRY]); await flush();
+  h.refresh().onRefresh();
+  h.entries[1].reject(new Error("fixture transient")); await flush();
+  assert.equal(h.card()?.props.entry.id, 71);
+  assert.equal(h.shows("소속 엔트리 1건"), true);
+  assert.equal(h.shows("이전에 불러온 스레드 글을 표시합니다."), true);
+  assert.equal(h.copy(), undefined);
+  h.retry().props.onPress();
+  assert.equal(h.headers.length, 2);
+  assert.equal(h.card()?.props.entry.id, 71);
+  assert.equal(h.copy(), undefined);
+  h.entries[2].resolve([{ ...FIXTURE_THREAD_ENTRY, id: 73 }]); await flush();
+  assert.deepEqual(h.copy().buildText()[1], [73]);
+  assert.equal(h.retry(), undefined);
+  h.refresh().onRefresh();
+  h.entries[3].reject(new FixtureApiError(401)); await flush();
+  assert.equal(h.card(), undefined);
+  assert.equal(h.copy(), undefined);
+});
+
+test("스레드 정보 대기 중 글 실패를 재시도하고 선택 정보 실패와 새로고침을 분리한다", async () => {
+  const h = threadResultScreen();
+  h.entries[0].reject(new Error("fixture entries failure")); await flush();
+  assert.equal(h.errors.length, 1);
+  assert.equal(h.copy(), undefined);
+  h.retry().props.onPress();
+  assert.equal(h.headers.length, 1);
+  h.headers[0].resolve(FIXTURE_THREAD_HEADER); await flush();
+  assert.equal(h.title(), FIXTURE_THREAD_HEADER.title);
+  assert.equal(h.copy(), undefined);
+  h.entries[1].resolve([FIXTURE_THREAD_ENTRY]); await flush();
+  assert.equal(h.warnings.length, 0);
+  assert.equal(h.card().props.entry.id, 71);
+  assert.deepEqual(h.copy().buildText()[1], [71]);
+
+  h.refresh().onRefresh();
+  h.headers[1].resolve(FIXTURE_THREAD_HEADER); await flush();
+  assert.equal(h.refresh().refreshing, true);
+  h.refresh().onRefresh();
+  h.entries[3].resolve([FIXTURE_THREAD_ENTRY]); await flush();
+  assert.equal(h.refresh().refreshing, false);
+  h.entries[2].reject(new Error("fixture obsolete")); await flush();
+  assert.equal(h.title(), FIXTURE_THREAD_HEADER.title);
+  assert.equal(h.errors.length, 1);
+  h.headers[2].reject(Object.assign(new Error("fixture unauthorized"), { status: 401 })); await flush();
+  assert.equal(h.title(), FIXTURE_THREAD_HEADER.title);
+  assert.equal(h.warnings.length, 0);
+  h.refresh().onRefresh();
+  h.unmount();
+  h.entries[4].reject(new Error("fixture unmounted"));
+  h.headers[3].reject(new Error("fixture unmounted")); await flush();
+  assert.equal(h.errors.length, 1);
+  assert.equal(h.warnings.length, 0);
+  assert.deepEqual(h.headers.map(({ id }) => id), [7, 7, 7, 7]);
+  assert.deepEqual(h.entries.map(({ id }) => id), [7, 7, 7, 7, 7]);
+});
+
