@@ -1,7 +1,11 @@
 /** 가상 식별자로 기능별 모달 소유권·인증·오류 전파 계약을 검증한다. */
+/** @vitest-environment happy-dom */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import axios from "axios";
+import { createApp, nextTick } from "vue";
+import FileGroupListModal from "../FileGroupListModal.vue";
+vi.mock("bootstrap", () => ({ Modal: class { show() {} hide() {} } }));
 import { assertAuthenticatedBeforeModal } from "@/shared/auth/sessionPing";
 vi.mock("axios", () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
 vi.mock("@/shared/auth/sessionPing", () => ({ assertAuthenticatedBeforeModal: vi.fn() }));
@@ -51,6 +55,39 @@ describe("분리된 모달 store 계약", () => {
     history.closeHistory();
     expect(history.historyWriteLocked).toBe(false);
   });
+  it("첨부 조회 오류와 정상 빈 화면을 구분하고 현재 그룹만 재시도한다", async () => {
+    const pinia = createPinia();
+    const files = useFileListModalStore(pinia);
+    const host = document.createElement("div");
+    const app = createApp(FileGroupListModal).use(pinia);
+    app.mount(host);
+    try {
+      const get = vi.mocked(axios.get);
+      get.mockRejectedValueOnce(new Error("FIXTURE_ATTACH_NETWORK"));
+      await files.openFileList("FIXTURE_GROUP_A");
+      expect(host.querySelector("[role=alert]")?.textContent).toContain("attach.modal.load.failure");
+      expect(host.textContent).not.toContain("attach.modal.empty");
+      let release!: (value: unknown) => void;
+      get.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+      const retry = host.querySelector<HTMLButtonElement>("[role=alert] button")!;
+      retry.click(); retry.click();
+      expect(get.mock.calls.map(([, config]) => config?.params.fileGroupId)).toEqual(["FIXTURE_GROUP_A", "FIXTURE_GROUP_A"]);
+      files.closeFileList();
+      get.mockResolvedValueOnce({ data: { rslt: false } });
+      await files.openFileList("FIXTURE_GROUP_B");
+      release({ data: { rslt: true, rsltList: [{ id: 7, orgnFileNm: "FIXTURE_STALE.TXT" }] } });
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(host.textContent).not.toContain("FIXTURE_STALE.TXT");
+      expect(host.querySelector("[role=alert]")).not.toBeNull();
+      get.mockResolvedValueOnce({ data: { rslt: true, rsltList: [] } });
+      host.querySelector<HTMLButtonElement>("[role=alert] button")!.click();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      await nextTick();
+      expect(host.textContent).toContain("attach.modal.empty");
+      expect(get.mock.calls.at(-1)?.[1]?.params.fileGroupId).toBe("FIXTURE_GROUP_B");
+    } finally { app.unmount(); }
+  });
+
   it("이력·파일 조회의 인증 만료는 전파하고 로딩을 종료한다", async () => {
     const history = useHistoryModalStore(), files = useFileListModalStore();
     vi.mocked(axios.get).mockRejectedValue(FIXTURE_AUTH_ERROR);

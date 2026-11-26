@@ -19,7 +19,11 @@
           </div>
           <!--end::로딩-->
           <!--begin::파일 목록 테이블-->
-          <table v-else class="table align-middle table-row-dashed fs-small gy-3 table-fixed hoverTable mb-3">
+          <div v-else-if="fileListStore.fileListOutcome === 'failed'" class="alert alert-warning" role="alert">
+            <p class="mb-2">{{ t('attach.modal.load.failure') }}</p>
+            <button type="button" class="btn btn-sm btn-light-primary" @click="retry">{{ t('attach.modal.load.retry') }}</button>
+          </div>
+          <table v-else-if="fileListStore.fileListOutcome === 'ready'" class="table align-middle table-row-dashed fs-small gy-3 table-fixed hoverTable mb-3">
             <tbody>
               <tr
                 v-for="file in fileListStore.fileList"
@@ -81,8 +85,14 @@ onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value);
     /* bootstrap 이벤트로 store 와 상태를 동기화한다 */
+    modalEl.value.addEventListener("hide.bs.modal", () => {
+      if (fileListStore.fileListOpen) fileListStore.closeFileList();
+    });
+    modalEl.value.addEventListener("shown.bs.modal", () => {
+      if (!fileListStore.fileListOpen) bsModal?.hide();
+    });
     modalEl.value.addEventListener("hidden.bs.modal", () => {
-      fileListStore.closeFileList();
+      if (fileListStore.fileListOpen) bsModal?.show();
     });
   }
 });
@@ -94,6 +104,11 @@ watch(
     else bsModal?.hide();
   }
 );
+
+function retry(): void {
+  // 세션 만료는 전역 인증 처리가 안내한다.
+  void fileListStore.retryFileList().catch(() => {});
+}
 
 function close(): void {
   fileListStore.closeFileList();

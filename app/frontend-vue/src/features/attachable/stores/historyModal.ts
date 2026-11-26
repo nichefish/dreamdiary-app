@@ -22,6 +22,8 @@ export const useHistoryModalStore = defineStore("historyModal", () => {
   const historyOpen = ref(false);
   /** 이력 로딩 여부 */
   const historyLoading = ref(false);
+  /** 현재 이력 조회 실패는 정상 빈 목록과 구별한다. */
+  const historyLoadFailed = ref(false);
   /** 이력 콘텐츠 타입 */
   const historyContentType = ref<string>("");
   /** 이력 대상 게시물 번호 */
@@ -32,6 +34,16 @@ export const useHistoryModalStore = defineStore("historyModal", () => {
   const historyList = ref<HistoryItem[]>([]);
   /** 이력 모달 쓰기 잠금 — 복원·삭제 UI 숨김 (읽기·복사·상세는 허용) */
   const historyWriteLocked = ref(false);
+  let historySequence = 0;
+  let loadedSequence = 0;
+  let visibleSequence = 0;
+
+  /** 열린 이력과 선택한 행이 여전히 현재 확인 대상인지 판정한다. */
+  function currentHistoryAction(historyId?: number | string): number | null {
+    if (!historyOpen.value || historyWriteLocked.value || historyLoading.value || loadedSequence !== historySequence) return null;
+    if (!historyList.value.length || (historyId != null && !historyList.value.some((row) => row.id === historyId))) return null;
+    return historySequence;
+  }
 
   /**
    * 이력 모달을 연다. API에서 이력 목록을 조회한다.
@@ -39,18 +51,36 @@ export const useHistoryModalStore = defineStore("historyModal", () => {
    * @param id - 게시물 번호
    */
   async function openHistory(contentType: string, id: number | string, options?: { writeLocked?: boolean }): Promise<void> {
-    if (!await assertAuthenticatedBeforeModal()) return;
+    const sequence = ++historySequence;
+    if (!await assertAuthenticatedBeforeModal() || sequence !== historySequence) return;
     historyWriteLocked.value = options?.writeLocked ?? false;
+    historyContentType.value = contentType;
+    historyPostId.value = id;
     historyOpen.value = true;
+    await loadHistory(contentType, id, sequence);
+  }
+
+  /** 현재 대상의 조회만 다시 보낸다. 대상·읽기 전용 상태를 유지한다. */
+  async function retryHistory(): Promise<void> {
+    if (!historyOpen.value || historyLoading.value || !historyLoadFailed.value || visibleSequence !== historySequence) return;
+    await loadHistory(historyContentType.value, historyPostId.value, ++historySequence);
+  }
+
+  async function loadHistory(contentType: string, id: number | string, sequence: number): Promise<void> {
+    visibleSequence = sequence;
     historyLoading.value = true;
+    historyLoadFailed.value = false;
     historyList.value = [];
     historyTriggeredAt.value = "";
     try {
       const res = await axios.get(`/api/history/${contentType}/${id}`);
-      if (!res.data?.rslt) return;
+      if (sequence !== historySequence) return;
+      if (res.data?.rslt !== true) {
+        historyLoadFailed.value = true;
+        return;
+      }
       const rsltObj: Record<string, unknown> = res.data.rsltObj ?? {};
-      historyContentType.value = contentType;
-      historyPostId.value = (rsltObj.id as number | string) ?? id;
+      loadedSequence = sequence;
       historyTriggeredAt.value = String(
         (rsltObj.historyTriggeredAt as string)
         ?? ((rsltObj.history as Record<string, unknown>)?.historyTriggeredAt as string)
@@ -60,16 +90,20 @@ export const useHistoryModalStore = defineStore("historyModal", () => {
         ? (rsltObj.historyList as HistoryItem[])
         : [];
     } catch (e: unknown) {
+      if (sequence !== historySequence) return;
       if (isAuthExpiredError(e)) throw e;
-      historyList.value = [];
+      historyLoadFailed.value = true;
     } finally {
-      historyLoading.value = false;
+      if (sequence === historySequence) historyLoading.value = false;
     }
   }
 
   /** 이력 모달을 닫는다. */
   function closeHistory(): void {
+    ++historySequence;
     historyOpen.value = false;
+    historyLoading.value = false;
+    historyLoadFailed.value = false;
     historyWriteLocked.value = false;
   }
 
@@ -94,12 +128,13 @@ export const useHistoryModalStore = defineStore("historyModal", () => {
    * @param historyId - 삭제할 이력 번호
    */
   async function deleteHistory(historyId: number | string): Promise<boolean> {
+    const sequence = historySequence;
     try {
       const res = await axios.delete(
         `/api/history/${historyContentType.value}/${historyPostId.value}/${historyId}`
       );
       const ok = res.data?.rslt === true;
-      if (ok) historyList.value = historyList.value.filter((item) => item.id !== historyId);
+      if (ok && sequence === historySequence) historyList.value = historyList.value.filter((item) => item.id !== historyId);
       return ok;
     } catch (e: unknown) {
       if (isAuthExpiredError(e)) throw e;
@@ -126,13 +161,16 @@ export const useHistoryModalStore = defineStore("historyModal", () => {
     // 이력
     historyOpen,
     historyLoading,
+    historyLoadFailed,
     historyContentType,
     historyPostId,
     historyTriggeredAt,
     historyList,
     historyWriteLocked,
     openHistory,
+    retryHistory,
     closeHistory,
+    currentHistoryAction,
     restoreHistory,
     deleteHistory,
     clearHistory,

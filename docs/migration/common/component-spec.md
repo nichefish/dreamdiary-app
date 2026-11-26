@@ -313,7 +313,7 @@ Vue SPA는 빌드가 성공했더라도 라우팅, 동적 import, 렌더링, 전
 |-----------------|----------|
 | 댓글 등록/수정 | `useCommentModalStore.openCommentRegist/openCommentModify` + `CommentRegistModal.vue` |
 | 댓글 목록 | `openCommentList` + `CommentListModal.vue` |
-| 이력 | `openHistory` + `HistoryModal.vue`. 각 이력 카드에 텍스트 복사 버튼 구현 완료 |
+| 이력 | `openHistory` + `HistoryModal.vue`. 조회 실패는 정상 빈 목록과 구분해 표시하고, 같은 대상의 이력 조회만 다시 시도할 수 있다. 각 이력 카드에 텍스트 복사 버튼 구현 완료 |
 | 관련글 추가 | `openRelated` + `RelatedContentAddModal.vue` — RELATED 직접 연결 ✓ |
 | 태그 목록 | `openTagList` + `JournalTagListModal.vue` |
 | 태그 프로필 | `openTagProfile` + `features/attachable/TagProfileModal.vue` (저널·Keep·게시판 공용. 저장 성공은 `@success(contentType)` 로만 알리고 화면 갱신은 마운트한 화면이 한다) |
@@ -361,6 +361,8 @@ Vue SPA는 빌드가 성공했더라도 라우팅, 동적 import, 렌더링, 전
 ✓ 관련 글 연결 모달은 `useRelatedContentModalStore` (`features/attachable/stores/relatedContentModal.ts`)가 상태·검색·선택·검증·저장을 소유한다. 엔트리의 관련 글 추가와 `RelatedContentAddModal`은 이 store를 직접 사용한다. 열기 전 인증 확인, 출처와 같은 대상 유형 기본값, 검색 실패와 빈 결과 구분, 자기 자신 연결 금지 및 저장 결과 계약을 유지한다. 전송을 시작한 저장은 이전 창을 닫아도 완료될 수 있지만, 그 응답은 새 창의 폼·잠금·안내·호스트 갱신에 관여하지 않는다.
 
 ✓ 댓글 등록/수정·목록은 `useCommentModalStore`, 이력 조회·복원·삭제는 `useHistoryModalStore`, 첨부파일 목록은 `useFileListModalStore`가 각 상태와 액션을 소유한다. 호출 화면과 모달은 전용 store에 직접 연결하며, 열기 전 인증 확인·닫기 초기화·이력 쓰기 잠금·인증 만료 오류 전파·호스트 갱신 책임을 유지한다. `CommentListItem`·`HistoryItem`·`FileRecord` 타입은 각 전용 store에서 제공한다.
+
+첨부파일 목록은 성공한 빈 응답만 첨부 없음으로 표시하며, 일시 조회 실패에는 현재 파일 그룹만 다시 시도한다. 닫힌 창과 이전 파일 그룹의 응답을 폐기한다.
 
 ✓ 태그 목록·프로필 호출자는 각 전용 store에 직접 연결한다. 개인·게시판 말머리 관리의 TEXT_CLASS_CD 선택지는 태그 프로필 store의 동일 상태와 최초 로드 함수를 공유한다. 상태·라이프사이클 액션은 HTTP 요청·결과 변환·인증 만료 전파를 담당하고 모달 상태와 호스트 갱신은 호출자가 소유한다.
 
