@@ -14,7 +14,7 @@
 | [`sdk-upgrade.md`](./sdk-upgrade.md) | Expo SDK 55 → 57 업그레이드 분석과 실행 기록 |
 | [`api-contract-audit.md`](./api-contract-audit.md) | 모바일 API 함수·타입과 백엔드·웹 호출부의 계약 감사 |
 | [`tagcloud-thread-port-plan.md`](./tagcloud-thread-port-plan.md) | 태그 클라우드·저널 스레드 모바일 포팅 계획과 진행 현황 |
-| [`keep-todo-plan.md`](./keep-todo-plan.md) | Keep 전수관리 → 모바일 할일(Keep) 화면 계획과 진행 현황 (2단계 첫 쓰기 기능, 2-0 읽기 전용 구현) |
+| [`keep-todo-plan.md`](./keep-todo-plan.md) | Keep 전수관리 → 모바일 할일(Keep) 화면 계획과 진행 현황 (2단계 첫 쓰기 기능, 2-0 조회 ~ 2-4 Project 변경·삭제 구현) |
 
 ---
 
@@ -59,7 +59,7 @@ Keep(`prospective`) 쓰기는 2단계의 첫 대상으로 따로 계획한다(§
 | 검색 태그 매칭 | 검색 탭에서 키워드를 검색하면 이름이 맞는 태그 칩을 엔트리 결과 위에 표시 | §4.4.1 |
 | 햄버거 메뉴 | 탭·메뉴 화면 헤더 왼쪽 `☰` → 왼쪽 드로어. 웹 사용자 사이드바 메뉴 전체(관리자 제외)를 같은 묶음·이름·순서로 표시 | §4.10 |
 | 저널 스레드 목록 · 저널 결산 | 햄버거 메뉴의 `저널 스레드`·`저널 결산`이 여는 읽기 전용 화면(`ThreadListScreen`, `AnnualListScreen` → `AnnualDetailScreen`). Keep 외 나머지 사용자 메뉴는 `준비 중` 화면 | §4.11~§4.13 |
-| Keep 전수관리 (조회·완료·라이프사이클·속성) | 햄버거 메뉴의 `Keep 전수관리`가 여는 `KeepHomeScreen`(Project 칩 · `진행/기한/종결` · 검색·필터 · 목록 복사) → `KeepDetailScreen`(전체 필드·본문·복사/공유). 목록에서 완료·라이프사이클 변경과 중요·요구 토글을 제공한다. 에뮬레이터에서도 아직 확인하지 않았다 | §4.14, §4.15 |
+| Keep 전수관리 (조회·완료·라이프사이클·속성·등록·수정·Project 변경·삭제) | 햄버거 메뉴의 `Keep 전수관리`가 여는 `KeepHomeScreen`(Project 칩 · `진행/기한/종결` · 검색·필터 · 목록 복사 · 빠른 추가) → `KeepDetailScreen`(읽기·편집 통합 화면: 전체 필드·본문·복사/공유·수정·Project 변경·삭제). 목록에서 완료·라이프사이클 변경과 중요·요구 토글을 제공한다. 빠른 추가 시트·기한 해석·제목 검사만 에뮬레이터에서 확인했고, 나머지는 확인하지 않았다 | §4.14, §4.15 |
 
 에뮬레이터(Android, Expo Go)에서는 햄버거 메뉴·스레드 목록·결산 목록/상세·`준비 중` 화면을 2026-10-06에 한 번 확인했다(§11). 실기기와 iOS는 확인하지 않았다.
 
@@ -127,7 +127,7 @@ Keep(`prospective`) 쓰기는 2단계의 첫 대상으로 따로 계획한다(§
 | 햄버거 메뉴 | 구현·미검증 | `AppMenuDrawer`(`src/components/navigation/AppMenu.tsx`)가 `GET /api/menus?mode=USER`의 사용자 메뉴를 웹 사이드바와 같은 묶음·이름·순서로 표시한다. 오늘·검색·나 탭 헤더와 메뉴 화면 헤더의 `☰`로 연다(§4.10). 에뮬레이터 확인만 했다. |
 | 저널 스레드 목록 | 구현·미검증 | `ThreadListScreen`이 `GET /api/journal/threads`(페이지, 제목 검색)로 스레드 목록을 보여 주고, 스레드를 누르면 스레드 글 목록(§4.9)을 연다(§4.11). |
 | 저널 결산 | 구현·미검증 | `AnnualListScreen`(`GET /api/journal/annuals`, `/annual/total`)과 `AnnualDetailScreen`(`GET /api/journal/annual/{yy}`)이 연간 결산 요약·리뷰를 읽기 전용으로 보여 준다(§4.12). |
-| Keep 전수관리 (조회·완료·라이프사이클·속성) | 구현·미검증 | `KeepHomeScreen`이 `GET /api/prospective/keeps?scope=all`·`/projects`·`/api/tags?contentType=PROSPECTIVE_KEEP`·`/api/my/prefixes/options?contentType=PROSPECTIVE_KEEP`로 Keep 목록을 Project 범위·`진행/기한/종결` 보기·검색·필터로 보여 주고, `KeepDetailScreen`이 `GET /api/prospective/keep/{id}`로 상세를 읽는다(§4.14, §4.15). `PUT /api/lifecycles`로 완료·라이프사이클을 설정하고 `POST /api/states`로 중요·요구를 토글한다. 에뮬레이터 미확인(§11). |
+| Keep 전수관리 (조회·완료·라이프사이클·속성·등록·수정·Project 변경·삭제) | 구현·미검증 | `KeepHomeScreen`이 `GET /api/prospective/keeps?scope=all`·`/projects`·`/api/tags?contentType=PROSPECTIVE_KEEP`·`/api/my/prefixes/options?contentType=PROSPECTIVE_KEEP`로 Keep 목록을 Project 범위·`진행/기한/종결` 보기·검색·필터로 보여 주고, `KeepDetailScreen`이 `GET /api/prospective/keep/{id}`로 상세를 읽는다(§4.14, §4.15). `PUT /api/lifecycles`로 완료·라이프사이클을 설정하고 `POST /api/states`로 중요·요구를 토글한다. 목록의 빠른 추가는 `POST /api/prospective/keeps`로 등록한다(§4.14). 통합 화면은 `POST /api/prospective/keep/{id}`로 전체 수정(소속 Project 포함)하고 `DELETE /api/prospective/keep/{id}`로 삭제한다(§4.15). 빠른 추가 시트·기한 해석·제목 검사는 에뮬레이터에서 확인했고, 실제 등록·수정·삭제는 미확인(§11). |
 | 저널 일자 등록 | ⚠ 구현·실기기 미검증 | 일별 보기에서 조회로 부재가 확인된 선택 날짜의 저널일자를 날짜·날씨 모달로 등록한다(§5.2.1). |
 
 ---
@@ -141,7 +141,7 @@ Keep(`prospective`) 쓰기는 2단계의 첫 대상으로 따로 계획한다(§
   └─ 메인 탭
        ├─ 오늘  : 날짜 조회 (일·주·월) + 기간 태그·스레드 + 복사·공유 ─┐
        ├─ 검색  : 키워드 검색 ─────────────────────────────────────┼─ 상세 읽기 (스택)
-       └─ 나    : 이번 달 통계 · 로그아웃                           │
+       └─ 나    : 이번 달 통계 · Keep 리마인드 · 로그아웃           │
      태그 패널·태그 칩·검색 태그 칩 ──→ 태그별 기록 (스택) ─ 날짜 헤더 → 오늘 탭 ┤
      스레드 섹션·스레드 칩 ──→ 스레드 글 목록 (스택) ──── 날짜 헤더 → 오늘 탭 ┘
 
@@ -157,7 +157,7 @@ Keep(`prospective`) 쓰기는 2단계의 첫 대상으로 따로 계획한다(§
 |---|---|---|---|
 | `Today` (기본 탭) | 오늘 📖 | `TodayScreen` | 날짜 조회 허브. 일·주·월 토글, 기간 태그 클라우드 패널, 기간 스레드 섹션, 복사·공유 바, 엔트리 목록 |
 | `Search` | 검색 🔍 | `SearchScreen` | 키워드 엔트리 검색 |
-| `Profile` | 나 👤 | `ProfileScreen` | 사용자 정보, 이번 달 통계, 로그아웃 |
+| `Profile` | 나 👤 | `ProfileScreen` | 사용자 정보, 이번 달 통계, Keep 리마인드 수신 상태, 로그아웃 |
 
 - 탭 바 선택 표시(`AppNavigator`의 `MainTabs`): 선택한 탭은 탭 항목 전체에 둥근 배경을 깐다 — `tabBarActiveBackgroundColor: colors.surface` + `tabBarItemStyle: { borderRadius: 14, marginHorizontal: 10, marginVertical: 4 }`. 선택 탭 라벨은 강조색(`colors.accent`, `tabBarActiveTintColor`)에 굵게(800), 비선택 탭은 아이콘 불투명도 0.4와 흐린 라벨(`colors.muted`)이다. 아이콘이 이모지라 tint 색이 먹지 않으므로 선택 강조는 항목 배경으로 한다. 아이콘 자체에 패딩·배경을 주면 탭 바의 고정 아이콘 영역에서 잘려 아이콘이 사라지므로 그렇게 하지 않는다.
 - 상세 읽기(`EntryDetail`), 태그별 기록(`TagResult`, 파라미터 `{ tagId, name, ctgr?, kind: "day" | "diary" | "dream" }`), 스레드 글 목록(`ThreadResult`, 파라미터 `{ threadId, title }`)은 루트 스택 화면이며 `slide_from_right`로 열린다. 태그별 기록은 `openTagResult`, 스레드 글 목록은 `openThreadResult`(`src/navigation/threadResult.ts`)가 `StackActions.push`로 열어, 같은 화면에서 다른 태그·스레드를 눌러도 새 화면이 쌓인다. 태그 ID가 숫자가 아니거나 이름이 비어 있으면, 스레드 ID가 숫자가 아니면 열지 않는다. `title`은 스레드 정보를 받기 전 임시 제목이다(비어 있어도 연다).
@@ -200,7 +200,7 @@ Keep(`prospective`) 쓰기는 2단계의 첫 대상으로 따로 계획한다(§
 
 ### 4.3 날짜 조회 (오늘 탭)
 
-날짜 조회 화면은 일별·주별·월별 보기와 기준 날짜 또는 기간 선택을 제공한다. 일·주·월 보기는 하나의 화면에서 `일 | 주 | 월` 토글로 전환하며, **일별 보기가 기본(주 보기)이다.**
+날짜 조회 화면은 일별·주별·월별 보기와 기준 날짜 또는 기간 선택을 제공한다. 일·주·월 보기는 하나의 화면에서 `일 | 주 | 월` 토글로 전환하며, **일별 보기가 기본이다.**
 
 각 보기는 서버가 반환한 날짜별 저널 구조를 유지하며, 사용자는 표시된 엔트리에서 상세 읽기로 진입할 수 있다. 세부 계약은 §5를 따른다.
 
@@ -304,6 +304,7 @@ Keep(`prospective`) 쓰기는 2단계의 첫 대상으로 따로 계획한다(§
 ### 4.6 나 (프로필)
 
 - 로그인 사용자 정보와 이번 달 통계(기록 일수·꿈·일기 수)를 표시한다. 집계 기준은 §6.5를 따른다.
+- 통계 아래 `Keep 리마인드` 카드에 수신 상태를 표시하고 오류·거부 시 `수신 상태 다시 확인`을 제공한다. 계약은 문서 끝 「Keep 서버 리마인드 수신 상태」를 따른다.
 - 통계 조회 실패는 통계 영역에만 표시하고 0으로 보정하지 않는다.
 - 로그아웃은 확인 대화상자(`정말 로그아웃 하시겠습니까?`)를 거친 뒤 실행하며, 인증 흐름이므로 조회 전용 경계와 충돌하지 않는다.
 
@@ -414,7 +415,7 @@ Keep(`prospective`) 쓰기는 2단계의 첫 대상으로 따로 계획한다(§
 | 저널 | 저널 일자 (`/app/journal/day/home`) | 오늘 탭으로 이동 (구현) |
 | 저널 | 저널 스레드 (`/app/journal/thread/list.do`) | 저널 스레드 목록 §4.11 (구현) |
 | 저널 | 저널 결산 (`/app/journal/annual/list.do`) | 저널 결산 목록 → 상세 §4.12 (구현) |
-| Keep | Keep 전수관리 (`/keep`) | Keep 목록 §4.14 → 상세 §4.15 (조회·목록 라이프사이클 변경 구현) |
+| Keep | Keep 전수관리 (`/keep`) | Keep 목록 §4.14 → 읽기·편집 통합 화면 §4.15 (조회·완료·라이프사이클·속성·빠른 추가·수정·Project 변경·삭제 구현) |
 | 일반게시판 | 서버가 주입한 게시판들(현재 `1`) | 준비 중 §4.13 |
 | 일정 | 일정 달력 (`/app/schedule/calendar.do`) | 준비 중 §4.13 |
 | (사용자) | 내 정보 (`/app/user/my/page.do`) | 웹 사이드바 숨김(`sidebar_visible_yn=N`)이라 표시하지 않는다. 나 탭이 같은 역할이다 |
@@ -462,11 +463,11 @@ Keep(`prospective`) 쓰기는 2단계의 첫 대상으로 따로 계획한다(§
 
 ### 4.14 Keep 전수관리 — 목록 (조회·라이프사이클·속성·빠른 추가 구현, 실기기 일부 확인)
 
-`KeepHomeScreen`(헤더 `Keep 전수관리`, `☰` 강조 = `Keep 전수관리`)은 웹 `Keep 전수관리`(`/keep`, `frontend-vue` `KeepPage.vue`)의 읽기 부분이다. 계획·웹 분석·API는 [`keep-todo-plan.md`](./keep-todo-plan.md)를 따른다.
+`KeepHomeScreen`(헤더 `Keep 전수관리`, `☰` 강조 = `Keep 전수관리`)은 웹 `Keep 전수관리`(`/keep`, `frontend-vue` `KeepPage.vue`)의 목록 화면이다. 조회와 목록 쓰기(완료·라이프사이클·중요/요구·빠른 추가)를 제공하고, 행은 읽기·편집 통합 화면(§4.15)을 연다. 계획·웹 분석·API는 [`keep-todo-plan.md`](./keep-todo-plan.md)를 따른다.
 
 - 조회: `getKeepList`(`GET /api/prospective/keeps?scope=all`, 페이지 없음, lifecycle 포함) + `getKeepProjects` + `getKeepTags` + `getKeepPrefixOptions`를 함께 보낸다. 목록이 실패하면 오류 문구 + `다시 시도`. 보조 목록 실패는 목록을 막지 않는다 — Project 실패는 칩 줄에 `Project 목록을 불러오지 못했습니다. 당겨서 다시 시도하세요.`, 태그·말머리 실패는 목록에 붙은 값으로 선택지를 만들고 필터 시트에 안내. 읽기 응답이 HTTP 200 + `rslt=false`면 서버 `message`로 오류 처리한다. 첫 진입 후 화면에 돌아올 때마다 조용히 다시 받고(목록 유지), 당겨서 새로고침. 늦게 도착한 응답은 버린다. 401은 공통 처리(§7.3)로 로그인 화면에 가며 화면 오류를 띄우지 않는다.
 - 목록 위(스크롤과 함께 움직임), 위에서부터:
-  - Project 칩(가로 스크롤): `미지정`(기본 선택) · `전체` · OPEN Project(서버 순서). 기본 선택은 웹 KeepPage와 같은 `미지정`이다(2026-10-12). Project 이동 시트도 `미지정`이 첫 줄이다. 고른 Project가 새로고침 후 OPEN 목록에 없으면 웹처럼 `미지정`으로 돌아간다.
+  - Project 칩(가로 스크롤): `미지정`(기본 선택) · `전체` · OPEN Project(서버 순서). 기본 선택은 웹 KeepPage와 같은 `미지정`이다(2026-10-12). 통합 화면(§4.15)의 Project 선택지도 `미지정`이 첫 줄이다. 고른 Project가 새로고침 후 OPEN 목록에 없으면 웹처럼 `미지정`으로 돌아간다.
   - Project 이름은 웹과 같이 `[말머리]이름`(예: `[게임]왕국건설스토리`, 공백 없음)이다. `keepProjectTitle`이 말머리를 붙이므로 칩·필터 조건 칩·행 `📁` 표기·상세·목록 복사·빠른 추가 Project 칩이 모두 같은 표기를 쓴다. 범위 칩에서는 말머리 부분만 서버 `textClass` 색(`colorFromTextClass`, 모르는 클래스면 칩 글자색)으로 칠한다. 칩 최대 폭은 180 → 220으로 늘렸고, 넘치면 꼬리를 말줄임한다(말머리는 앞이라 남는다). 말머리 선택·관리는 웹 Project 관리 모달에서만 한다(모바일은 표시만).
   - 보기 탭: `진행 N` · `기한 N` · `종결 N`(Project 범위와 필터를 적용한 건수).
     - 진행: 진행 중(OPEN·보류, 웹과 같이 보류도 진행 쪽). 웹 정렬과 같게 기한 오름차순, 기한 없는 항목은 아래에 서버 순서(`sortOrder` → `id`).
@@ -482,7 +483,7 @@ Keep(`prospective`) 쓰기는 2단계의 첫 대상으로 따로 계획한다(§
   - 태그 칩 `#[카테고리]이름`(일기 태그와 같은 색). 누르면 태그 필터를 걸거나 푼다(태그별 기록 화면으로 가지 않음).
   - `COLLAPSED` 상태는 표시 투영에서 제외한다. 진행 행의 왼쪽 드래그는 완료 버튼을 노출하고 `⋯`는 현재 라이프사이클을 표시하는 상태 메뉴를 연다.
 - 빈 상태: 조건이 걸렸거나 Project 범위가 `전체`가 아니면 `조건에 맞는 Keep이 없습니다.`, 아니면 보기별 문구(`진행 중인 Keep이 없습니다.` / `기한이 있는 진행 중 Keep이 없습니다.` / `종결된 Keep이 없습니다.`). 목록 끝 안내 `진행 중 행을 왼쪽으로 밀면 완료 버튼이 나타납니다. ⋯에서 상태를 변경합니다.`
-- 앱의 쓰기 지원 범위는 완료·라이프사이클·중요/요구 토글이다. 추가·편집·삭제·정렬·Project 관리의 범위는 `keep-todo-plan.md`를 따른다.
+- 목록의 쓰기 지원 범위는 완료·라이프사이클·중요/요구 토글과 빠른 추가다. 수정·소속 Project 변경·삭제는 통합 화면(§4.15)에서 제공한다. Keep 순서와 Project 자체의 등록·수정·삭제는 웹에서 관리한다. 단계별 범위는 `keep-todo-plan.md`를 따른다.
 
 **최근 완료 표시(✓ 구현, 실기기 미확인)**
 
@@ -510,7 +511,7 @@ Keep(`prospective`) 쓰기는 2단계의 첫 대상으로 따로 계획한다(§
 **빠른 추가 `KeepQuickAddSheet` (✓ 2-2B 구현, 에뮬레이터에서 시트·기한 해석·제목 검사 확인, 실제 등록은 미확인)**
 
 - 진입: 목록을 받은 뒤 오른쪽 아래 떠 있는 `+`(접근성 이름 `Keep 빠른 추가`). 첫 조회 중·목록 오류 상태에서는 숨긴다. 마지막 행이 가리지 않게 목록 아래 여백을 늘렸다.
-- 시트: 아래에서 올라오는 모달(키보드 회피). 헤더 `새 Keep` · `닫기`. 필드는 제목(필수, 1~100자, 열면 자동 포커스, 키보드 완료 키로 저장) · `일시 (자유 입력)`(최대 200자, 예시 `10/17,18 · 10/24,25 19:30`) · `기한 (일시에서 자동 추출)` · `말머리` 칩 · `태그`(기존 태그에서 선택) · `Project` 칩 · `★ 중요` 스위치. 태그는 웹 Keep 폼 자동완성과 같은 `GET /api/prospective/keep/tag/categories`(태그명 → 카테고리) 후보만 고른다: 검색칸이 이름·카테고리로 걸러 최대 30개 칩(`#[카테고리]이름`)을 보이고, 누르면 위 선택 칩(`… ✕`)으로 올라가며 다시 누르면 뺀다. 새 태그를 직접 입력하는 기능은 두지 않는다(웹은 새 태그마다 카테고리 프롬프트를 거치므로 웹에서 만든다). 후보는 시트를 열 때와 저장 성공 뒤 다시 받는다. 후보가 없으면 `고를 수 있는 태그가 없습니다. 새 태그는 웹에서 만듭니다.`. 말머리 칩은 `없음`(기본) + 활성 Keep 말머리(`GET /api/my/prefixes/options?contentType=PROSPECTIVE_KEEP`, 필터 시트와 같은 요청)이고 `[이름]`을 서버 `textClass` 색(`colorFromTextClass`, 선택 시 칩 글자색)으로 표시한다. 활성 말머리가 없으면 줄을 숨긴다. 저장 직전 고른 말머리가 선택지에서 빠졌으면 저장하지 않고 다시 고르게 한다. Project 칩은 `미지정` + OPEN Project이고, 기본값은 현재 Project 칩이다(`전체`·`미지정`이면 미지정, 웹 `openAdd`와 같음). 위치·본문은 받지 않으며 시트 아래에 `위치·본문·새 태그는 웹 편집에서 입력합니다.`를 표시한다. 말머리 칩 색도 `keepPrefixColor`.
+- 시트: 아래에서 올라오는 모달(키보드 회피). 헤더 `새 Keep` · `닫기`. 필드는 제목(필수, 1~100자, 열면 자동 포커스, 키보드 완료 키로 저장) · `일시 (자유 입력)`(최대 200자, 예시 `10/17,18 · 10/24,25 19:30`) · `기한 (일시에서 자동 추출)` · `말머리` 칩 · `태그`(기존 태그에서 선택) · `Project` 칩 · `★ 중요` 스위치. 태그는 웹 Keep 폼 자동완성과 같은 `GET /api/prospective/keep/tag/categories`(태그명 → 카테고리) 후보만 고른다: 검색칸이 이름·카테고리로 걸러 최대 30개 칩(`#[카테고리]이름`)을 보이고, 누르면 위 선택 칩(`… ✕`)으로 올라가며 다시 누르면 뺀다. 새 태그를 직접 입력하는 기능은 두지 않는다(웹은 새 태그마다 카테고리 프롬프트를 거치므로 웹에서 만든다). 후보는 시트를 열 때와 저장 성공 뒤 다시 받는다. 후보가 없으면 `고를 수 있는 태그가 없습니다. 새 태그는 웹에서 만듭니다.`. 말머리 칩은 `없음`(기본) + 활성 Keep 말머리(`GET /api/my/prefixes/options?contentType=PROSPECTIVE_KEEP`, 필터 시트와 같은 요청)이고 `[이름]`을 서버 `textClass` 색(`colorFromTextClass`, 선택 시 칩 글자색)으로 표시한다. 활성 말머리가 없으면 줄을 숨긴다. 저장 직전 고른 말머리가 선택지에서 빠졌으면 저장하지 않고 다시 고르게 한다. Project 칩은 `미지정` + OPEN Project이고, 기본값은 현재 Project 칩이다(`전체`·`미지정`이면 미지정, 웹 `openAdd`와 같음). 위치·본문은 받지 않으며 시트 아래에 `위치·본문은 등록 후 항목에서 편집합니다. 새 태그는 웹에서 만듭니다.`를 표시한다. 말머리 칩 색도 `keepPrefixColor`.
 - 기한: 일시를 고치면 `scanLastDate`가 찾은 가장 늦은 날짜(`yyyy-MM-dd`)로 기한 칸을 채운다. 기한 칸을 직접 고치거나 `비우기`를 누르면 그 뒤의 일시 수정은 기한을 덮어쓰지 않고, `기한 추출`로만 다시 뽑는다. 이는 웹 등록 모달의 "기한이 비었을 때만 자동으로 채움"과 같은 취지다. 웹은 처음 채운 뒤 입력 중 갱신이 멈추지만, 앱은 자동값인 동안 일시 입력을 계속 따라간다. 직접 입력은 웹 기한 규칙(`parseExpireDt`)을 따른다. `10/24`, `2026-10-24`, `26/10/24`를 받고, 년도를 생략하면 가장 가까운 해로 정한다. 웹은 읽기 전용 입력 + 달력이고, 앱은 새 의존성 없이 텍스트로 고친다.
 - 기한 안내: 기한이 있으면 `기한 YYYY-MM-DD · N일 남음`을 표시한다. 오늘이면 빨강 `오늘`, 지났으면 경고색 `N일 지남`이다. 기한이 없으면 `일시에서 찾은 날짜: … → 마지막 …` 또는 `일시에 날짜가 있으면 마지막 날을 기한으로 잡습니다.`를 표시한다. 해석할 수 없는 기한은 빨강 안내로 표시하고 저장을 막는다.
 - 저장(`저장` 또는 제목의 완료 키): 화면 검사(빈 제목 → `제목을 입력해 주세요.`, 100자·200자 초과, 해석 불가 기한)를 통과해야 요청한다. 저장 중에는 저장·닫기·배경 닫기·Android 뒤로를 잠그고 버튼에 진행 표시를 한다. `KeepHomeScreen`이 목록 쓰기와 같은 요청 잠금으로 ① `createKeep`(`POST /api/prospective/keeps`) 한 번, ② 중요를 켰으면 새 ID로 `toggleKeepState(IMPRTC)` 한 번, ③ Keep 목록 재조회를 순서대로 보낸다. 비멱등 요청은 자동 재전송하지 않는다.
@@ -738,7 +739,7 @@ Keep(`prospective`) 쓰기는 2단계의 첫 대상으로 따로 계획한다(§
 
 ## 6. 저널 API 계약
 
-### 6.1 모바일이 사용하는 조회 API
+### 6.1 모바일이 사용하는 API
 
 | 용도 | 요청 | 함수 (`src/api/` 기능별 모듈) |
 |---|---|---|
@@ -768,8 +769,16 @@ Keep(`prospective`) 쓰기는 2단계의 첫 대상으로 따로 계획한다(§
 | Keep Project 목록 (저널 외, 2-0) | `GET /api/prospective/projects` → `rsltList: ProspectiveProjectDto[]`(lifecycle 포함) | `getKeepProjects` |
 | Keep 태그 목록 (저널 외, 2-0) | `GET /api/tags?contentType=PROSPECTIVE_KEEP` → `rsltList: TagDto[]`(필터 선택지 순서) | `getKeepTags` |
 | Keep 말머리 선택지 (저널 외, 2-0) | `GET /api/my/prefixes/options?contentType=PROSPECTIVE_KEEP` → `rsltList: PrefixDto[]` | `getKeepPrefixOptions` |
+| Keep 태그 후보 (저널 외, 빠른 추가·수정) | `GET /api/prospective/keep/tag/categories` → `rsltMap: { 태그명: 카테고리[] }` | `getKeepTagCategoryMap` |
+| Keep 완료·라이프사이클 (저널 외, 2-1) | `PUT /api/lifecycles` (JSON `id`, `contentType=PROSPECTIVE_KEEP`, `lifecycleKey`) | `setKeepLifecycle` |
+| Keep 중요·요구 토글 (저널 외, 2-1) | `POST /api/states` | `toggleKeepState` |
+| Keep 등록 (저널 외, 2-2) | `POST /api/prospective/keeps` (multipart) → `rsltObj: ProspectiveKeepDto` | `createKeep` |
+| Keep 수정 · Project 변경 (저널 외, 2-3·2-4) | `POST /api/prospective/keep/{id}` (multipart 전체 재전송, §4.15) | `modifyKeep` |
+| Keep 삭제 (저널 외, 2-4) | `DELETE /api/prospective/keep/{id}` | `deleteKeep` |
+| Keep 리마인드 기기 등록·해제 (저널 외, 2-5) | `POST /api/prospective/keep/reminder-devices` · `DELETE /api/prospective/keep/reminder-devices/{deviceId}` | `registerKeepReminderDevice` · `unregisterKeepReminderDevice` |
+| Keep 리마인드 대상 (저널 외, 2-5) | `GET /api/prospective/keep/reminder-targets?localDate=&slot=MORNING\|EVENING` | `getKeepReminderList` |
 
-Keep 읽기 5개는 HTTP 200이어도 `rslt=false`면 `message`로 `ApiError`를 던진다(`assertReadOk`). Keep 완료·라이프사이클은 `PUT /api/lifecycles`로 설정하고 `setKeepLifecycle`이 업무 실패 응답을 검사한다. 중요·요구는 `POST /api/states`로 토글하고 `toggleKeepState`가 업무 실패 응답을 검사한다(§4.14).
+Keep 읽기 5개는 HTTP 200이어도 `rslt=false`면 `message`로 `ApiError`를 던진다(`assertReadOk`). Keep 완료·라이프사이클은 `PUT /api/lifecycles`로 설정하고 `setKeepLifecycle`이 업무 실패 응답을 검사한다. 중요·요구는 `POST /api/states`로 토글하고 `toggleKeepState`가 업무 실패 응답을 검사한다(§4.14). 등록·수정·삭제(`createKeep`·`modifyKeep`·`deleteKeep`)도 HTTP 200 + `rslt=false`를 서버 메시지로 실패 처리하며 비멱등 요청을 자동 재전송하지 않는다(§4.14, §4.15).
 
 월간 전용 태그 함수 `getJournalDayTags`·`getJournalEntryTags`는 `TagExploreScreen` 삭제와 함께 API 파사드에서 빠졌다.
 
