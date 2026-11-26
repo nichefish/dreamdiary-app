@@ -80,6 +80,7 @@ export const useJournalThreadStore = defineStore("journalThread", () => {
     detailOpen: detail.detailOpen,
     detailSurface: detail.detailSurface,
     detailEntries: detail.detailEntries,
+    detailCopyReady: detail.detailCopyReady,
     detailEntriesLoading: detail.detailEntriesLoading,
     detailEntriesError: detail.detailEntriesError,
     detailLoading: detail.detailLoading,

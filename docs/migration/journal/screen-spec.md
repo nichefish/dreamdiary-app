@@ -549,6 +549,8 @@
 | 관련글 추가 | `RelatedContentAddModal.vue` | 소속 엔트리 관련글 추가 |
 | 태그 프로필 | `TagProfileModal.vue` | 소속 엔트리 태그 설정 |
 
+스레드 본문 조회 실패는 해당 요청을 소유한 현재 상세에서만 알린다. 닫거나 다른 상세로 이동한 뒤 도착한 오류의 팝업은 표시하지 않는다.
+
 스레드 상세의 소속 엔트리·연관 스레드 조회 실패(`detailEntriesError` / `journal.thread.entries.load.failure`, `detailRelatedError` / `journal.thread.related.load.failure`)와 연관 스레드 피커 검색 실패(`pickerSearchError` / `journal.thread.related.picker.load.failure`)는 각각 정상 빈 목록·검색 0건과 구분하며, 실패 시 직전 성공 목록을 유지한다.
 
 `JournalThreadDetailModal.vue`의 제목·이력·수정·댓글 섹션(인라인 목록·등록·목록 모달 진입)·닫기 버튼과 `JournalThreadDetailPage.vue`의 상세 제목·이력·수정·목록 복귀 버튼은 현재 locale의 클라이언트 카탈로그를 사용한다. 상세 모달과 등록/수정 모달은 인증된 SPA의 `App.vue`에 각각 단일 마운트되어 주간·월간·일간·검색의 현재 화면을 유지한 채 전환하고, 스레드 목록과 `/thread/:id` 딥링크는 독립 상세 페이지를 사용한다. 두 상세 표면은 같은 `JournalThreadDetailContent`와 스토어 상세 SSOT를 사용한다. 상세 헤더에는 라이프사이클 배지·설정 드롭다운과, 목록과 동일한 소속 기간(`firstEntryDate`/`lastEntryDate`)을 표시한다. 문맥형 상세 모달의 수정 버튼은 route 이동 없이 같은 앱의 등록/수정 모달로 전환하고, 독립 상세의 수정 버튼은 같은 탭의 `/thread/:id/edit` 페이지로 이동한다. 두 편집 표면은 같은 `JournalThreadEditorForm`과 등록/수정 모델을 사용한다. 상세의 댓글 등록은 현재 화면 레이아웃에 마운트된 `CommentRegistModal`을 연다.

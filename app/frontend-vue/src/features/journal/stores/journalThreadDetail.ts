@@ -1,4 +1,4 @@
-import { computed, ref, type Ref } from "vue";
+import { computed, ref, shallowRef, type Ref } from "vue";
 import { apiGet, apiPost, apiDelete } from "@/shared/api/client";
 import { assertAuthenticatedBeforeModal } from "@/shared/auth/sessionPing";
 import { swalConfirm, swalAlert, swalRequestError, swalAjaxResult } from "@/shared/utils/swal";
@@ -35,8 +35,9 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
     if (!registOpen.value || !registModel.value) return false;
     return snapshotRegistModel(registModel.value) !== registInitialSnapshot.value;
   });
-  /** 등록/수정 처리 중 여부 */
-  const submitting = ref(false);
+  /** 현재 초안의 등록/수정 처리 중 여부 */
+  const writingModel = shallowRef<JournalThreadRegistModel | null>(null);
+  const submitting = computed(() => writingModel.value !== null && writingModel.value === registModel.value);
   /** 수정 전환 중 늦게 도착한 이전 응답을 폐기하기 위한 요청 토큰 */
   let registRequestToken = 0;
   /** 문맥형 상세에서 수정에 진입한 동안 보류한 상세 표면 */
@@ -58,6 +59,9 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
   const detailModel = ref<JournalThreadDto | null>(null);
   /** 스레드 상세 소속 엔트리 목록 */
   const detailEntries = ref<JournalEntryDto[]>([]);
+  const detailEntriesConfirmed = ref(false);
+  /** 정상 빈 목록도 복사할 수 있지만 대기·실패한 목록은 복사하지 않는다. */
+  const detailCopyReady = computed(() => detailOpen.value && !!detailModel.value?.id && detailEntriesConfirmed.value);
   /** 엔트리 목록 로딩 여부 */
   const detailEntriesLoading = ref(false);
   /** 소속 엔트리 목록 조회 실패 메시지 */
@@ -72,6 +76,9 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
   const detailRelatedError = ref<string | null>(null);
   /** 상세 전환 중 늦게 도착한 이전 응답을 폐기하기 위한 요청 토큰 */
   let detailRequestToken = 0;
+  let relatedRequestToken = 0;
+  /** 상세 갱신과 행 합성 토글은 같은 엔트리 목록의 최신 요청을 공유한다. */
+  let detailEntriesRequest = 0;
 
   // ---- 등록/수정 액션 ----
 
@@ -231,48 +238,57 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
   /**
    * 스레드 등록/수정 처리.
    * POST /api/journal/threads (신규) | POST /api/journal/threads/{id} (수정)
+   * @param mayClose 저장을 시작한 화면 방문이 아직 현재인지 확인한다.
    */
-  async function submitRegist(): Promise<boolean> {
-    if (!registModel.value) return false;
-    const wasModify = registModel.value.id != null;
-    submitting.value = true;
+  async function submitRegist(mayClose?: () => boolean): Promise<boolean> {
+    const model = registModel.value;
+    if (!model || submitting.value) return false;
+    const wasModify = model.id != null;
+    const fromModal = registSurface.value === "modal";
+    const ownsForm = () => registModel.value === model;
+    writingModel.value = model;
     try {
       const fd = new FormData();
-      if (registModel.value.id != null) fd.append("id", String(registModel.value.id));
-      fd.append("contentType", registModel.value.contentType ?? "JOURNAL_THREAD");
-      if (registModel.value.prefixId != null) {
-        fd.append("prefixId", String(registModel.value.prefixId));
+      if (model.id != null) fd.append("id", String(model.id));
+      fd.append("contentType", model.contentType ?? "JOURNAL_THREAD");
+      if (model.prefixId != null) {
+        fd.append("prefixId", String(model.prefixId));
       }
-      fd.append("title", registModel.value.title ?? "");
-      fd.append("content", registModel.value.content ?? "");
+      fd.append("title", model.title ?? "");
+      fd.append("content", model.content ?? "");
 
-      const url = registModel.value.id != null
-        ? `/api/journal/threads/${registModel.value.id}`
+      const url = model.id != null
+        ? `/api/journal/threads/${model.id}`
         : "/api/journal/threads";
       const res = await apiPost(url, fd, {
         headers: { "Content-Type": "multipart/form-data" },
       });
       if (res.rslt) {
-        closeRegist();
-        await swalAjaxResult({
-          rslt: true,
-          message: res.message,
-          successFallback: wasModify ? t("common.result.modified") : t("common.result.registered"),
-        });
+        const closeOrigin = ownsForm() && (!mayClose || mayClose());
+        if (closeOrigin) closeRegist();
+        if (!fromModal || closeOrigin) {
+          await swalAjaxResult({
+            rslt: true,
+            message: res.message,
+            successFallback: wasModify ? t("common.result.modified") : t("common.result.registered"),
+          });
+        }
         void fetchList(0);
         return true;
       }
-      void swalAjaxResult({
-        rslt: false,
-        message: res.message,
-        failureFallback: t("common.result.failure"),
-      });
+      if (!fromModal || ownsForm()) {
+        void swalAjaxResult({
+          rslt: false,
+          message: res.message,
+          failureFallback: t("common.result.failure"),
+        });
+      }
       return false;
     } catch (e: unknown) {
-      void swalRequestError(e);
+      if (!fromModal || ownsForm()) void swalRequestError(e);
       return false;
     } finally {
-      submitting.value = false;
+      if (writingModel.value === model) writingModel.value = null;
     }
   }
 
@@ -345,6 +361,20 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
     }
   }
 
+  /** 조회와 갱신은 같은 반복 쿼리 키로 연관 스레드를 전달한다. */
+  function readDetailEntries(id: number, relatedThreadIds: readonly number[]) {
+    const path = `/api/journal/threads/${id}/entries`;
+    if (relatedThreadIds.length === 0) return apiGet<JournalEntryDto>(path);
+    const params = new URLSearchParams();
+    for (const relatedId of relatedThreadIds) params.append("relatedThreadIds", String(relatedId));
+    return apiGet<JournalEntryDto>(path, { params });
+  }
+
+  function ownsDetailEntries(id: number, surfaceToken: number, entryRequest: number): boolean {
+    return detailOpen.value && detailModel.value?.id === id
+      && surfaceToken === detailRequestToken && entryRequest === detailEntriesRequest;
+  }
+
   /**
    * 스레드 상세 소속 엔트리를 조회한다.
    * relatedThreadIds가 있으면 해당 연관 스레드 엔트리까지 합성하여 조회한다.
@@ -354,17 +384,15 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
    * @param relatedThreadIds 뷰에 합성할 연관 스레드 ID 목록
    */
   async function fetchDetailEntries(id: number, requestToken: number, relatedThreadIds: number[] = []) {
+    if (requestToken !== detailRequestToken || !detailOpen.value || detailModel.value?.id !== id) return;
+    const entryRequest = ++detailEntriesRequest;
+    const isCurrent = () => ownsDetailEntries(id, requestToken, entryRequest);
+    detailEntriesConfirmed.value = false;
     detailEntriesLoading.value = true;
     detailEntriesError.value = null;
     try {
-      const params = new URLSearchParams();
-      for (const relatedThreadId of relatedThreadIds) {
-        params.append("relatedThreadIds", String(relatedThreadId));
-      }
-      const res = await apiGet<JournalEntryDto>(`/api/journal/threads/${id}/entries`, {
-        params: params.toString() ? params : undefined,
-      });
-      if (requestToken !== detailRequestToken || detailModel.value?.id !== id) {
+      const res = await readDetailEntries(id, relatedThreadIds);
+      if (!isCurrent()) {
         console.info("[journalThread] fetchDetailEntries discarded stale response", {
           id,
           requestToken,
@@ -374,13 +402,13 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
         return;
       }
       detailEntries.value = res.rsltList ?? [];
+      detailEntriesConfirmed.value = res.rslt === true;
     } catch (e: unknown) {
+      if (!isCurrent()) return;
       console.error("[journalThread] fetchDetailEntries failed", { id }, e);
-      if (requestToken === detailRequestToken) {
-        detailEntriesError.value = t("journal.thread.entries.load.failure");
-      }
+      detailEntriesError.value = t("journal.thread.entries.load.failure");
     } finally {
-      if (requestToken === detailRequestToken) detailEntriesLoading.value = false;
+      if (isCurrent()) detailEntriesLoading.value = false;
     }
   }
 
@@ -392,20 +420,31 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
    * @param id 스레드 ID
    */
   async function fetchRelatedThreads(id: number): Promise<void> {
+    if (!detailOpen.value || detailModel.value?.id !== id) return;
+    const visit = detailRequestToken;
+    const request = ++relatedRequestToken;
+    const isCurrent = () => detailOpen.value && detailModel.value?.id === id
+      && visit === detailRequestToken && request === relatedRequestToken;
     detailRelatedThreadsLoading.value = true;
     detailRelatedError.value = null;
     try {
       const res = await apiGet<RelatedContentItem>(`/api/related/JOURNAL_THREAD/${id}`);
+      if (!isCurrent()) return;
+      if (!res.rslt) {
+        detailRelatedError.value = t("journal.thread.related.load.failure");
+        return;
+      }
       detailRelatedThreads.value = res.rsltList ?? [];
       const aliveIds = new Set(
         detailRelatedThreads.value.map((r) => r.targetId).filter((tid): tid is number => tid != null),
       );
       detailIncludedRelatedThreadIds.value = detailIncludedRelatedThreadIds.value.filter((tid) => aliveIds.has(tid));
     } catch (e: unknown) {
+      if (!isCurrent()) return;
       console.error("[journalThread] fetchRelatedThreads failed", { id }, e);
       detailRelatedError.value = t("journal.thread.related.load.failure");
     } finally {
-      detailRelatedThreadsLoading.value = false;
+      if (isCurrent()) detailRelatedThreadsLoading.value = false;
     }
   }
 
@@ -499,6 +538,10 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
     detailSurface.value = surface;
     detailLoading.value = true;
     detailModel.value = null;
+    detailEntriesConfirmed.value = false;
+    detailRelatedThreads.value = [];
+    detailRelatedThreadsLoading.value = false;
+    detailRelatedError.value = null;
     try {
       const res = await apiGet<JournalThreadDto>(`/api/journal/threads/${id}`);
       if (requestToken !== detailRequestToken) {
@@ -526,11 +569,10 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
       return true;
     } catch (e: unknown) {
       console.error("[journalThread] loadDetail failed", { id, surface }, e);
-      if (requestToken === detailRequestToken) {
-        detailModel.value = null;
-        detailOpen.value = false;
-        detailSurface.value = null;
-      }
+      if (requestToken !== detailRequestToken) return false;
+      detailModel.value = null;
+      detailOpen.value = false;
+      detailSurface.value = null;
       void swalRequestError(e, t("journal.thread.detail.load.failure"));
       return false;
     } finally {
@@ -556,6 +598,7 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
     detailLoading.value = false;
     detailModel.value = null;
     detailEntries.value = [];
+    detailEntriesConfirmed.value = false;
     detailEntriesLoading.value = false;
     detailEntriesError.value = null;
     detailRelatedThreads.value = [];
@@ -582,17 +625,22 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
       return false;
     }
 
+    const surfaceToken = detailRequestToken;
+    const entryRequest = ++detailEntriesRequest;
+    detailEntriesConfirmed.value = false;
+    const relatedIds = [...detailIncludedRelatedThreadIds.value];
+    const ownsRequest = () => ownsDetailEntries(id, surfaceToken, entryRequest);
+    const isCurrent = () => {
+      const selected = detailIncludedRelatedThreadIds.value;
+      return ownsRequest() && selected.length === relatedIds.length
+        && selected.every((relatedId, index) => relatedId === relatedIds[index]);
+    };
     try {
       const [detailRes, entriesRes] = await Promise.all([
         apiGet<JournalThreadDto>(`/api/journal/threads/${id}`),
-        apiGet<JournalEntryDto>(`/api/journal/threads/${id}/entries`),
+        readDetailEntries(id, relatedIds),
       ]);
-      const refreshedDetail = detailRes.rsltObj;
-      if (!refreshedDetail) {
-        console.warn("[journalThread] refreshOpenDetail rejected empty detail", { id });
-        return false;
-      }
-      if (!detailOpen.value || detailModel.value?.id !== id) {
+      if (!isCurrent()) {
         console.info("[journalThread] refreshOpenDetail discarded stale response", {
           requestedId: id,
           currentId: detailModel.value?.id,
@@ -601,13 +649,22 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
         return false;
       }
 
+      const refreshedDetail = detailRes.rsltObj;
+      if (!refreshedDetail) {
+        console.warn("[journalThread] refreshOpenDetail rejected empty detail", { id });
+        return false;
+      }
       detailModel.value = refreshedDetail;
       detailEntries.value = entriesRes.rsltList ?? [];
+      detailEntriesConfirmed.value = entriesRes.rslt === true;
       return true;
     } catch (e: unknown) {
+      if (!isCurrent()) return false;
       console.error("[journalThread] refreshOpenDetail failed", { id }, e);
       void swalRequestError(e, t("journal.thread.detail.load.failure"));
       return false;
+    } finally {
+      if (ownsRequest()) detailEntriesLoading.value = false;
     }
   }
 
@@ -629,6 +686,7 @@ export function createJournalThreadDetail(deps: JournalThreadDetailDeps) {
     detailOpen,
     detailSurface,
     detailEntries,
+    detailCopyReady,
     detailEntriesLoading,
     detailEntriesError,
     detailLoading,

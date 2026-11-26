@@ -9,7 +9,7 @@
         <!--begin::복사 (split — 주 버튼=전체/해석 포함, ▾ 드롭다운=본문만/해석 제외)-->
         <div v-if="store.detailModel?.id" class="btn-group" role="group">
           <button
-            type="button"
+            type="button" :disabled="!copyAvailable"
             class="btn btn-sm btn-icon btn-light-primary copy-split-main"
             :title="hasThreadReflections ? t('journal.copy.full.tooltip') : t('common.copy')"
             @click="onCopy('full')"
@@ -17,7 +17,7 @@
             <i class="bi bi-copy"></i>
           </button>
           <button
-            type="button"
+            type="button" :disabled="!copyAvailable"
             class="btn btn-sm btn-light-primary copy-split-caret"
             data-kt-menu-trigger="click"
             data-kt-menu-placement="bottom-end"
@@ -27,7 +27,7 @@
           </button>
           <div
             class="menu menu-sub menu-sub-dropdown menu-column menu-rounded menu-gray-800 menu-state-bg-light-primary fw-semibold w-175px py-2"
-            data-kt-menu="true"
+            data-kt-menu="true" v-show="copyAvailable"
           >
             <div class="menu-item px-3 my-1 cursor-pointer">
               <div class="menu-link flex-stack px-3" @click="onCopy('no-pending')">
@@ -168,8 +168,11 @@ const hasThreadReflections = computed(() =>
   store.detailEntries.some((e) => (e.reflectionList?.length ?? 0) > 0),
 );
 
+const copyAvailable = computed(() => store.detailSurface === "page" && store.detailCopyReady);
+
 /** 스레드 제목 + 소속 엔트리를 클립보드에 복사한다. (mode: 전체·보류 제외·본문만) */
 function onCopy(mode: CopyReflectionMode = "full"): void {
+  if (!copyAvailable.value) return;
   void copyThreadDetail(store.detailModel, store.detailEntries, t, mode);
 }
 
