@@ -362,38 +362,60 @@ export function createJournalModalEntry(deps: JournalModalEntryDeps) {
   const entryViewLoading = ref(false);
   /** 엔트리 읽기 전용 표시 모델 */
   const entryViewModel = ref<JournalEntryDto | null>(null);
+  /** 최신 원문 선택 또는 닫기가 인증과 조회 결과를 소유한다. */
+  let entryViewSequence = 0;
 
   /**
    * 엔트리 읽기 전용 모달을 연다. 수정 폼이 아니라 목록과 동일한 markdownContent 본문을 보여 준다.
    * @param id - 엔트리 ID
    */
   async function openEntryView(id: number) {
-    if (!await assertAuthenticatedBeforeModal()) return;
+    const sequence = ++entryViewSequence;
+    const isCurrent = () => sequence === entryViewSequence;
+    if (entryViewOpen.value) {
+      entryViewModel.value = null;
+      entryViewLoading.value = true;
+    }
+    try {
+      const authenticated = await assertAuthenticatedBeforeModal();
+      if (!isCurrent()) return;
+      if (!authenticated) {
+        closeEntryView();
+        return;
+      }
+    } catch (e: unknown) {
+      if (!isCurrent()) return;
+      closeEntryView();
+      throw e;
+    }
     closeEntryRegist();
     entryViewOpen.value = true;
     entryViewLoading.value = true;
     entryViewModel.value = null;
     try {
       const res = await axios.get(`/api/journal/entry/${id}`);
+      if (!isCurrent()) return;
       const entry = res.data?.rsltObj as JournalEntryDto | undefined;
       if (!entry) {
-        entryViewOpen.value = false;
+        closeEntryView();
         return;
       }
       entryViewModel.value = entry;
     } catch (e: unknown) {
+      if (!isCurrent()) return;
       console.error("[journalModal] openEntryView failed", { entryId: id }, e);
-      entryViewModel.value = null;
-      entryViewOpen.value = false;
+      closeEntryView();
       void swalRequestError(e, t("journal.entry.view.load.failure"));
     } finally {
-      entryViewLoading.value = false;
+      if (isCurrent()) entryViewLoading.value = false;
     }
   }
 
-  /** 엔트리 읽기 전용 모달을 닫는다. */
+  /** 엔트리 읽기 전용 모달을 닫고 대기 중인 조회를 폐기한다. */
   function closeEntryView() {
+    ++entryViewSequence;
     entryViewOpen.value = false;
+    entryViewLoading.value = false;
     entryViewModel.value = null;
   }
 
