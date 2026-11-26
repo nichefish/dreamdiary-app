@@ -26,9 +26,11 @@
 
 ## Keep 목록 행 액션
 
-행 컨텍스트 메뉴는 수정·라이프사이클·Project 이동·상태·삭제를 제공한다. Project 탭과 필터로 행 구성이 바뀐 뒤에는 Keep ID 구성을 감시하고 Vue DOM 반영 후 `reinitMetronicAfterDom()`으로 메뉴를 재바인딩한다. 라이프사이클은 `OPEN`·`PENDING`과 `RESOLVED`·`FAILED`·`EXPIRED`·`DROPPED`를 구분하고 현재 단계를 표시한다. `EXPIRED`는 기한이 구속 조건이어서 놓친 항목, `DROPPED`는 기간을 늘려도 하지 않을 항목에 사용한다. 유효 기한이 없는 항목은 `EXPIRED`로 전이하지 않는다.
+행 컨텍스트 메뉴는 수정·라이프사이클·상태·말머리 변경·Project 이동·삭제를 제공한다. Project 탭과 필터로 행 구성이 바뀐 뒤에는 Keep ID 구성과 말머리 선택지 구성을 감시하고 Vue DOM 반영 후 `reinitMetronicAfterDom()`으로 메뉴를 재바인딩한다. 라이프사이클은 `OPEN`·`PENDING`과 `RESOLVED`·`FAILED`·`EXPIRED`·`DROPPED`를 구분하고 현재 단계를 표시한다. `EXPIRED`는 기한이 구속 조건이어서 놓친 항목, `DROPPED`는 기간을 늘려도 하지 않을 항목에 사용한다. 유효 기한이 없는 항목은 `EXPIRED`로 전이하지 않는다.
 
 라이프사이클은 `PUT /api/lifecycles`, 상태는 `POST /api/states`, 삭제는 `DELETE /api/prospective/keep/:id`를 사용하며 성공 후 전 범위 목록을 재조회한다. 라이프사이클 행이 없는 항목은 `OPEN`으로 본다. 상태의 `DEMANDED`(요구)·`IMPRTC`(중요)는 진행 단계가 아닌 다중 속성으로 행 컨텍스트 메뉴의 상태 서브메뉴에서 토글하며(서버 허용 집합 `AttachableContentStatePolicy`), 중요 별 아이콘은 표시 전용이다. 행 체크박스의 즉시 완료(`RESOLVED`)는 유지한다.
+
+✓ 행 메뉴의 `말머리 변경`은 `PATCH /api/prospective/keep/:id/prefix`(`{ prefixId }`, null은 해제)로 말머리 연결만 즉시 바꾸고 본문·태그·상태·라이프사이클·Project·유효 기한은 유지하며, 성공 후 전 범위 목록을 재조회한다. 서브메뉴는 `말머리 없음`과 `PROSPECTIVE_KEEP` 활성 개인 말머리(`[이름]`, 서버 색)를 표시하고 현재 선택에 체크를 둔다. 선택지에 없는 현재 비활성 말머리는 체크된 `[이름] (미사용)` 비활성 항목으로만 표시한다. 현재 선택과 같은 항목은 요청을 보내지 않는다. 활성 선택지와 현재 비활성 말머리가 모두 없으면 서브메뉴를 표시하지 않는다. 소유·활성 검증은 등록·수정과 같은 `PrefixContentService.applySelection` 계약을 따르며 서버 거부는 `prospective.keep.prefix.change.failure`(응답 메시지 우선)로 안내하고 목록을 재조회하지 않는다.
 
 저널 aside에서 Keep을 조작하는 진입·표시 계약은 [저널 인터랙션 스펙](../journal/interaction-spec.md)이 소유한다.
 

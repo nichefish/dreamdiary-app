@@ -197,6 +197,34 @@ public class ProspectiveKeepService
     }
 
     /**
+     * Keep의 다른 필드는 유지하고 말머리 연결만 변경한다.
+     * <p>
+     * 소유·활성 검증은 등록·수정과 같은 {@link PrefixContentService#applySelection} 계약을 쓴다.
+     * 현재 붙어 있는 비활성 말머리는 유지할 수 있고, 다른 비활성 말머리로의 신규 선택은 거부된다.
+     * </p>
+     *
+     * @param keepId Keep ID
+     * @param prefixId 선택할 말머리 ID (null 이면 선택 해제)
+     * @throws Exception 조회·검증·저장 실패 시
+     */
+    @Transactional
+    public void changePrefix(final Integer keepId, final Integer prefixId) throws Exception {
+        final ProspectiveKeepEntity keep = this.getSelf().getDtlEntity(keepId);
+        if (!AuthUtils.isCreatedBy(keep.getCreatedBy())) {
+            log.warn("Prospective Keep prefix change rejected: keepId={}, owner={}", keepId, keep.getCreatedBy());
+            throw new NotAuthorizedException("common.result.access-not-authorized");
+        }
+        prefixContentService.applySelection(
+                new BaseAttachableKey(keepId, ContentType.PROSPECTIVE_KEEP.key),
+                ContentType.PROSPECTIVE_KEEP.key,
+                prefixId
+        );
+        prospectiveKeepCacheEvictor.evictAfterCommit(keep.getCreatedBy(), keepId);
+        log.info("Prospective Keep prefix changed: keepId={}, prefixId={}, owner={}",
+                keepId, prefixId, keep.getCreatedBy());
+    }
+
+    /**
      * 선택한 말머리의 소유·활성 상태를 검증하고 prefix_content 연결을 반영한다.
      * <p>
      * attachable 정체성 키와 말머리 목록 Scope 모두 {@code PROSPECTIVE_KEEP} 를 쓴다.

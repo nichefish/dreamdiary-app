@@ -96,4 +96,6 @@ Keep 행의 컨텍스트 메뉴에서 Project 미지정과 Project 목록을 단
 
 ✓ 웹 Keep의 `useKeepProjection`은 Project·검색·말머리·태그·기한·중요 필터, 진행·최근 완료·종결 그룹과 정렬·펼침 상태·최근 완료 만료 타이머를 소유한다. 원본 목록은 `useKeepData`가 제공하고 화면이 투영에 전달한다. Project 모달·메뉴 재바인딩은 화면이 담당한다. 화면은 브라우저 복귀 이벤트를 투영 시계 갱신 함수에 연결하며, 투영 scope 종료 시 타이머와 감시가 해제된다.
 
-✓ `useKeepData`는 원본 Keep 목록·태그 클라우드·조회 오류와 상태/라이프사이클·Project 이동·삭제 요청 및 기존 성공 후 재조회를 소유한다. `useKeepProjects`는 연결 개수·Project 조회 오류·말머리/Project 재조회와 선택 Project 범위 조정을 담당한다. 화면은 등록/수정 모달과 Project 레이어·포커스·모달 종료 재조회·메뉴 재바인딩을 연결하며 기존 API 호출 순서·횟수를 유지한다.
+✓ `useKeepData`는 원본 Keep 목록·태그 클라우드·조회 오류와 상태/라이프사이클·말머리 변경·Project 이동·삭제 요청 및 기존 성공 후 재조회를 소유한다. `useKeepProjects`는 연결 개수·Project 조회 오류·말머리/Project 재조회와 선택 Project 범위 조정을 담당한다. 화면은 등록/수정 모달과 Project 레이어·포커스·모달 종료 재조회·메뉴 재바인딩을 연결하며 기존 API 호출 순서·횟수를 유지한다.
+
+✓ `keep/components/ProspectiveKeepPrefixMenu`는 Keep 행 컨텍스트 메뉴의 `말머리 변경` 서브메뉴다. `prefix`(현재 말머리)·`options`(`PROSPECTIVE_KEEP` 활성 개인 선택지)를 받아 `말머리 없음`과 선택지를 그리고, 표시 여부와 비활성 현재 말머리는 등록 모달과 같은 `resolveJournalPrefixField`로 계산한다. 현재와 다른 항목을 고를 때만 `change(prefixId | null)`를 emit하며 요청은 화면이 `useKeepData.changeKeepPrefix`로 보낸다. 진행·종결 행 모두 상태 서브메뉴와 `ProspectiveKeepProjectMoveMenu` 사이에 둔다.

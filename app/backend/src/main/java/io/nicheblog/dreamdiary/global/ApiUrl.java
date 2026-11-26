@@ -83,6 +83,7 @@ public interface ApiUrl {
     String PROSPECTIVE_KEEPS = Prefix.API + "/prospective/keeps";
     String PROSPECTIVE_KEEP = Prefix.API + "/prospective/keep/{id}";
     String PROSPECTIVE_KEEP_PROJECT = Prefix.API + "/prospective/keep/{id}/project";
+    String PROSPECTIVE_KEEP_PREFIX = Prefix.API + "/prospective/keep/{id}/prefix";
     String PROSPECTIVE_KEEP_TAG_CATEGORIES = Prefix.API + "/prospective/keep/tag/categories";
 
     /** Prospective Project */

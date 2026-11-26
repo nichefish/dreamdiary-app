@@ -223,6 +223,11 @@
                   </div>
                 </div>
                 <!--end::상태 서브메뉴-->
+                <ProspectiveKeepPrefixMenu
+                  :prefix="item.prefix"
+                  :options="prefixOptions"
+                  @change="changeKeepPrefix(item.id, $event)"
+                />
                 <ProspectiveKeepProjectMoveMenu
                   :project-id="item.projectId"
                   :projects="projectStore.projects"
@@ -373,6 +378,11 @@
                   </div>
                 </div>
                 <!--end::상태 서브메뉴-->
+                <ProspectiveKeepPrefixMenu
+                  :prefix="item.prefix"
+                  :options="prefixOptions"
+                  @change="changeKeepPrefix(item.id, $event)"
+                />
                 <ProspectiveKeepProjectMoveMenu
                   :project-id="item.projectId"
                   :projects="projectStore.projects"
@@ -470,8 +480,9 @@ import ProspectiveProjectTitle from "@/features/prospective/project/components/P
 import PersonalPrefixManageModal from "@/features/user/components/PersonalPrefixManageModal.vue";
 import { MODAL_BASE_Z, MODAL_STEP } from "@/shared/utils/overlayZIndex";
 import ProspectiveKeepProjectMoveMenu from "@/features/prospective/project/components/ProspectiveKeepProjectMoveMenu.vue";
+import ProspectiveKeepPrefixMenu from "@/features/prospective/keep/components/ProspectiveKeepPrefixMenu.vue";
 
-const { list, error, tagCloud, tagCloudLoading, tagCloudError, fetchList, fetchTagCloud, toggleState, moveKeepProject, setLifecycle, completeKeep, deleteKeep } = useKeepData();
+const { list, error, tagCloud, tagCloudLoading, tagCloudError, fetchList, fetchTagCloud, toggleState, moveKeepProject, changeKeepPrefix, setLifecycle, completeKeep, deleteKeep } = useKeepData();
 const { selectedProjectScope, keyword, filterPrefixId, filterTagId, filterOverdue, filterImportant, filtered, byExpireDtAsc, openItems, completionNow, showAllRecent, recentItems, visibleRecentItems, resolvedItems, terminalSplit, showOlderTerminal, visibleTerminalItems, olderTerminalMoreLabel, terminalGroups, refreshCompletionClock, isOverdueOpen, lifecycleKeyOf, TERMINAL_KEYS, hasState } = useKeepProjection(list);
 const { projectStore, personalPrefixOptionsStore, projectError, projectKeepCounts, refreshProjectPrefixes, handleProjectPrefixesChanged, handleProjectsChanged } = useKeepProjects(list, selectedProjectScope, fetchList);
 const { t } = useLocaleStore();
@@ -495,11 +506,13 @@ const prefixOptions = computed(() => personalPrefixOptionsStore.optionsFor(PREFI
  * 화면에 실제 렌더되는 Keep 행 구성.
  * Project 탭·말머리·태그·검색어·기한 필터와 라이프사이클 그룹 이동이 행 DOM을 교체하므로,
  * 이 구성을 기준으로 Metronic 메뉴를 재바인딩한다.
+ * 말머리 변경 서브메뉴는 선택지 유무에 따라 렌더되므로, 목록보다 늦게 도착하는 선택지 구성도 포함한다.
  */
 const renderedKeepRowSignature = computed(() => [
   openItems.value.map((item) => item.id).join(","),
   visibleRecentItems.value.map((item) => item.id).join(","),
   resolvedItems.value.map((item) => item.id).join(","),
+  prefixOptions.value.map((prefix) => prefix.id).join(","),
 ].join("|"));
 
 /**

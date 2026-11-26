@@ -59,6 +59,25 @@ async function moveKeepProject(id: number, projectId: number | null): Promise<vo
 
 
 /**
+ * Keep의 다른 필드는 유지하고 말머리 연결만 즉시 변경한다 (PATCH /api/prospective/keep/:id/prefix).
+ * prefixId null 은 말머리 선택 해제다. 성공 시 목록을 재조회한다.
+ */
+async function changeKeepPrefix(id: number, prefixId: number | null): Promise<void> {
+  try {
+    const res = await axios.patch(`/api/prospective/keep/${id}/prefix`, { prefixId });
+    if (res.data?.rslt === true) {
+      void fetchList();
+    } else {
+      void swalAlert(res.data?.message ?? t("prospective.keep.prefix.change.failure"));
+    }
+  } catch (error: unknown) {
+    console.error("[keep] prefix change failed", { id, prefixId }, error);
+    void swalRequestError(error);
+  }
+}
+
+
+/**
  * 전 범위 목록 조회 (GET /api/prospective/keeps?scope=all).
  * 미해결·완료를 함께 받아 클라이언트에서 그룹·검색 투영한다.
  */
@@ -136,5 +155,5 @@ async function deleteKeep(id: number): Promise<void> {
     void swalRequestError(e);
   }
 }
- return { list, error, tagCloud, tagCloudLoading, tagCloudError, fetchList, fetchTagCloud, toggleState, moveKeepProject, setLifecycle, completeKeep, deleteKeep };
+ return { list, error, tagCloud, tagCloudLoading, tagCloudError, fetchList, fetchTagCloud, toggleState, moveKeepProject, changeKeepPrefix, setLifecycle, completeKeep, deleteKeep };
 }

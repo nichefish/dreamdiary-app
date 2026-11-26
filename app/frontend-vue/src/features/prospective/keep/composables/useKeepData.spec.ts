@@ -33,6 +33,17 @@ describe("웹 Keep 조회·쓰기와 Project 연결", () => {
     expect(axios.post).toHaveBeenCalledWith("/api/states", { id: FIXTURE_ID, contentType: "PROSPECTIVE_KEEP", stateKey: "IMPRTC" });
     expect(axios.patch).toHaveBeenCalledWith(`/api/prospective/keep/${FIXTURE_ID}/project`, { projectId: FIXTURE_PROJECT_ID });
   });
+  it("말머리 변경·해제는 말머리 경로만 PATCH 하고 성공마다 목록을 한 번 조회하며 거부는 재조회하지 않는다", async () => {
+    const data = useKeepData();
+    vi.mocked(axios.patch).mockResolvedValueOnce({ data: { rslt: true } }).mockResolvedValueOnce({ data: { rslt: true } });
+    await data.changeKeepPrefix(FIXTURE_ID, 7); await data.changeKeepPrefix(FIXTURE_ID, null);
+    expect(axios.patch).toHaveBeenNthCalledWith(1, `/api/prospective/keep/${FIXTURE_ID}/prefix`, { prefixId: 7 });
+    expect(axios.patch).toHaveBeenNthCalledWith(2, `/api/prospective/keep/${FIXTURE_ID}/prefix`, { prefixId: null });
+    expect(axios.get).toHaveBeenCalledTimes(2);
+    vi.mocked(axios.patch).mockResolvedValueOnce({ data: { rslt: false } });
+    await data.changeKeepPrefix(FIXTURE_ID, 7);
+    expect(swalAlert).toHaveBeenCalledWith("prospective.keep.prefix.change.failure"); expect(axios.get).toHaveBeenCalledTimes(2);
+  });
   it("쓰기 거부·오류와 삭제 취소는 목록을 재조회하지 않는다", async () => {
     const data = useKeepData();
     vi.mocked(axios.put).mockResolvedValueOnce({ data: { rslt: false, message: "fixture rejected" } });
