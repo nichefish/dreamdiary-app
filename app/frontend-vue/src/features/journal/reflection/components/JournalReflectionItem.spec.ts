@@ -73,6 +73,64 @@ describe("Reflection 저장된 표시 선호와 완료 전환", () => {
   }
   async function flushUi() { await new Promise((resolve) => setTimeout(resolve, 0)); await nextTick(); }
 
+  it.each(["unavailable", "denied", "success"])("DD-183 리플렉션 현재 원문의 복사 형식을 유지한다: %s", async mode => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    if (mode === "denied") writeText.mockRejectedValueOnce(new Error("FIXTURE_PRIVATE_CLIPBOARD_ERROR"));
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: mode === "unavailable" ? undefined : { writeText } });
+    try {
+      reflection.value = {
+        ...fixture(), content: "<p>((가상 원문)) &amp; &amp;lt;em&amp;gt;</p><p>둘째 문단</p>",
+        markdownContent: "<p>FIXTURE_DERIVED_RENDER</p>",
+      };
+      await mount();
+      el.querySelector<HTMLButtonElement>('button[title="common.copy"]')!.click();
+      await flushUi();
+      const expected = "2026-01-05 (journal.weekday.mon)\n((가상 원문)) & <em>\n\n둘째 문단";
+      expect(resultError).toHaveBeenCalledOnce();
+      const options = resultError.mock.calls[0][0];
+      if (mode === "success") {
+        expect(options).toEqual({ icon: "success", text: "common.copy.success" });
+        expect(writeText).toHaveBeenCalledWith(expected);
+      } else {
+        const plainText = (options.html as HTMLElement).querySelector("pre")!;
+        expect(options.titleText).toBe("journal.entry.copy-manual.title");
+        expect(plainText.textContent).toBe(expected);
+        expect(plainText.querySelector("em")).toBeNull();
+        expect(plainText.hasAttribute("contenteditable")).toBe(false);
+        if (mode === "denied") expect(writeText).toHaveBeenCalledWith(expected);
+        options.didDestroy();
+        expect(plainText.textContent).toBe("");
+        expect(errorSpy).not.toHaveBeenCalled();
+      }
+    } finally {
+      if (previous) Object.defineProperty(navigator, "clipboard", previous);
+      else Reflect.deleteProperty(navigator, "clipboard");
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("DD-183 이전 리플렉션에서 뒤늦게 실패한 복사로 새 화면에 원문을 띄우지 않는다", async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    let reject!: (error: Error) => void;
+    const writeText = vi.fn(() => new Promise<void>((_resolve, fail) => { reject = fail; }));
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      await mount();
+      el.querySelector<HTMLButtonElement>('button[title="common.copy"]')!.click();
+      expect(writeText).toHaveBeenCalledOnce();
+      reflection.value = { ...fixture(), id: 202 };
+      await nextTick();
+      reject(new Error("fixture clipboard denied"));
+      await flushUi();
+      expect(resultError).not.toHaveBeenCalled();
+    } finally {
+      if (previous) Object.defineProperty(navigator, "clipboard", previous);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   it("보류의 펼침 고정은 기본 접힘 모드와 재마운트 후에도 유지된다", async () => {
     reflection.value = fixture("PENDING", ["EXPANDED"]);
     await mount(); expect(expanded()).toBe(true);

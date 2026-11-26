@@ -312,6 +312,7 @@
 
 <script setup lang="ts">
 import { swalConfirm, swalAlert, swalRequestError, swalFire, swalAjaxResult } from "@/shared/utils/swal";
+import { showManualCopy, tryWriteClipboard } from "@/features/journal/utils/manualClipboardCopy";
 import Swal from "sweetalert2/dist/sweetalert2.js";
 import { ref, computed, onBeforeUnmount, watch } from "vue";
 import { useRoute } from "vue-router";
@@ -770,7 +771,11 @@ async function wrapEntireNoti(): Promise<void> {
   }
 }
 
+let copyIntent = 0;
+
 async function copyReflection(): Promise<void> {
+  const intent = ++copyIntent;
+  const target = props.reflection;
   const weekDay = getWeekDayStr(props.reflection.stdrdDt, t);
   const dateLine = weekDay
     ? `${props.reflection.stdrdDt} (${weekDay})`
@@ -778,13 +783,10 @@ async function copyReflection(): Promise<void> {
   /* 복사 계약(interaction-spec.md): 소스는 저작 원문 content. 렌더 파생물 markdownContent 는 마커 소실이라 복사 소스로 쓰지 않는다. */
   const raw = htmlToPlainText(props.reflection.content ?? props.reflection.markdownContent ?? "");
   const text = [dateLine, raw].filter(Boolean).join("\n");
-  try {
-    await navigator.clipboard.writeText(text);
-    void swalFire({ icon: "success", text: t("common.copy.success") });
-  } catch (error: unknown) {
-    console.error("[journal-reflection] clipboard copy failed", error);
-    void swalFire({ icon: "error", text: t("common.copy.failure") });
-  }
+  const copied = await tryWriteClipboard(text);
+  if (intent !== copyIntent || target !== props.reflection) return;
+  if (copied) void swalFire({ icon: "success", text: t("common.copy.success") });
+  else await showManualCopy(text, t);
 }
 
 /** 저장된 리플렉션 한 건을 ID 기반 읽기 전용 새 창으로 연다. */
@@ -795,6 +797,7 @@ function openInNewWindow(): void {
 }
 
 onBeforeUnmount(() => {
+  copyIntent++;
   if (threadCandidateSearchTimer) clearTimeout(threadCandidateSearchTimer);
 });
 </script>

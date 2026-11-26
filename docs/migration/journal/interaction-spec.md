@@ -455,7 +455,7 @@ const weekRangeLabel = computed(() => {
 **우측 액션 영역 구조**:
 - 본문 최종수정 glance 아이콘 (⋯ 밖, 액션 영역 첫 요소, `hasHistory` 즉 `entry.history?.historyTriggeredAt` 있을 때만 노출) → 클릭 액션 없는 `text-muted` `bi-info-circle`. hover 네이티브 `title`로 `history.last-modified`(=본문 최종수정일시 `historyTriggeredAt`) 표시. 값은 본문(content)이 실제로 달라진 저장에서만 갱신되며 재정렬·태그·상태·댓글 변경은 미반영한다(전체 리비전은 ⋯ 메뉴 「이력」→`HistoryModal`). 터치기기는 hover가 없어 ⋯ 메뉴 이력이 대체 경로다.
 - 댓글 등록 버튼 (⋯ 밖, 단독 버튼) → `commentStore.openCommentRegist(id, contentType)`
-- 복사 split 버튼 (⋯ 밖) → 주 버튼(`bi-copy`)은 `copyEntry('full')`(전체/해석 포함), 주 버튼 옆에 항상 붙는 ▾ 캐럿(`bi-caret-down-fill`)이 `data-kt-menu` 드롭다운을 열어 상단 「보류 해석 제외 복사」(`copyEntry('no-pending')`, 보류만 제외)와 「본문만 복사」(`copyEntry('body')`, 해석 제외)를 제공한다(3단계 모드는 「복사 범위 모드」 참조). 리플렉션이 없으면 세 결과가 같다. 본문 포맷은 날짜(요일)·`htmlToPlainText(content)` 평문(`content` = TinyMCE HTML 원문, 브라우저 파서로 엔티티 디코딩 후 HTML 제거). 성공 토스트는 범위를 명시한다(`journal.copy.full.success`/`journal.copy.no-pending.success`/`journal.copy.body.success`, 리플렉션 없으면 `common.copy.success`). 드롭다운 하단에는 구분선 다음으로 「링크 복사」(`copyEntryLink`, `bi-link-45deg`, `journal.entry.copy-link`)를 두어 해당 엔트리 딥링크(`/journal/daily?stdrdDt=...&entryId=...`)를 클립보드에 복사한다. 이 링크 복사는 복사 계열로 묶여 이 드롭다운 안에서만 제공하며, 액션 영역 상단에 단독 버튼으로 두지 않는다.
+- 복사 split 버튼 (⋯ 밖) → 주 버튼(`bi-copy`)은 `copyEntry('full')`(전체/해석 포함), 주 버튼 옆에 항상 붙는 ▾ 캐럿(`bi-caret-down-fill`)이 `data-kt-menu` 드롭다운을 열어 상단 「보류 해석 제외 복사」(`copyEntry('no-pending')`, 보류만 제외)와 「본문만 복사」(`copyEntry('body')`, 해석 제외)를 제공한다(3단계 모드는 「복사 범위 모드」 참조). 리플렉션이 없으면 세 결과가 같다. 본문 포맷은 날짜(요일)·`htmlToPlainText(content)` 평문(`content` = TinyMCE HTML 원문, 브라우저 파서로 엔티티 디코딩 후 HTML 제거). 성공 토스트는 범위를 명시한다(`journal.copy.full.success`/`journal.copy.no-pending.success`/`journal.copy.body.success`, 리플렉션 없으면 `common.copy.success`). 드롭다운 하단에는 구분선 다음으로 「링크 복사」(`copyEntryLink`, `bi-link-45deg`, `journal.entry.copy-link`)를 두어 해당 엔트리 딥링크(`/journal/daily?stdrdDt=...&entryId=...`)를 클립보드에 복사한다. 이 링크 복사는 복사 계열로 묶여 이 드롭다운 안에서만 제공하며, 액션 영역 상단에 단독 버튼으로 두지 않는다. 브라우저가 자동 복사를 지원하지 않거나 쓰기를 거부하면 동일한 평문 또는 링크를 직접 선택·복사할 수 있는 읽기 전용 대화상자를 표시하며, 닫으면 해당 텍스트를 제거한다.
 - ⋯ 드롭다운:
   - 헤더: contentLabel (일기/꿈)
   - 수정 → `contentType === JOURNAL_REFLECTION` 이면 `openReflectionRegist({ id })`, 그 외 `openEntryModify(id)`
@@ -682,7 +682,7 @@ target 리플렉션 본문 평문 (full·no-pending 모드에서만, 리플렉�
 리플렉션 본문 (소스 텍스트)
 ```
 
-**구현**: 위 「복사 계약」을 따른다. 소스는 `content ?? markdownContent` 로 저작 원문 `content` 를 우선하며, `htmlToPlainText` 로 구조 태그만 환원하고 사용자가 입력한 마커·문단을 보존한다. 날짜 줄은 `getWeekDayStr(stdrdDt, t)` 로 계산한다. 클립보드 성공·실패 알림은 현재 locale 카탈로그(`common.copy.success`/`common.copy.failure`)를 쓴다.
+**구현**: 위 「복사 계약」을 따른다. 소스는 `content ?? markdownContent` 로 저작 원문 `content` 를 우선하며, `htmlToPlainText` 로 구조 태그만 환원하고 사용자가 입력한 마커·문단을 보존한다. 날짜 줄은 `getWeekDayStr(stdrdDt, t)` 로 계산한다. 성공하면 기존 알림(`common.copy.success`)을 표시한다. 브라우저가 자동 복사를 지원하지 않거나 거부하면 일반 엔트리와 같은 읽기 전용 복사창에 정확히 같은 평문을 표시한다. 닫으면 임시 텍스트를 지우며 저장하지 않는다.
 
 ---
 

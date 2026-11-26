@@ -94,21 +94,77 @@ describe("useEntryCopy :: 엔트리 복사", () => {
     expect(swalFire).toHaveBeenCalledWith({ icon: "success", text: "common.copy.success" });
   });
 
-  it("클립보드 쓰기 실패를 기록하고 실패 문구를 표시한다", async () => {
-    const error = new Error("clipboard unavailable");
+  it.each([["full", true, true], ["no-pending", true, false], ["body", false, false]] as const)(
+    "클립보드가 없으면 %s 모드의 정확한 평문을 표시한다",
+    async (mode, open, pending) => {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+      const copy = makeCopy({ reflections: [
+        makeEntry({ id: 8, content: FIXTURE_REFLECTION_CONTENT, lifecycle: { lifecycleKey: "OPEN" } }),
+        makeEntry({ id: 9, content: "<p>FIXTURE_PENDING</p>", lifecycle: { lifecycleKey: "PENDING" } }),
+      ]});
+      await copy.copyEntry(mode);
+      expect(writeText).not.toHaveBeenCalled();
+      const options = vi.mocked(swalFire).mock.calls[0][0];
+      expect(options.titleText).toBe("journal.entry.copy-manual.title");
+      expect(options.icon).not.toBe("success");
+      const plainText = (options.html as HTMLElement).querySelector("pre")!.textContent!;
+      const parts = ["2026-08-31 (월)\r\n회의 기록"];
+      if (open) parts.push("후속 검토");
+      if (pending) parts.push("FIXTURE_PENDING");
+      expect(plainText).toBe(parts.join("\r\n\r\n"));
+    },
+  );
+
+  it("쓰기 실패 시 안전한 평문만 선택할 수 있으며 닫으면 제거한다", async () => {
+    const error = new Error("FIXTURE_PRIVATE_BODY");
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     writeText.mockRejectedValue(error);
-    const copy = makeCopy();
+    const copy = makeCopy({ entry: makeEntry({ content: "<p>&amp;lt;img src=x&amp;gt; FIXTURE_PRIVATE_BODY</p>" }), reflections: [] });
+    const parent = document.createElement("div");
+    parent.className = "modal show";
+    const trigger = parent.appendChild(document.createElement("button"));
+    document.body.append(parent);
+    trigger.focus();
 
-    await copy.copyEntry("no-pending");
+    await copy.copyEntry("body");
 
-    expect(errorSpy).toHaveBeenCalledWith(
-      "[journal-entry-copy] clipboard copy failed",
-      { entryId: 7, mode: "no-pending" },
-      error,
-    );
-    expect(swalFire).toHaveBeenCalledWith({ icon: "error", text: "common.copy.failure" });
-    errorSpy.mockRestore();
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(errorSpy).not.toHaveBeenCalled();
+    const options = vi.mocked(swalFire).mock.calls[0][0];
+    const popup = options.html as HTMLElement;
+    const field = popup.querySelector("pre")!;
+    expect(options.target).toBe(parent);
+    parent.append(popup);
+    try {
+      expect(field.querySelector("img")).toBeNull();
+      expect(field.textContent).toBe(writeText.mock.calls[0][0]);
+      expect(field.textContent).toContain("<img src=x> FIXTURE_PRIVATE_BODY");
+      expect(field.childElementCount).toBe(0);
+      expect(field.getAttribute("tabindex")).toBe("0");
+      expect(field.style.userSelect).toBe("text");
+      expect(field.getAttribute("contenteditable")).toBeNull();
+      expect(popup.textContent).toContain("journal.entry.copy-manual.hint");
+      const addRange = vi.fn();
+      const removeAllRanges = vi.fn();
+      const selectNodeContents = vi.fn();
+      const range = vi.spyOn(document, "createRange").mockReturnValue({ selectNodeContents } as unknown as Range);
+      const selection = vi.spyOn(window, "getSelection").mockReturnValue({ addRange, removeAllRanges } as unknown as Selection);
+      try {
+        options.didOpen?.(popup);
+        expect(document.activeElement).toBe(field);
+        expect(selectNodeContents).toHaveBeenCalledWith(field);
+        expect(addRange).toHaveBeenCalledTimes(1);
+        expect(options.returnFocus).toBe(true);
+        options.didDestroy?.();
+        expect(field.textContent).toBe("");
+      } finally {
+        range.mockRestore();
+        selection.mockRestore();
+      }
+    } finally {
+      parent.remove();
+      errorSpy.mockRestore();
+    }
   });
 });
 
@@ -133,6 +189,16 @@ describe("useEntryCopy :: 엔트리 링크 복사", () => {
     const copiedUrl = String(writeText.mock.calls[0]?.[0]);
     expect(copiedUrl).toBe(`${window.location.origin}/vue-app/journal/daily?stdrdDt=2026-08-31&entryId=7`);
     expect(swalFire).toHaveBeenCalledWith({ icon: "success", text: "common.copy.success" });
+  });
+
+  it("링크 쓰기가 거부되면 같은 절대 URL을 수동 선택에 표시한다", async () => {
+    writeText.mockRejectedValueOnce(new Error("FIXTURE_COPY_DENIED"));
+    await makeCopy().copyEntryLink();
+    const url = `${window.location.origin}/vue-app/journal/daily?stdrdDt=2026-08-31&entryId=7`;
+    expect(writeText).toHaveBeenCalledWith(url);
+    const options = vi.mocked(swalFire).mock.calls[0][0];
+    expect(options.icon).not.toBe("success");
+    expect((options.html as HTMLElement).querySelector("pre")?.textContent).toBe(url);
   });
 
   it("일자 또는 ID가 없으면 원인을 기록하고 클립보드를 호출하지 않는다", async () => {
