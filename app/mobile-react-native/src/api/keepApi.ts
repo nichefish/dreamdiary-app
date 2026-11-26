@@ -125,23 +125,6 @@ export async function deleteKeep(id: number): Promise<void> {
   console.info("[KeepDelete] deleted", { id });
 }
 
-/**
- * Keep의 Project 소속만 옮긴다 — 웹 `moveKeepProject`와 같은 `PATCH /api/prospective/keep/{id}/project`,
- * JSON 본문 `{ projectId }`(ProspectiveKeepProjectRequest, null = 미지정). 다른 필드는 서버가 건드리지 않는다.
- */
-export async function moveKeepProject(id: number, projectId: number | null): Promise<void> {
-  if (!Number.isSafeInteger(id) || id <= 0) throw new Error("유효하지 않은 Keep ID입니다.");
-  if (projectId != null && (!Number.isSafeInteger(projectId) || projectId <= 0)) throw new Error("유효한 Project를 선택하세요.");
-  const result = await request<AjaxResponse>(`/api/prospective/keep/${id}/project`, {
-    method: "PATCH", body: JSON.stringify({ projectId })
-  });
-  if (result?.rslt !== true) {
-    console.warn("[KeepMove] business failure", { id, projectId });
-    throw new ApiError(result?.message?.trim() || "Project를 옮기지 못했습니다.", 200, result);
-  }
-  console.info("[KeepMove] moved", { id, projectId });
-}
-
 /** Keep의 중요·요구 속성을 한 번 토글한다. 비멱등 요청이므로 호출자가 중복 전송을 잠근다. */
 export async function toggleKeepState(id: number, stateKey: KeepStateKey): Promise<void> {
   const res = await request<AjaxResponse>("/api/states", {

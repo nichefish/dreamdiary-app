@@ -32,13 +32,7 @@ function manage() {
   const module = { exports: {} };
   vm.runInNewContext(transpile(path.resolve(__dirname, "../src/utils/keepManage.ts")), {
     module, exports: module.exports, Promise, Error,
-    require(name) {
-      if (name === "../types/prospectiveKeep") return {
-        keepProjectLifecycleKeyOf: (p) => p.lifecycle?.lifecycleKey ?? "OPEN",
-        keepProjectTitle: (p) => (p.prefix?.name ? "[" + p.prefix.name + "]" : "") + (p.title ?? "")
-      };
-      throw new Error("Unexpected module: " + name);
-    }
+    require(name) { throw new Error("Unexpected module: " + name); }
   });
   return module.exports;
 }
@@ -57,21 +51,6 @@ test("삭제 rslt=false 는 서버 메시지로 실패, 잘못된 ID 는 요청�
   assert.equal(calls, 1);
 });
 
-test("이동은 웹과 같은 PATCH /api/prospective/keep/{id}/project + JSON { projectId } (미지정은 null)", async () => {
-  const calls = [];
-  const a = api(async (url, init) => { calls.push([url, init.method, JSON.parse(init.body)]); return { rslt: true }; });
-  await a.moveKeepProject(42, 7);
-  await a.moveKeepProject(42, null);
-  assert.deepEqual(plain(calls), [
-    ["/api/prospective/keep/42/project", "PATCH", { projectId: 7 }],
-    ["/api/prospective/keep/42/project", "PATCH", { projectId: null }]
-  ]);
-  const failing = api(async () => ({ rslt: false, message: "없는 Project" }));
-  await assert.rejects(failing.moveKeepProject(42, 7), (e) => e.message === "없는 Project");
-  await assert.rejects(a.moveKeepProject(42, -1));
-  assert.equal(calls.length, 2);
-});
-
 test("삭제 확인 문구는 제목과 되돌릴 수 없음을 밝히고 빈 제목도 표시한다", () => {
   const m = manage();
   const FIXTURE_TITLE = "FIXTURE_DELETE_TITLE";
@@ -82,31 +61,13 @@ test("삭제 확인 문구는 제목과 되돌릴 수 없음을 밝히고 빈 �
   assert.match(m.keepDeleteConfirmText({ title: null }).message, /\(제목 없음\)/);
 });
 
-test("이동 선택지: 미지정 + Project, 현재 표시, OPEN 아닌 Project 는 고를 수 없고 현재·비활성은 보내지 않는다", () => {
-  const m = manage();
-  const projects = [{ id: 1, title: "가", prefix: { name: "게임" } }, { id: 2, title: "나", lifecycle: { lifecycleKey: "RESOLVED" } }];
-  const options = plain(m.keepMoveOptions(projects, 1));
-  assert.deepEqual(options, [
-    { id: null, label: "미지정", current: false, disabled: false },
-    { id: 1, label: "[게임]가", current: true, disabled: false },
-    { id: 2, label: "나", current: false, disabled: true }
-  ]);
-  assert.equal(m.keepMoveTarget(options[0]), null);
-  assert.equal(m.keepMoveTarget(options[1]), undefined);
-  assert.equal(m.keepMoveTarget(options[2]), undefined);
-  assert.equal(plain(m.keepMoveOptions([], null))[0].current, true);
-  assert.deepEqual(plain(m.keepMoveOptions([], 9)).map((o) => [o.id, o.current, o.disabled]), [[null, false, false], [9, true, true]]);
-  assert.equal(m.keepMoveNotice({ id: null, label: "미지정" }), "Project 미지정으로 옮겼습니다.");
-  assert.equal(m.keepMoveNotice({ id: 1, label: "[게임]가" }), "'[게임]가'(으)로 옮겼습니다.");
-});
-
 test("실패 메시지: 서버 응답은 그대로, 응답 없음은 목록 확인 안내", () => {
   const m = manage();
   assert.equal(m.keepManageFailureMessage(new ApiError("서버 거절", 400), "x"), "서버 거절");
   assert.match(m.keepManageFailureMessage(new Error("Network request failed"), "x"), /결과를 목록에서 확인하세요/);
 });
 
-test("수정은 목록·상세, Project 이동·삭제는 상세에서 제공", () => {
+test("수정은 목록·상세, 삭제는 상세에서 제공하고 Project 이동 경로는 두지 않는다", () => {
   const src = (f) => fs.readFileSync(path.resolve(__dirname, "../src", f), "utf8");
   const home = src("screens/KeepHomeScreen.tsx");
   assert.doesNotMatch(home, /deleteKeep|onDelete|confirmKeepDelete/);
@@ -143,6 +104,4 @@ test("Project 칩 순서는 미지정 → 전체 → Project, 기본 선택은 �
   assert.match(projection, /EMPTY_KEEP_FILTERS[^;]*scope: "UNASSIGNED"/s);
   // 고른 Project 가 OPEN 이 아니게 되면 웹처럼 미지정으로 돌아간다
   assert.match(home, /setFilters\(\(prev\) => \(\{ \.\.\.prev, scope: "UNASSIGNED" \}\)\)/);
-  // 이동 선택지도 미지정이 첫 줄
-  assert.equal(manage().keepMoveOptions([{ id: 1, title: "가" }], 1)[0].label, "미지정");
 });

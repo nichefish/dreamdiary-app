@@ -148,7 +148,8 @@ function KeepRow({ item, today, projectTitle, selectedTagId, onPress, onPressTag
 }
 
 /**
- * Keep 전수관리 (햄버거 메뉴 `Keep > Keep 전수관리`) — 웹 /keep(KeepPage.vue)의 조회·라이프사이클 조작을 제공한다.
+ * Keep 전수관리 (햄버거 메뉴 `Keep > Keep 전수관리`) — 웹 /keep(KeepPage.vue)의 목록 화면. 조회와 목록 쓰기(완료·라이프사이클·중요/요구·빠른 추가)를 제공하고,
+ * 수정·Project 변경·삭제는 행이 여는 읽기·편집 통합 화면(KeepDetailScreen)이 맡는다.
  * - 기본 진입은 GET /api/prospective/keeps?scope=all 한 번으로 전 범위를 받고, Project 범위·보기·검색·필터는 화면에서 투영한다(웹과 같음). 알림 진입은 서버가 확정한 최신 대상 목록을 같은 UI로 표시한다.
  * - Project 칩(전체 · 미지정 · OPEN Project), 보기(진행 · 기한 · 종결), 검색(제목·본문, 제출 시에만), 필터 시트(기한 지남 · 중요 · 말머리 · 태그)
  * - 행을 누르면 Keep 읽기·편집 통합 화면. 행의 태그 칩은 태그 필터 토글.
