@@ -4,17 +4,20 @@ import { createApp, h, nextTick, ref, type App } from "vue";
 import type { JournalEntryDto } from "@/features/journal/stores/journal";
 import { provideJournalReflectionDefaultCollapsed } from "@/features/journal/utils/journalReflectionCollapseMode";
 import JournalReflectionItem from "./JournalReflectionItem.vue";
+import { createJournalModalReflection } from "../../stores/journalModalReflection";
+import { AuthExpiredError } from "@/shared/utils/authError";
 
-const { post, put, refresh, requestError, resultError, journal } = vi.hoisted(() => ({
-  post: vi.fn(), put: vi.fn(), refresh: vi.fn(), requestError: vi.fn(), resultError: vi.fn(),
+const { get, post, put, refresh, requestError, resultError, journal, edit } = vi.hoisted(() => ({
+  get: vi.fn(), post: vi.fn(), put: vi.fn(), refresh: vi.fn(), requestError: vi.fn(), resultError: vi.fn(), edit: { action: vi.fn() },
   journal: { yy: 2026, mnth: 1, weekStartDt: "2026-01-05", patchEntryLifecycle: vi.fn() },
 }));
-vi.mock("axios", () => ({ default: { post, put } }));
+vi.mock("axios", () => ({ default: { get, post, put, isAxiosError: (e: unknown) => !!(e as { isAxiosError?: boolean })?.isAxiosError } }));
+vi.mock("@/shared/auth/sessionPing", () => ({ assertAuthenticatedBeforeModal: vi.fn().mockResolvedValue(true) }));
 vi.mock("vue-router", () => ({ useRoute: () => ({ name: "journal-daily-tab" }) }));
 vi.mock("@/shared/i18n/stores/locale", () => ({ useLocaleStore: () => ({ t: (key: string) => key }) }));
 vi.mock("@/shared/auth/stores/auth", () => ({ useAuthStore: () => ({ isLocalProfile: false }) }));
 vi.mock("@/features/journal/stores/journal", () => ({ useJournalStore: () => journal }));
-vi.mock("@/features/journal/stores/journalModal", () => ({ useJournalModalStore: () => ({ reflectionCreatedCollapseId: null }) }));
+vi.mock("@/features/journal/stores/journalModal", () => ({ useJournalModalStore: () => ({ reflectionCreatedCollapseId: null, openReflectionRegist: edit.action }) }));
 vi.mock("@/features/attachable/stores/commentModal", () => ({ useCommentModalStore: () => ({}) }));
 vi.mock("@/features/attachable/stores/historyModal", () => ({ useHistoryModalStore: () => ({}) }));
 vi.mock("@/features/journal/stores/journalThread", () => ({ useJournalThreadStore: () => ({}) }));
@@ -46,10 +49,13 @@ describe("Reflection 저장된 표시 선호와 완료 전환", () => {
   const reflection = ref(fixture());
   const defaultCollapsed = ref(true);
   const signal = ref<"expand" | "collapse" | null>(null);
+  let editor: ReturnType<typeof createJournalModalReflection>;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    post.mockReset(); put.mockReset(); refresh.mockReset();
+    get.mockReset(); post.mockReset(); put.mockReset(); refresh.mockReset();
+    editor = createJournalModalReflection((key) => key);
+    edit.action.mockImplementation(editor.openReflectionRegist);
     reflection.value = fixture(); defaultCollapsed.value = true; signal.value = null;
     el = document.createElement("div"); document.body.appendChild(el);
   });
@@ -72,6 +78,12 @@ describe("Reflection 저장된 표시 선호와 완료 전환", () => {
     await nextTick();
   }
   async function flushUi() { await new Promise((resolve) => setTimeout(resolve, 0)); await nextTick(); }
+
+  async function clickEdit() {
+    const action = Array.from(el.querySelectorAll<HTMLElement>(".menu-link"))
+      .find((item) => item.textContent?.trim() === "common.edit")!;
+    action.click(); await flushUi();
+  }
 
   it.each(["unavailable", "denied", "success"])("DD-183 리플렉션 현재 원문의 복사 형식을 유지한다: %s", async mode => {
     const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
@@ -129,6 +141,38 @@ describe("Reflection 저장된 표시 선호와 완료 전환", () => {
       if (previous) Object.defineProperty(navigator, "clipboard", previous);
       else Reflect.deleteProperty(navigator, "clipboard");
     }
+  });
+
+  it.each(["unavailable", "network", "auth"])("인라인 수정 불가 안내와 재시도: %s", async (kind) => {
+    await mount();
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      if (kind === "auth") get.mockRejectedValueOnce(new AuthExpiredError());
+      else if (kind === "network") get.mockRejectedValueOnce(new Error(FIXTURE_NETWORK_ERROR));
+      else get.mockResolvedValueOnce({data: {rslt: false, message: "FIXTURE_GENERIC_SUCCESS"}});
+      await clickEdit();
+      expect(get).toHaveBeenCalledWith("/api/journal/reflection/201");
+      expect(editor.reflectionRegistOpen.value).toBe(false);
+      expect(editor.reflectionRegistModel.value).toBeNull();
+      if (kind === "auth") expect(resultError).not.toHaveBeenCalled();
+      else {
+        expect(resultError).toHaveBeenCalledTimes(1);
+        expect(resultError).toHaveBeenCalledWith({icon: "error", text: kind === "unavailable"
+          ? "journal.reflection.modify.load.unavailable" : "journal.reflection.modify.load.failure"});
+      }
+      get.mockResolvedValueOnce({data: {rslt: true, rsltObj: {id: FIXTURE_REFLECTION_ID, content: FIXTURE_BODY}}});
+      await clickEdit();
+      expect(editor.reflectionRegistOpen.value).toBe(true);
+      expect(editor.reflectionRegistModel.value?.content).toBe(FIXTURE_BODY);
+      expect(get).toHaveBeenCalledTimes(2);
+    } finally { log.mockRestore(); }
+  });
+
+  it("신규 해석은 상세 조회 없이 유효한 대상에서 열린다", async () => {
+    await editor.openReflectionRegist({refId: 71, refContentType: "JOURNAL_DIARY"});
+    expect(editor.reflectionRegistOpen.value).toBe(true);
+    expect(editor.reflectionRegistModel.value?.refId).toBe(71);
+    expect(get).not.toHaveBeenCalled();
   });
 
   it("보류의 펼침 고정은 기본 접힘 모드와 재마운트 후에도 유지된다", async () => {

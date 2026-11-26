@@ -26,7 +26,7 @@ function response(id: number, contentType = "JOURNAL_DIARY") {
   return {data: {rslt: true, rsltObj: {id, contentType, title: "FIXTURE_TITLE"}}};
 }
 function fixture() {
-  const reflection = createJournalModalReflection();
+  const reflection = createJournalModalReflection((key) => key);
   const prefixes = vi.fn().mockResolvedValue(true);
   const category = vi.fn().mockResolvedValue({});
   return {reflection, prefixes, category, store: createJournalModalEntry({
