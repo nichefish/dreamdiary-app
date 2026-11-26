@@ -17,9 +17,10 @@ export function createJournalModalReflection() {
    * 신규는 target 묶기(refId/refContentType) 또는 챕터 직속(journalChapterId 만) 모두 가능하다.
    *
    * @param payload 신규 시 target·chapter 초기값(독립이면 journalChapterId만), 수정 시 id
+   * @param isCurrent 엔트리 수정에서 위임할 때 원래 선택이 유효한지 확인한다.
    */
-  async function openReflectionRegist(payload?: JournalReflectionRegistModel): Promise<void> {
-    if (!await assertAuthenticatedBeforeModal()) return;
+  async function openReflectionRegist(payload?: JournalReflectionRegistModel, isCurrent?: () => boolean): Promise<void> {
+    if (!await assertAuthenticatedBeforeModal() || isCurrent?.() === false) return;
     /* payload 의 refId/refContentType 을 categoryMap 로드 전에 심어 딸린/독립 판정이 빗나가지 않게 한다. */
     let merged: JournalReflectionRegistModel = {
       title: "",
@@ -27,10 +28,11 @@ export function createJournalModalReflection() {
       tag: { tagListStrWithCtgr: "" },
       ...payload,
     };
-    reflectionRegistModel.value = merged;
+    if (!isCurrent || !payload?.id) reflectionRegistModel.value = merged;
     if (payload?.id) {
       try {
         const res = await axios.get(`/api/journal/reflection/${payload.id}`);
+        if (isCurrent?.() === false) return;
         const dto = res.data?.rsltObj as JournalReflectionRegistModel | undefined;
         if (!res.data?.rslt || !dto?.id) {
           console.error("[journalModal] openReflectionRegist 상세 조회 결과 없음 id=", payload.id);
@@ -51,6 +53,7 @@ export function createJournalModalReflection() {
         };
         reflectionRegistModel.value = merged;
       } catch (e: unknown) {
+        if (isCurrent?.() === false) return;
         console.error("[journalModal] openReflectionRegist 상세 조회 실패 id=", payload.id, e);
         reflectionRegistModel.value = null;
         return;

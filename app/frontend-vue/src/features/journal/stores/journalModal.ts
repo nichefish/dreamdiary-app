@@ -126,6 +126,7 @@ export const useJournalModalStore = defineStore("journalModal", () => {
     openDreamEntryRegist: entry.openDreamEntryRegist,
     openEntryModify: entry.openEntryModify,
     closeEntryRegist: entry.closeEntryRegist,
+    currentEntryRegistIntent: entry.currentEntryRegistIntent,
     requestEntryCreatedChapterExpand: oneShot.requestEntryCreatedChapterExpand,
     clearEntryCreatedChapterExpand: oneShot.clearEntryCreatedChapterExpand,
     requestReflectionCreatedCollapse: oneShot.requestReflectionCreatedCollapse,
