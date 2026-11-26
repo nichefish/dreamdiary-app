@@ -55,13 +55,17 @@
 
 ### 일정 캘린더 (`ScheduleCalendar.vue`)
 
+- 목록 조회의 오류 팝업은 그 조회를 시작한 목록 보기에만 표시한다. 달력 보기로 전환하거나 화면을 닫은 뒤 완료된 조회의 팝업은 생략한다.
+
 - **탭·툴바**: `JournalDayViewToolbar` 와 동일 상하감 — 탭(`nav-tabs-line ps-5 mt-5`) 상단, 이동일·검색·필터·등록은 탭 오른쪽(`pe-5 mt-3`). 카드 `margin-top: 0`. 달력 VIEW(FullCalendar) · 목록 VIEW(테이블)
 - **aside (년월 내비게이션)**: `ScheduleAside.vue` — 저널 aside 와 동일 폭(280px 고정)·sticky(상단 1rem, 자체 스크롤). 연도 select + 월 prev/next + 월 3열 그리드 + TODAY 버튼만 배치(필터·검색·등록은 툴바 유지). 연/월 선택·TODAY 는 이동일(anchorDate)을 갱신 후 기존 이동일 경로 재사용 — 달력 VIEW `gotoDate`, 목록 VIEW 해당 **월** 재조회(`전체 월` 토글 시 연 전체). 표시/숨김 토글은 `scheduleAside` 스토어(localStorage `schedule_aside_visible`) — 닫기 버튼은 aside 내부, 숨김 시 툴바 끝에 열기 아이콘 버튼(`bi-layout-sidebar-inset-reverse`) 표시. 저널과 달리 Pinpoint·필터 없음
 - **저장 모달 날짜 입력**: 시작일·종료일은 **readonly 텍스트 input + flatpickr**(`bindSingleDatePicker`, 저널 등록 모달과 동일 유틸). input 아무 곳이나 클릭하면 달력이 뜬다. 모달 열 때마다 재초기화(attach), 닫기 버튼에서 destroy. 종료일 칸은 `v-show` — 공휴일 선택 시 숨기고 `endDt=bgnDt` 로 덮어쓰며 flatpickr 표시값도 `setDate` 동기화. **툴바 이동일 input 도 동일 패턴** — 상시 존재하므로 mount 시 1회 attach·unmount 시 destroy, 달력 이동(datesSet) 등 외부 갱신은 watch 로 flatpickr 표시값 동기화.
 - **휴가 일정 데이터 계약**: 일정 대분류는 `schedule_cd=VCATN`, 세부 휴가 종류는 `schedule.vcatn_cd`와 기존 공통코드 `VCATN_CD`(`ANNUAL`, `AM_HALF`, `PM_HALF`, `PBLEN`, `CTSNN`, `MNSTR`, `UNPAID`)를 사용한다. `HOLYDAY`는 전역 공휴일 전용이며 휴가를 공휴일로 저장하지 않는다. `VCATN` 등록·수정 시 활성 휴가 구분이 필수이고, 다른 일정 유형으로 바꾸면 남아 있던 `vcatn_cd`는 제거한다. 기존 `VCATN` 행은 제목으로 종류를 추정하지 않고 NULL로 보존하며, 수정 시 명시적으로 선택해야 한다.
 - **일정 기간 계약**: DB/API의 `bgnDt`·`endDt`는 양 끝을 포함하는 inclusive 날짜다. 종료일 미입력은 시작일과 같은 날로 정규화하고, `HOLYDAY`만 단일 날짜를 강제한다. 종료일이 시작일보다 빠른 요청은 조용히 보정하지 않고 거부한다. FullCalendar all-day 이벤트는 이 값을 `start=bgnDt`, `end=endDt+1일`(exclusive)로 변환하므로 단일·다일 일정 모두 마지막 날까지 표시한다. 변경 전에는 기존 단일 일정을 다일 일정으로 늘릴 수 없었고 FullCalendar `end`에 시작일이 들어가 기간 표시가 잘렸다.
-- **목록 API**: `GET /api/schedule/list` — 달력과 동일 `bgnDt`/`endDt`·고급필터·검색어, `ScheduleDto` 페이징
+- **목록 API**: `GET /api/schedule/list` — 달력과 동일 `bgnDt`/`endDt`·고급필터·검색어, `ScheduleDto` 페이징. 목록 검색 버튼·Enter는 첫 페이지를 요청하고, 페이지 이동과 변경 후 목록 갱신은 기존 페이지 규칙을 따른다.
 - **조회 실패 ≠ 빈 결과**: 달력 이벤트(`eventsError` / `schedule.list.load.failure`)와 목록 VIEW(`listError`) 실패는 정상 빈 달력·빈 목록과 구분하며, 실패 시 직전 성공 데이터를 유지한다. HTTP 200이어도 `rslt`가 거짓이면 soft-fail로 동일하게 처리한다
+- **달력 탭 재진입**: 기간·필터·검색어가 같은 진행 중 조회나 성공 결과(정상 빈 결과 포함)는 재사용한다. 조회 조건이 달라지거나 최신 조회가 실패했으면 재조회한다.
+- **목록 조회 경합**: 마지막으로 시작한 목록 요청만 행·페이지 정보·로딩·실패 상태를 갱신한다. 이전 요청의 실패는 경고창을 띄우지 않는다.
 - **목록·달력 가시성 쿼리**: 공개 일정과 현재 사용자가 참가한 개인 일정을 `ScheduleSpec` 단일 쿼리로 조회한다. 개인 일정 체크를 끄거나 파라미터를 생략하면 공개 일정만 조회하며, 켜면 공개 일정 + 현재 사용자 참가 개인 일정을 조회한다. 변경 전에는 공휴일·일반·개인 일정을 세 번 조회해 메모리에서 병합·중복 제거·페이징했고, 개인 일정 전용 파라미터 `prevOnly`와 spec 키 `getPrvtOnly`가 어긋나 가시성 조건이 적용되지 않았다.
 - **고급필터 계약**: 「휴가」를 끄면 `schedule_cd=VCATN`을 제외하고, 「내 일정만」을 켜면 현재 사용자가 참가자로 등록된 일정만 남긴다. 개인 일정은 등록·수정 전처리에서 작성자를 참가자에 자동 포함하므로 작성자 자신의 개인 일정도 같은 참가자 조건으로 조회된다.
 - **상세·변경 권한**: 공개 일정은 인증 사용자가 조회할 수 있고, 개인 일정은 작성자 또는 참가자만 조회할 수 있다. 수정·삭제는 공개/개인 여부와 무관하게 작성자만 가능하며, 상세 모달의 수정·삭제 버튼도 서버 DTO의 `isCreatedBy`가 참일 때만 활성화한다. 권한 거절은 서버 경고 로그에 작업·일정 ID·현재 사용자·작성자를 남긴다.

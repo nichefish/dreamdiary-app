@@ -51,9 +51,9 @@
                 :placeholder="t('schedule.search.placeholder')"
                 maxlength="200"
                 style="min-width: 140px;"
-                @keyup.enter="reloadActiveView"
+                @keyup.enter="submitSearch"
               />
-              <button type="button" class="btn btn-sm btn-icon btn-light" :title="t('common.search')" @click="reloadActiveView">
+              <button type="button" class="btn btn-sm btn-icon btn-light" :title="t('common.search')" @click="submitSearch">
                 <i class="bi bi-search fs-7"></i>
               </button>
             </div>
@@ -523,58 +523,54 @@ const listQueryRange = computed<ScheduleQueryRange>(() =>
   listAllMonths.value ? queryRangeForYear(parseDate(anchorDateText.value)) : queryRange.value
 );
 
-async function reloadActiveView() {
+function submitSearch() {
+  return reloadActiveView(0);
+}
+
+async function reloadActiveView(listPage = scheduleStore.listCurrentPage) {
   if (viewMode.value === "list") {
-    await scheduleStore.fetchList(listQueryRange.value, searchKeyword.value, scheduleStore.listCurrentPage);
+    await scheduleStore.fetchList(listQueryRange.value, searchKeyword.value, listPage);
     return;
   }
   await scheduleStore.fetchEvents(queryRange.value, searchKeyword.value);
+}
+
+function fetchListWithAlert(page: number) {
+  const visit = listViewVisit;
+  return scheduleStore.fetchList(listQueryRange.value, searchKeyword.value, page, (message) => {
+    if (!disposed && viewMode.value === "list" && visit === listViewVisit) void swalAlert(message);
+  });
 }
 
 /** `전체 월` 토글(aside) → 페이지를 처음으로 되돌리고 재조회한다. */
 async function onListAllMonthsChange(value: boolean) {
   listAllMonths.value = value;
   scheduleStore.listCurrentPage = 0;
-  try {
-    await scheduleStore.fetchList(listQueryRange.value, searchKeyword.value, 0);
-  } catch (error) {
-    void swalAlert(error instanceof Error ? error.message : t("schedule.list.load.failure"));
-  }
+  await fetchListWithAlert(0);
 }
 
+let listViewVisit = 0;
+
 async function switchToCalendarView() {
+  if (viewMode.value === "list") ++listViewVisit;
   viewMode.value = "calendar";
-  if (scheduleStore.events.length === 0) {
-    await scheduleStore.fetchEvents(queryRange.value, searchKeyword.value);
-  }
+  await scheduleStore.fetchEvents(queryRange.value, searchKeyword.value, true);
 }
 
 async function switchToListView() {
   viewMode.value = "list";
   scheduleStore.listCurrentPage = 0;
-  try {
-    await scheduleStore.fetchList(listQueryRange.value, searchKeyword.value, 0);
-  } catch (error) {
-    void swalAlert(error instanceof Error ? error.message : t("schedule.list.load.failure"));
-  }
+  await fetchListWithAlert(0);
 }
 
 async function goListPage(page: number) {
-  try {
-    await scheduleStore.fetchList(listQueryRange.value, searchKeyword.value, page);
-  } catch (error) {
-    void swalAlert(error instanceof Error ? error.message : t("schedule.list.load.failure"));
-  }
+  await fetchListWithAlert(page);
 }
 
 async function onListPageSizeChange(event: Event) {
   const size = Number((event.target as HTMLSelectElement).value);
   await scheduleStore.changeListPageSize(size);
-  try {
-    await scheduleStore.fetchList(listQueryRange.value, searchKeyword.value, 0);
-  } catch (error) {
-    void swalAlert(error instanceof Error ? error.message : t("schedule.list.load.failure"));
-  }
+  await fetchListWithAlert(0);
 }
 
 async function onDatesSet(arg: DatesSetArg) {
