@@ -16,6 +16,13 @@ export function useScheduleEditor(options: ScheduleEditorOptions) {
   const { t } = useLocaleStore();
 
 const submitting = ref(false);
+let editorSequence = 0;
+
+/** 폼의 열기·닫기마다 이전 확인과 저장 UI를 새 폼에서 분리한다. */
+function invalidateRegistForm() {
+  ++editorSequence;
+  submitting.value = false;
+}
 
 const isPrivateRegist = ref(false);
 
@@ -44,6 +51,7 @@ const isVacationRegist = computed(() => registForm.scheduleCd === scheduleStore.
 
 
 function resetRegistForm(isPrivate: boolean, source?: ScheduleDetail) {
+  invalidateRegistForm();
   isPrivateRegist.value = isPrivate;
   registForm.id = source?.id;
   registForm.scheduleCd = source?.scheduleCd ?? "";
@@ -80,6 +88,7 @@ function onScheduleCodeChange() {
 
 
 async function submitRegist() {
+  if (submitting.value) return;
   if (!registForm.scheduleCd || !registForm.title || !registForm.bgnDt) {
     void swalAlert(t("schedule.validate.required"));
     return;
@@ -92,23 +101,28 @@ async function submitRegist() {
     void swalAlert(t("schedule.validate.date-range"));
     return;
   }
-  if (!await swalConfirm(registForm.id ? t("schedule.confirm.edit") : t("schedule.confirm.register"), { action: registForm.id ? "modify" : undefined })) return;
-
+  const sequence = editorSequence;
+  const isCurrent = () => sequence === editorSequence;
+  const payload: ScheduleForm = {
+    ...registForm,
+    endDt: showEndDate.value ? registForm.endDt : registForm.bgnDt,
+    prtcpntList: registForm.prtcpntList.filter((item) => item.username).map((item) => ({ ...item })),
+  };
   submitting.value = true;
   try {
-    const message = await scheduleStore.saveSchedule({
-      ...registForm,
-      endDt: showEndDate.value ? registForm.endDt : registForm.bgnDt,
-      prtcpntList: registForm.prtcpntList.filter((item) => item.username),
-    });
-    options.closeRegist();
-    await swalAlert(message);
+    if (!await swalConfirm(payload.id ? t("schedule.confirm.edit") : t("schedule.confirm.register"), { action: payload.id ? "modify" : undefined }) || !isCurrent()) return;
+    const message = await scheduleStore.saveSchedule(payload);
+    if (isCurrent()) {
+      options.closeRegist();
+      await swalAlert(message);
+    }
+    // 전송이 끝난 저장은 새 폼에는 손대지 않고 일정 목록·달력만 갱신한다.
     await options.reloadActiveView();
   } catch (error) {
-    void swalAlert(error instanceof Error ? error.message : t("schedule.save.failure"));
+    if (isCurrent()) void swalAlert(error instanceof Error ? error.message : t("schedule.save.failure"));
   } finally {
-    submitting.value = false;
+    if (isCurrent()) submitting.value = false;
   }
 }
-  return { submitting, isPrivateRegist, showEndDate, registForm, filteredCodeOptions, isVacationRegist, resetRegistForm, addParticipant, removeParticipant, onScheduleCodeChange, submitRegist };
+  return { submitting, isPrivateRegist, showEndDate, registForm, filteredCodeOptions, isVacationRegist, resetRegistForm, invalidateRegistForm, addParticipant, removeParticipant, onScheduleCodeChange, submitRegist };
 }

@@ -1,5 +1,9 @@
 <template>
   <div class="schedule-calendar-page">
+    <div v-if="deleteNotice && !detail" class="alert alert-warning schedule-delete-notice py-2 mt-3" role="status">
+      {{ t("schedule.delete.previous.failure").replace("{0}", deleteNotice.title) }} {{ deleteNotice.message }}
+      <button type="button" class="btn-close ms-2" :aria-label="t('common.close')" @click="deleteNotice = null"></button>
+    </div>
     <!--begin::일정 본문 + aside 컨테이너 (저널 레이아웃과 동일 구성)-->
     <div class="d-flex align-items-start gap-6">
       <div class="flex-grow-1 min-w-0">
@@ -329,6 +333,10 @@
             <button type="button" class="btn-close" @click="closeDetail"></button>
           </div>
           <div class="modal-body">
+            <div v-if="deleteNotice && detail" class="alert alert-warning schedule-delete-notice py-2" role="status">
+              {{ t("schedule.delete.previous.failure").replace("{0}", deleteNotice.title) }} {{ deleteNotice.message }}
+              <button type="button" class="btn-close ms-2" :aria-label="t('common.close')" @click="deleteNotice = null"></button>
+            </div>
             <template v-if="detail">
               <div class="schedule-detail-row">
                 <span class="schedule-detail-row__label"><i class="bi bi-justify-left"></i> {{ t('common.title') }}</span>
@@ -409,13 +417,19 @@ const bgnDtInputRef = ref<HTMLInputElement | null>(null);
 const endDtInputRef = ref<HTMLInputElement | null>(null);
 const anchorDtInputRef = ref<HTMLInputElement | null>(null);
 let registModal: Modal | null = null;
+let registOpen = false;
+let registOpenIntent = 0;
 let detailModal: Modal | null = null;
+let detailIntent = 0;
+let displayedDetailIntent = 0;
+let detailOpen = false;
+let disposed = false;
 let bgnDtFp: FlatpickrInstance | null = null;
 let endDtFp: FlatpickrInstance | null = null;
 let anchorDtFp: FlatpickrInstance | null = null;
 
 const today = new Date();
-const { submitting, isPrivateRegist, showEndDate, registForm, filteredCodeOptions, isVacationRegist, resetRegistForm, addParticipant, removeParticipant, onScheduleCodeChange, submitRegist } = useScheduleEditor({
+const { submitting, isPrivateRegist, showEndDate, registForm, filteredCodeOptions, isVacationRegist, resetRegistForm, invalidateRegistForm, addParticipant, removeParticipant, onScheduleCodeChange, submitRegist } = useScheduleEditor({
   initialDate: formatDate(today),
   syncEndDate: (value) => { endDtFp?.setDate(value, false); },
   closeRegist,
@@ -432,6 +446,7 @@ const anchorDateText = ref(formatDate(today));
 const listAllMonths = ref(false);
 const searchKeyword = ref("");
 const detail = ref<ScheduleDetail | null>(null);
+const deleteNotice = ref<{ title: string; message: string } | null>(null);
 const viewMode = ref<"calendar" | "list">("calendar");
 
 const filterItems = computed<Array<{ key: keyof ScheduleFilter; label: string }>>(() => [
@@ -620,25 +635,28 @@ function toggleFilter(key: keyof ScheduleFilter, event: Event) {
   void reloadActiveView();
 }
 
-async function openListRow(row: ScheduleListRow) {
-  if (row.scheduleCd === scheduleStore.bootstrap.brthdyCd) return;
-  if (!await assertAuthenticatedBeforeModal()) return;
-  try {
-    detail.value = await scheduleStore.fetchDetail(row.id);
-    detailModal?.show();
-  } catch (error) {
-    void swalAlert(error instanceof Error ? error.message : t("schedule.detail.load.failure"));
-  }
+function openListRow(row: ScheduleListRow) {
+  return openScheduleDetail(row.id, row.scheduleCd);
 }
 
-async function onEventClick(arg: EventClickArg) {
-  const scheduleCd = arg.event.groupId || "";
+function onEventClick(arg: EventClickArg) {
+  return openScheduleDetail(arg.event.id, arg.event.groupId || "");
+}
+
+/** 목록·달력에서 마지막으로 누른 일정만 인증, 상세 표시, 오류 알림을 이어간다. */
+async function openScheduleDetail(id: number | string, scheduleCd: string) {
   if (scheduleCd === scheduleStore.bootstrap.brthdyCd) return;
-  if (!await assertAuthenticatedBeforeModal()) return;
+  const intent = ++detailIntent;
+  if (!await assertAuthenticatedBeforeModal() || intent !== detailIntent) return;
   try {
-    detail.value = await scheduleStore.fetchDetail(arg.event.id);
+    const result = await scheduleStore.fetchDetail(id);
+    if (intent !== detailIntent) return;
+    displayedDetailIntent = intent;
+    detail.value = result;
+    detailOpen = true;
     detailModal?.show();
   } catch (error) {
+    if (intent !== detailIntent) return;
     void swalAlert(error instanceof Error ? error.message : t("schedule.detail.load.failure"));
   }
 }
@@ -667,43 +685,110 @@ function destroyRegistDatePickers(): void {
   endDtFp = null;
 }
 
-async function openRegist(isPrivate: boolean) {
-  if (!await assertAuthenticatedBeforeModal()) return;
-  resetRegistForm(isPrivate);
+/** 등록·수정 폼 열기에서 마지막 인증과 날짜 입력 연결만 반영한다. */
+async function authenticateRegistOpen(intent: number): Promise<boolean> {
+  try {
+    return await assertAuthenticatedBeforeModal() && !disposed && intent === registOpenIntent;
+  } catch (error) {
+    if (!disposed && intent === registOpenIntent) throw error;
+    return false;
+  }
+}
+
+async function showRegist(intent: number, isPrivate: boolean, target?: ScheduleDetail) {
+  if (disposed || intent !== registOpenIntent) return;
+  resetRegistForm(isPrivate, target);
+  registOpen = true;
   registModal?.show();
   await nextTick();
-  attachRegistDatePickers();
+  if (registOpen && !disposed && intent === registOpenIntent) attachRegistDatePickers();
+}
+
+async function openRegist(isPrivate: boolean) {
+  const intent = ++registOpenIntent;
+  if (!await authenticateRegistOpen(intent)) return;
+  await showRegist(intent, isPrivate);
+}
+
+function dismissRegist() {
+  registOpenIntent += 1;
+  registOpen = false;
+  invalidateRegistForm();
+  destroyRegistDatePickers();
 }
 
 function closeRegist() {
-  destroyRegistDatePickers();
+  dismissRegist();
   registModal?.hide();
 }
 
+function onRegistHide() {
+  if (registOpen) dismissRegist();
+}
+
+function onRegistShown() {
+  if (!registOpen) registModal?.hide();
+}
+
+function onRegistHidden() {
+  if (registOpen) registModal?.show();
+}
+
+function invalidateDetail() {
+  detailOpen = false;
+  ++detailIntent;
+  detail.value = null;
+}
+
 function closeDetail() {
+  invalidateDetail();
   detailModal?.hide();
 }
 
+// Escape·뒤 배경은 Bootstrap에서 닫기 시작 이벤트를 보낸다. 과거 hidden은 새 선택을 취소하지 않는다.
+function onDetailHide() {
+  if (detailOpen) invalidateDetail();
+}
+
+function onDetailShown() {
+  if (!detailOpen) detailModal?.hide();
+}
+
+function onDetailHidden() {
+  if (detailOpen) detailModal?.show();
+}
+
+function canActOnDetail(intent: number) {
+  return detailOpen && intent === detailIntent && intent === displayedDetailIntent && canManageDetail.value;
+}
+
 async function modifyDetail() {
-  if (!detail.value || !canManageDetail.value) return;
-  if (!await assertAuthenticatedBeforeModal()) return;
+  const target = detail.value;
+  const intent = detailIntent;
+  if (!target || !canActOnDetail(intent)) return;
+  const editIntent = ++registOpenIntent;
+  if (!await authenticateRegistOpen(editIntent) || editIntent !== registOpenIntent || !canActOnDetail(intent)) return;
   closeDetail();
-  resetRegistForm(detail.value.privateYn === "Y", detail.value);
-  registModal?.show();
-  await nextTick();
-  attachRegistDatePickers();
+  await showRegist(editIntent, target.privateYn === "Y", target);
 }
 
 async function deleteDetail() {
-  if (!detail.value?.id || !canManageDetail.value) return;
-  if (!await swalConfirm(t("schedule.delete.confirm"), { action: "delete" })) return;
+  const id = detail.value?.id;
+  const intent = detailIntent;
+  if (!id || !canActOnDetail(intent)) return;
+  const title = detailTitle.value;
+  if (!await swalConfirm(t("schedule.delete.confirm"), { action: "delete" }) || !canActOnDetail(intent)) return;
   try {
-    const message = await scheduleStore.deleteSchedule(detail.value.id);
-    closeDetail();
+    const message = await scheduleStore.deleteSchedule(id);
+    if (disposed) return;
+    if (intent === detailIntent) closeDetail();
     await swalAlert(message);
-    await reloadActiveView();
+    if (!disposed) await reloadActiveView();
   } catch (error) {
-    void swalAlert(error instanceof Error ? error.message : t("schedule.delete.failure"));
+    if (disposed) return;
+    const message = error instanceof Error ? error.message : t("schedule.delete.failure");
+    if (intent === detailIntent) void swalAlert(message);
+    else deleteNotice.value = { title, message };
   }
 }
 
@@ -727,13 +812,25 @@ watch(anchorDateText, (next) => {
 });
 
 onMounted(async () => {
-  if (registModalEl.value) registModal = new Modal(registModalEl.value);
-  if (detailModalEl.value) detailModal = new Modal(detailModalEl.value);
+  if (registModalEl.value) {
+    registModal = new Modal(registModalEl.value);
+    registModalEl.value.addEventListener("hide.bs.modal", onRegistHide);
+    registModalEl.value.addEventListener("shown.bs.modal", onRegistShown);
+    registModalEl.value.addEventListener("hidden.bs.modal", onRegistHidden);
+  }
+  if (detailModalEl.value) {
+    detailModal = new Modal(detailModalEl.value);
+    detailModalEl.value.addEventListener("hide.bs.modal", onDetailHide);
+    detailModalEl.value.addEventListener("shown.bs.modal", onDetailShown);
+    detailModalEl.value.addEventListener("hidden.bs.modal", onDetailHidden);
+  }
   attachAnchorDatePicker();
-  await scheduleStore.fetchBootstrap();
+  const initialIntent = registOpenIntent;
   const registQuery = route.query.regist;
-  if (registQuery === "1" || registQuery === "private") {
-    await openRegist(registQuery === "private");
+  await scheduleStore.fetchBootstrap();
+  if (!disposed && route.query.regist === registQuery && (registQuery === "1" || registQuery === "private")) {
+    if (initialIntent === registOpenIntent) await openRegist(registQuery === "private");
+    if (disposed || route.query.regist !== registQuery) return;
     const nextQuery = { ...route.query };
     delete nextQuery.regist;
     void router.replace({ query: nextQuery });
@@ -741,6 +838,15 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  disposed = true;
+  dismissRegist();
+  registModalEl.value?.removeEventListener("hide.bs.modal", onRegistHide);
+  registModalEl.value?.removeEventListener("shown.bs.modal", onRegistShown);
+  registModalEl.value?.removeEventListener("hidden.bs.modal", onRegistHidden);
+  invalidateDetail();
+  detailModalEl.value?.removeEventListener("hide.bs.modal", onDetailHide);
+  detailModalEl.value?.removeEventListener("shown.bs.modal", onDetailShown);
+  detailModalEl.value?.removeEventListener("hidden.bs.modal", onDetailHidden);
   destroySingleDatePicker(anchorDtFp);
   anchorDtFp = null;
   destroyRegistDatePickers();
