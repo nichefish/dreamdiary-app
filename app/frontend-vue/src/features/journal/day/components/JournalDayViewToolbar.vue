@@ -217,8 +217,13 @@ function toggleAdvancedFilter(): void {
 async function syncTagCategories(): Promise<void> {
   if (!await assertAuthenticatedBeforeModal()) return;
   try {
-    await syncCategoryMaps();
-    void swalFire({ icon: "success", text: t("common.result.processed") });
+    const status = await syncCategoryMaps();
+    if (status === "success") {
+      void swalFire({ icon: "success", text: t("common.result.processed") });
+    } else if (status === "partial" || status === "failed") {
+      void swalFire({ icon: status === "partial" ? "warning" : "error", text: status === "partial"
+        ? t("journal.day.toolbar.tag-category-sync.partial") : t("journal.day.toolbar.tag-category-sync.failed") });
+    }
   } catch (e: unknown) {
     void swalRequestError(e);
   }

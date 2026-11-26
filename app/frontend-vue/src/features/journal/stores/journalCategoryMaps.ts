@@ -1,12 +1,13 @@
 import { ref } from "vue";
 import { defineStore } from "pinia";
 import axios from "axios";
+import { isAuthExpiredError } from "@/shared/utils/authError";
 
 /**
  * journalCategoryMaps
  * 앱 세션 태그·메타 categoryMap SSOT.
  * 로그인·마운트 시 preload 1회, 모달 오픈은 미적재 시에만 HTTP, 저장 성공 시 rsltMap 교체.
- * 무효화·모달 오픈 재조회는 하지 않는다.
+ * 정상 빈 맵도 적재로 기록한다. 수동 동기화는 실패한 맵의 이전 값을 유지한다.
  */
 
 export const CATEGORY_MAP_URL_DAY_TAG = "/api/journal/day/tag/categories";
@@ -31,19 +32,22 @@ function normalizeCategoryMap(raw: unknown): Record<string, string[]> {
   return out;
 }
 
-/** categoryMap 을 서버에서 조회한다. (최초 preload·캐시 미적재 시에만 호출) */
-async function fetchCategoryMap(url: string): Promise<Record<string, string[]>> {
+type CatalogStatus = "success" | "failed" | "auth";
+type CatalogFetch = { status: "success"; map: Record<string, string[]> } | { status: "failed" | "auth" };
+type CategorySyncResult = "success" | "partial" | "failed" | null;
+
+/** 최초 적재·캐시 미적재·수동 동기화의 성공과 실패를 구분한다. */
+async function fetchCategoryMap(url: string): Promise<CatalogFetch> {
   try {
     const res = await axios.get(url);
     if (!res.data?.rslt) {
       console.error("[journalCategoryMaps] categoryMap 조회 rslt=false:", url);
-      return {};
+      return { status: "failed" };
     }
-    const raw = res.data.rsltMap ?? res.data.rsltObj;
-    return normalizeCategoryMap(raw);
-  } catch {
+    return { status: "success", map: normalizeCategoryMap(res.data.rsltMap ?? res.data.rsltObj) };
+  } catch (e: unknown) {
     console.error("[journalCategoryMaps] categoryMap 조회 실패:", url);
-    return {};
+    return { status: isAuthExpiredError(e) ? "auth" : "failed" };
   }
 }
 
@@ -70,8 +74,8 @@ export async function preloadCategoryMaps(): Promise<void> {
 }
 
 /** 태그·메타 categoryMap 을 서버에서 다시 조회한다. (레거시 태그 카테고리 동기화) */
-export async function syncCategoryMaps(): Promise<void> {
-  await useJournalCategoryMapStore().syncAll();
+export async function syncCategoryMaps(): Promise<CategorySyncResult> {
+  return useJournalCategoryMapStore().syncAll();
 }
 
 export const useJournalCategoryMapStore = defineStore("journalCategoryMaps", () => {
@@ -91,7 +95,9 @@ export const useJournalCategoryMapStore = defineStore("journalCategoryMaps", () 
   /** URL별 무효화 이후 늦게 도착한 응답을 폐기하기 위한 버전. */
   const categoryMapVersions = new Map<string, number>();
   /** 같은 URL의 동시 조회를 하나의 HTTP 요청으로 합친다. */
-  const requests = new Map<string, Promise<Record<string, string[]>>>();
+  const requests = new Map<string, Promise<CatalogStatus>>();
+  /** 최신 동기화만 결과를 알리며 로그아웃은 이전 세대 전체를 무효화한다. */
+  let syncSequence = 0;
 
   function categoryMapRefForUrl(url: string) {
     switch (url) {
@@ -118,13 +124,18 @@ export const useJournalCategoryMapStore = defineStore("journalCategoryMaps", () 
    * 같은 URL의 동시 호출은 진행 중 Promise를 공유하며, 무효화 전 응답은 현재 map을 덮지 않는다.
    */
   async function ensure(url: string): Promise<Record<string, string[]>> {
+    await load(url);
+    return categoryMapRefForUrl(url)?.value ?? {};
+  }
+
+  async function load(url: string, force = false): Promise<CatalogStatus> {
     const mapRef = categoryMapRefForUrl(url);
     const loadedRef = categoryMapLoadedRefForUrl(url);
     if (!mapRef || !loadedRef) {
       console.error("[journalCategoryMaps] 지원하지 않는 categoryMap URL:", url);
-      return {};
+      return "failed";
     }
-    if (loadedRef.value) return mapRef.value;
+    if (loadedRef.value && !force) return "success";
 
     const inFlight = requests.get(url);
     if (inFlight) {
@@ -133,9 +144,9 @@ export const useJournalCategoryMapStore = defineStore("journalCategoryMaps", () 
     }
 
     const requestVersion = categoryMapVersions.get(url) ?? 0;
-    let request!: Promise<Record<string, string[]>>;
+    let request!: Promise<CatalogStatus>;
     request = fetchCategoryMap(url)
-      .then((categoryMap) => {
+      .then((result): CatalogStatus => {
         const activeVersion = categoryMapVersions.get(url) ?? 0;
         if (requestVersion !== activeVersion) {
           console.info("[journalCategoryMaps] 무효화된 categoryMap 응답 폐기:", {
@@ -143,11 +154,13 @@ export const useJournalCategoryMapStore = defineStore("journalCategoryMaps", () 
             requestVersion,
             activeVersion,
           });
-          return mapRef.value;
+          return "success";
         }
-        mapRef.value = categoryMap;
-        loadedRef.value = true;
-        return mapRef.value;
+        if (result.status === "success") {
+          mapRef.value = result.map;
+          loadedRef.value = true;
+        }
+        return result.status;
       })
       .finally(() => {
         if (requests.get(url) === request) requests.delete(url);
@@ -169,13 +182,21 @@ export const useJournalCategoryMapStore = defineStore("journalCategoryMaps", () 
    * 앱 세션 categoryMap 을 서버 기준으로 다시 적재한다.
    * 레거시 상단 「태그 카테고리 동기화」와 동일 목적.
    */
-  async function syncAll(): Promise<void> {
-    reset();
-    await preloadAll();
+  async function syncAll(): Promise<CategorySyncResult> {
+    const sequence = ++syncSequence;
+    const results = await Promise.all(CATEGORY_MAP_URLS.map((url) => {
+      invalidate(url);
+      return load(url, true);
+    }));
+    if (sequence !== syncSequence || results.includes("auth")) return null;
+    const failures = results.filter((status) => status === "failed").length;
+    if (failures === 0) return "success";
+    return failures === results.length ? "failed" : "partial";
   }
 
   /** 로그아웃·세션 만료 시 앱 categoryMap 을 비운다 (다음 사용자 preload 용). */
   function reset(): void {
+    ++syncSequence;
     for (const url of CATEGORY_MAP_URLS) {
       categoryMapVersions.set(url, (categoryMapVersions.get(url) ?? 0) + 1);
       requests.delete(url);

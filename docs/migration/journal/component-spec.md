@@ -307,7 +307,7 @@ interface KeepRow {
 | 고급 필터 | `asideStore.toggle()` — 사이드 필터 패널 표시/숨김 |
 | 우측 끝 aside 열기 | aside 숨김 시 `asideStore.show()` — 사이드 필터 패널 표시 |
 | 일정 등록 / 개인 일정 | 저널 날짜·엔트리 맥락을 전달하지 않는 교차 도메인 액션이므로 저널 툴바에서는 미제공. 일정 화면에서만 제공 |
-| 태그 카테고리 동기화 | `syncCategoryMaps()` (`journalCategoryMaps`) — 4종 categoryMap 서버 재조회. 앱 세션의 URL별 최초 조회는 진행 중 Promise를 공유해 동시 호출을 HTTP 1회로 합치며, 초기화·동기화·저장 응답 적용 전에 시작된 구 응답은 URL별 버전 검증으로 폐기한다. |
+| 태그 카테고리 동기화 | `syncCategoryMaps()` (`journalCategoryMaps`) — 4종 categoryMap 서버 재조회. 성공한 맵만 교체하며, 실패한 맵은 마지막 정상값을 유지하고 부분·전체 실패를 각각 표시한다. 앱 세션의 URL별 최초 조회는 진행 중 Promise를 공유해 동시 호출을 HTTP 1회로 합치며, 초기화·동기화·저장 응답 적용 전에 시작된 구 응답은 URL별 버전 검증으로 폐기한다. |
 
 **추가 구현 (2026-05-19, 현재 계약)**: 우측 영역에 일기·꿈 키워드 검색 input + 돋보기 버튼 추가. 툴바는 `localDiaryKw` / `localDreamKw` 로컬 ref를 사용해 새 탭 전체검색을 실행하며, `JournalAside`의 `store.diaryKeyword` / `store.dreamKeyword` 현재 목록 필터와 상태를 공유하지 않는다.
 
