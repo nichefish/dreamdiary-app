@@ -107,7 +107,7 @@ export function getJournalDayTagYears(tagId: number) {
   if (!Number.isFinite(tagId)) {
     throw new Error("유효하지 않은 태그 ID입니다.");
   }
-  return request<{ rsltList?: Array<number | string> }>(`/api/journal/day/tag/${tagId}/years`);
+  return request<{ rslt?: boolean; rsltList?: Array<number | string> }>(`/api/journal/day/tag/${tagId}/years`);
 }
 
 // ─── 저널 엔트리 검색 ──────────────────────────────────

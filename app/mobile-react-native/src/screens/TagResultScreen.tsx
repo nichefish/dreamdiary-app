@@ -104,14 +104,24 @@ export function TagResultScreen({ route, navigation }: Props) {
   const palette = TAG_CHIP_PALETTE[kind];
 
   const [years, setYears] = useState<number[]>([]);
-  const [year, setYear] = useState<YearValue | null>(null);
+  const [yearSelection, setYearSelection] = useState<{ value: YearValue; provisional?: true } | null>(null);
+  const year = yearSelection?.value ?? null;
   const [dayResults, setDayResults] = useState<JournalDay[]>([]);
+  const [settledDayScope, setSettledDayScope] = useState<{ tagId: number; year: YearValue } | null>(null);
   const [entryResults, setEntryResults] = useState<JournalEntry[]>([]);
+  const [entryScope, setEntryScope] = useState<string | null>(null);
+  const entryScopeKey = kind + "/" + tagId;
+  /** 마지막 성공 목록의 요청 범위. 다른 태그나 조회 연도의 목록은 재사용하지 않는다. */
+  const successfulScope = useRef<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState<string>("");
   const seqRef = useRef(0);
+  /** 일자 결과와 별도로 연도 목록 요청·실패를 관리한다. */
+  const yearSequence = useRef(0);
+  const [yearCatalogLoading, setYearCatalogLoading] = useState(false);
+  const [yearCatalogFailed, setYearCatalogFailed] = useState(false);
 
   // 태그 설명 (실패해도 화면은 그대로 — 웹도 실패 시 기본 정보만 보여준다)
   useEffect(() => {
@@ -130,37 +140,54 @@ export function TagResultScreen({ route, navigation }: Props) {
 
   /** 일자 태그: 연도 목록 → 기본 연도 결정 */
   const loadDayYears = useCallback(async () => {
+    const sequence = ++yearSequence.current;
     const current = new Date().getFullYear();
+    setYearCatalogLoading(true);
     try {
       const res = await getJournalDayTagYears(tagId);
+      if (sequence !== yearSequence.current) return;
+      if (res.rslt === false) throw new Error("일자 태그 연도 목록 조회 실패");
       const list = Array.from(
         new Set((res.rsltList ?? []).map((y) => Number(y)).filter((y) => Number.isFinite(y)))
       ).sort((a, b) => b - a);
       setYears(list);
-      setYear((prev) => prev ?? (list.includes(current) ? current : (list[0] ?? current)));
+      setYearCatalogFailed(false);
+      const defaultYear = list.includes(current) ? current : (list[0] ?? current);
+      setYearSelection((prev) => prev == null || prev.provisional ? { value: defaultYear } : prev);
     } catch (e) {
-      if (!isUnauthorizedError(e)) console.warn("[TagResultScreen] day tag years load failed", { tagId }, e);
-      setYears([]);
-      setYear((prev) => prev ?? current);
+      if (sequence !== yearSequence.current) return;
+      const unauthorized = isUnauthorizedError(e);
+      if (!unauthorized) console.warn("[TagResultScreen] day tag years load failed", { tagId }, e);
+      setYearCatalogFailed(!unauthorized);
+      setYearSelection((prev) => prev ?? { value: current, provisional: true });
+    } finally {
+      if (sequence === yearSequence.current) setYearCatalogLoading(false);
     }
   }, [tagId]);
 
   /** 일자 태그: 선택 연도의 일자 목록 */
   const loadDayResults = useCallback(async (target: YearValue, silent = false) => {
     const seq = ++seqRef.current;
-    if (!silent) setLoading(true);
+    const scope = "day/" + tagId + "/" + target;
+    if (!silent) { successfulScope.current = null; setLoading(true); }
     setError(null);
     try {
       const res = await searchJournalDaysByTag(tagId, target === "all" ? null : target);
       if (seq !== seqRef.current) return;
+      if (res.rslt === false) throw new Error("일자 목록을 불러오지 못했습니다.");
+      successfulScope.current = scope;
       setDayResults(res.rsltList ?? []);
     } catch (e) {
       if (seq !== seqRef.current) return;
       if (!isUnauthorizedError(e)) console.error("[TagResultScreen] day tag results load failed", { tagId, target }, e);
       setError(errorMessage(e, "일자 목록을 불러오지 못했습니다."));
-      setDayResults([]);
+      if (!silent || isUnauthorizedError(e) || successfulScope.current !== scope) {
+        successfulScope.current = null;
+        setDayResults([]);
+      }
     } finally {
       if (seq === seqRef.current) {
+        setSettledDayScope({ tagId, year: target });
         setLoading(false);
         setRefreshing(false);
       }
@@ -171,35 +198,46 @@ export function TagResultScreen({ route, navigation }: Props) {
   const loadEntryResults = useCallback(async (silent = false) => {
     if (!meta.entryType) return;
     const seq = ++seqRef.current;
-    if (!silent) setLoading(true);
+    if (!silent) { successfulScope.current = null; setLoading(true); }
     setError(null);
     try {
       const res = await searchEntries({ tagIds: [tagId], type: meta.entryType });
       if (seq !== seqRef.current) return;
+      if (res.rslt === false) throw new Error("엔트리 목록을 불러오지 못했습니다.");
       const list = res.rsltList ?? [];
+      successfulScope.current = entryScopeKey;
+      setEntryScope(entryScopeKey);
       setEntryResults(list);
       const ys = Array.from(
         new Set(list.map((e) => yearOf(entryDate(e))).filter((y): y is number => y != null))
       ).sort((a, b) => b - a);
       setYears(ys);
-      setYear((prev) => (prev == null || (prev !== "all" && !ys.includes(prev)) ? "all" : prev));
+      setYearSelection((prev) =>
+        prev == null || (prev.value !== "all" && !ys.includes(prev.value)) ? { value: "all" } : prev);
     } catch (e) {
       if (seq !== seqRef.current) return;
       if (!isUnauthorizedError(e)) console.error("[TagResultScreen] entry tag results load failed", { tagId, kind }, e);
       setError(errorMessage(e, "엔트리 목록을 불러오지 못했습니다."));
-      setEntryResults([]);
+      if (!silent || isUnauthorizedError(e) || successfulScope.current !== entryScopeKey) {
+        successfulScope.current = null;
+        setEntryResults([]);
+      }
     } finally {
       if (seq === seqRef.current) {
         setLoading(false);
         setRefreshing(false);
       }
     }
-  }, [kind, meta.entryType, tagId]);
+  }, [entryScopeKey, kind, meta.entryType, tagId]);
 
   // 최초 진입
   useEffect(() => {
-    if (kind === "day") void loadDayYears();
-    else void loadEntryResults();
+    if (kind === "day") {
+      void loadDayYears();
+      return () => { yearSequence.current += 1; seqRef.current += 1; };
+    }
+    void loadEntryResults();
+    return () => { seqRef.current += 1; };
   }, [kind, loadDayYears, loadEntryResults]);
 
   // 일자 태그: 연도가 정해지거나 바뀌면 목록 조회
@@ -208,8 +246,10 @@ export function TagResultScreen({ route, navigation }: Props) {
     void loadDayResults(year);
   }, [kind, loadDayResults, year]);
 
+  const awaitingDayResults = kind === "day" && (settledDayScope?.tagId !== tagId || settledDayScope.year !== year);
   const groups = useMemo<ResultGroup[]>(() => {
     if (kind === "day") {
+      if (awaitingDayResults) return [];
       return dayResults
         .map((day) => {
           const date = normalizeDateStr(day.stdrdDt) ?? day.stdrdDt;
@@ -221,6 +261,7 @@ export function TagResultScreen({ route, navigation }: Props) {
         })
         .sort((a, b) => b.date.localeCompare(a.date));
     }
+    if (entryScope !== entryScopeKey) return [];
     const byDate = new Map<string, JournalEntry[]>();
     for (const entry of entryResults) {
       const date = entryDate(entry);
@@ -236,7 +277,7 @@ export function TagResultScreen({ route, navigation }: Props) {
         dayTags: []
       }))
       .sort((a, b) => b.date.localeCompare(a.date));
-  }, [dayResults, entryResults, kind, year]);
+  }, [awaitingDayResults, dayResults, entryResults, entryScope, entryScopeKey, kind, year]);
 
   const entryCount = groups.reduce((sum, g) => sum + g.entries.length, 0);
 
@@ -252,11 +293,13 @@ export function TagResultScreen({ route, navigation }: Props) {
   }
 
   function retry() {
+    const keepVisible = groups.length > 0;
+    if (keepVisible) setRefreshing(true);
     if (kind === "day") {
-      if (year != null) void loadDayResults(year);
+      if (year != null) void loadDayResults(year, keepVisible);
       else void loadDayYears();
     } else {
-      void loadEntryResults();
+      void loadEntryResults(keepVisible);
     }
   }
 
@@ -269,6 +312,20 @@ export function TagResultScreen({ route, navigation }: Props) {
       header,
       groups.flatMap((group) => group.entries.map((entry) => ({ entry, stdrdDt: group.date || null })))
     );
+  }
+
+  function selectYear(next: YearValue): void {
+    if (next === year) {
+      if (kind === "day" && yearSelection?.provisional) setYearSelection({ value: next });
+      return;
+    }
+    if (kind === "day") {
+      ++seqRef.current;
+      setSettledDayScope(null);
+      setLoading(true);
+      setRefreshing(false);
+    }
+    setYearSelection({ value: next });
   }
 
   const yearOptions: YearValue[] = ["all", ...years];
@@ -317,7 +374,7 @@ export function TagResultScreen({ route, navigation }: Props) {
                   key={String(y)}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  onPress={() => setYear(y)}
+                  onPress={() => selectYear(y)}
                   style={[styles.yearChip, selected && styles.yearChipSelected]}
                 >
                   <Text style={[styles.yearChipText, selected && styles.yearChipTextSelected]}>
@@ -329,9 +386,28 @@ export function TagResultScreen({ route, navigation }: Props) {
           </ScrollView>
         ) : null}
 
-        {loading && !refreshing ? (
+        {kind === "day" && yearCatalogFailed ? (
+          <View style={styles.yearNotice}>
+            <Text style={styles.emptyText}>
+              연도 목록을 불러오지 못했습니다. 전체를 선택해 모든 연도의 기록을 볼 수 있습니다.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: yearCatalogLoading }}
+              disabled={yearCatalogLoading}
+              onPress={() => { void loadDayYears(); }}
+              style={styles.retryButton}
+            >
+              <Text style={styles.retryText}>
+                {yearCatalogLoading ? "연도 목록 불러오는 중…" : "연도 목록 다시 시도"}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {awaitingDayResults || (loading && !refreshing) ? (
           <ActivityIndicator style={styles.loader} color={colors.accent} />
-        ) : error ? (
+        ) : error && groups.length === 0 ? (
           <View style={styles.stateBox}>
             <Text style={styles.errorText}>{error}</Text>
             <Pressable accessibilityRole="button" onPress={retry} style={styles.retryButton}>
@@ -341,11 +417,21 @@ export function TagResultScreen({ route, navigation }: Props) {
         ) : groups.length === 0 ? (
           <View style={styles.stateBox}>
             <Text style={styles.emptyText}>
-              {kind === "day" ? "이 태그가 붙은 날이 없습니다." : "이 태그가 붙은 기록이 없습니다."}
+              {kind === "day"
+                ? (yearCatalogFailed && year !== "all" ? "선택 연도에 표시할 기록이 없습니다." : "이 태그가 붙은 날이 없습니다.")
+                : "이 태그가 붙은 기록이 없습니다."}
             </Text>
           </View>
         ) : (
           <>
+            {error ? (
+              <View style={styles.yearNotice}>
+                <Text style={styles.errorText}>{error}</Text>
+                <Pressable accessibilityRole="button" onPress={retry} style={styles.retryButton}>
+                  <Text style={styles.retryText}>결과 다시 시도</Text>
+                </Pressable>
+              </View>
+            ) : null}
             {entryCount > 0 ? (
               <JournalCopyShareBar
                 label="이 태그 기록"
@@ -423,6 +509,7 @@ const styles = StyleSheet.create({
   tagCtgr: { color: TAG_CTGR_COLOR, fontSize: 14, fontWeight: "500" },
   profileText: { fontSize: 13.5, lineHeight: 20, color: colors.text },
   yearRow: { gap: 6, paddingVertical: 2 },
+  yearNotice: { gap: 8, alignItems: "flex-start" },
   yearChip: {
     borderWidth: 1,
     borderColor: colors.border,
