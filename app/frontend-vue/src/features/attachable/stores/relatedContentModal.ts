@@ -29,6 +29,8 @@ export const useRelatedContentModalStore = defineStore("relatedContentModal", ()
 
   /** 관련 글 추가 모달 오픈 여부 */
   const relatedOpen = ref(false);
+  const relatedVisit = ref(0);
+  const relatedSaving = ref(false);
   /** 출처 콘텐츠 타입 */
   const relatedSrcContentType = ref<string>("");
   /** 출처 게시물 번호 */
@@ -53,6 +55,8 @@ export const useRelatedContentModalStore = defineStore("relatedContentModal", ()
   const relatedSearchErrorMsg = ref<string>("");
   /** 유효성 메시지 */
   const relatedValidationMsg = ref<string>("");
+  let openSequence = 0;
+  let searchSequence = 0;
 
   /**
    * 관련 글 추가 모달을 연다.
@@ -60,7 +64,12 @@ export const useRelatedContentModalStore = defineStore("relatedContentModal", ()
    * @param id - 출처 게시물 번호
    */
   async function openRelated(contentType: string, id: number): Promise<void> {
-    if (!await assertAuthenticatedBeforeModal()) return;
+    const opening = ++openSequence;
+    ++searchSequence;
+    relatedSearching.value = false;
+    if (!await assertAuthenticatedBeforeModal() || opening !== openSequence) return;
+    ++relatedVisit.value;
+    relatedSaving.value = false;
     relatedSrcContentType.value = contentType;
     relatedSrcId.value = id;
     relatedRelationType.value = "REFERENCE";
@@ -90,11 +99,18 @@ export const useRelatedContentModalStore = defineStore("relatedContentModal", ()
 
   /** 관련 글 추가 모달을 닫는다. */
   function closeRelated(): void {
+    ++openSequence;
+    ++relatedVisit.value;
+    ++searchSequence;
+    relatedSaving.value = false;
+    relatedSearching.value = false;
     relatedOpen.value = false;
   }
 
   /** 대상 유형 변경 시 검색 상태를 초기화한다. */
   function onRelatedTargetTypeChange(): void {
+    ++searchSequence;
+    relatedSearching.value = false;
     relatedSearchResults.value = [];
     relatedSelectedTarget.value = null;
     relatedSearchAttempted.value = false;
@@ -103,9 +119,14 @@ export const useRelatedContentModalStore = defineStore("relatedContentModal", ()
 
   /** 관련 글 검색을 실행한다. */
   async function searchRelatedTargets(): Promise<void> {
+    if (!relatedOpen.value) return;
+    const sequence = ++searchSequence;
+    const contentType = relatedTargetContentType.value;
+    const isCurrent = () => sequence === searchSequence && relatedOpen.value && contentType === relatedTargetContentType.value;
     relatedValidationMsg.value = "";
     relatedSearchErrorMsg.value = "";
     if (!relatedKeyword.value.trim()) {
+      relatedSearching.value = false;
       relatedSearchResults.value = [];
       relatedSearchAttempted.value = false;
       return;
@@ -117,7 +138,7 @@ export const useRelatedContentModalStore = defineStore("relatedContentModal", ()
         JOURNAL_DIARY: "DIARY",
         JOURNAL_DREAM: "DREAM",
       };
-      const targetType = typeMap[relatedTargetContentType.value] ?? "";
+      const targetType = typeMap[contentType] ?? "";
       if (!targetType) {
         console.warn("[attachable-modal] unsupported related target content type", {
           targetContentType: relatedTargetContentType.value,
@@ -134,6 +155,7 @@ export const useRelatedContentModalStore = defineStore("relatedContentModal", ()
           sort: "DESC",
         },
       });
+      if (!isCurrent()) return;
       if (!res.data?.rslt) {
         console.warn("[attachable-modal] related target search rejected", {
           targetContentType: relatedTargetContentType.value,
@@ -148,13 +170,14 @@ export const useRelatedContentModalStore = defineStore("relatedContentModal", ()
       )
         .map((item: Record<string, unknown>) => ({
           id: Number(item.id ?? 0),
-          contentType: String(item.contentType ?? relatedTargetContentType.value),
+          contentType: String(item.contentType ?? contentType),
           title: String(item.title ?? "").trim(),
           stdrdDt: String(item.stdrdDt ?? "").trim(),
           content: String(item.content ?? item.markdownContent ?? "").trim(),
         }))
-        .filter((item: RelatedTargetItem) => Number.isInteger(item.id) && item.id > 0);
+        .filter((item: RelatedTargetItem) => item.contentType === contentType && Number.isInteger(item.id) && item.id > 0);
     } catch (e: unknown) {
+      if (!isCurrent()) return;
       if (isAuthExpiredError(e)) throw e;
       console.error("[attachable-modal] related target search failed", {
         targetContentType: relatedTargetContentType.value,
@@ -162,7 +185,7 @@ export const useRelatedContentModalStore = defineStore("relatedContentModal", ()
       relatedSearchResults.value = [];
       relatedSearchErrorMsg.value = t("related-content.search.failure");
     } finally {
-      relatedSearching.value = false;
+      if (isCurrent()) relatedSearching.value = false;
     }
   }
 
@@ -171,19 +194,20 @@ export const useRelatedContentModalStore = defineStore("relatedContentModal", ()
    * @param item - 선택한 항목
    */
   function selectRelatedTarget(item: RelatedTargetItem): void {
-    relatedSelectedTarget.value = item;
+    if (relatedOpen.value && item.contentType === relatedTargetContentType.value) relatedSelectedTarget.value = item;
   }
 
   /**
    * 관련 글 연결을 저장한다. 성공 여부와 메시지를 반환한다.
    */
   async function saveRelated(): Promise<{ rslt: boolean; message?: string }> {
+    if (!relatedOpen.value || relatedSaving.value) return { rslt: false };
     relatedValidationMsg.value = "";
     if (!relatedTargetContentType.value) {
       relatedValidationMsg.value = t("related-content.validate.target-content-type");
       return { rslt: false };
     }
-    if (!relatedSelectedTarget.value) {
+    if (!relatedSelectedTarget.value || relatedSelectedTarget.value.contentType !== relatedTargetContentType.value) {
       relatedValidationMsg.value = t("related-content.validate.target");
       return { rslt: false };
     }
@@ -198,46 +222,39 @@ export const useRelatedContentModalStore = defineStore("relatedContentModal", ()
       relatedValidationMsg.value = t("related-content.validate.relation-type");
       return { rslt: false };
     }
+    const visit = relatedVisit.value;
+    const payload = {
+      srcId: relatedSrcId.value,
+      srcContentType: relatedSrcContentType.value,
+      targetId: relatedSelectedTarget.value.id,
+      targetContentType: relatedTargetContentType.value,
+      relationType: relatedRelationType.value,
+      reason: relatedReason.value,
+    };
+    const target = { srcId: payload.srcId, srcContentType: payload.srcContentType,
+      targetId: payload.targetId, targetContentType: payload.targetContentType, relationType: payload.relationType };
+    relatedSaving.value = true;
     try {
-      const res = await axios.post(
-        `/api/related/${relatedSrcContentType.value}/${relatedSrcId.value}`,
-        {
-          srcId: relatedSrcId.value,
-          srcContentType: relatedSrcContentType.value,
-          targetId: relatedSelectedTarget.value.id,
-          targetContentType: relatedTargetContentType.value,
-          relationType: relatedRelationType.value,
-          reason: relatedReason.value,
-        }
-      );
+      const res = await axios.post(`/api/related/${payload.srcContentType}/${payload.srcId}`, payload);
       const result = { rslt: res.data?.rslt === true, message: res.data?.message as string | undefined };
       if (!result.rslt) {
-        console.warn("[attachable-modal] related content save rejected", {
-          relationType: relatedRelationType.value,
-          srcContentType: relatedSrcContentType.value,
-          srcId: relatedSrcId.value,
-          targetContentType: relatedTargetContentType.value,
-          targetId: relatedSelectedTarget.value.id,
-          message: result.message,
-        });
+        console.warn("[attachable-modal] related content save rejected", { ...target, message: result.message });
       }
       return result;
     } catch (e: unknown) {
       if (isAuthExpiredError(e)) throw e;
-      console.error("[attachable-modal] related content save failed", {
-        relationType: relatedRelationType.value,
-        srcContentType: relatedSrcContentType.value,
-        srcId: relatedSrcId.value,
-        targetContentType: relatedTargetContentType.value,
-        targetId: relatedSelectedTarget.value.id,
-      }, e);
+      console.error("[attachable-modal] related content save failed", target, e);
       return { rslt: false, message: t("related-content.save.failure") };
+    } finally {
+      if (visit === relatedVisit.value) relatedSaving.value = false;
     }
   }
 
   return {
     // 관련 글 추가
     relatedOpen,
+    relatedVisit,
+    relatedSaving,
     relatedSrcContentType,
     relatedSrcId,
     relatedRelationType,

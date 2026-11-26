@@ -197,7 +197,7 @@
 <script setup lang="ts">
 import { swalConfirm, swalAlert, swalAjaxResult } from "@/shared/utils/swal";
 import { useSafeModalClose } from "@/shared/utils/safeModalClose";
-import { ref, computed, watch, onMounted } from "vue";
+import { ref, computed, watch, onMounted, onScopeDispose } from "vue";
 import { Modal } from "bootstrap";
 import { useRelatedContentModalStore } from "@/features/attachable/stores/relatedContentModal";
 import { useJournalStore } from "@/features/journal/stores/journal";
@@ -213,7 +213,9 @@ const { t } = useLocaleStore();
 const route = useRoute();
 
 const modalEl = ref<HTMLElement | null>(null);
-const saving = ref(false);
+const saving = computed(() => relatedContentStore.relatedSaving);
+let disposed = false;
+onScopeDispose(() => { disposed = true; });
 let bsModal: InstanceType<typeof Modal> | null = null;
 const { closeArmed, requestSafeClose, resetSafeClose } = useSafeModalClose(() => {
   relatedContentStore.closeRelated();
@@ -264,10 +266,16 @@ async function search() {
 onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value, { backdrop: "static", keyboard: false });
-    /* bootstrap 이벤트로 store 와 상태를 동기화한다 */
-    modalEl.value.addEventListener("hidden.bs.modal", () => {
+    /* 닫기 시작의 검색만 취소하고, 이전 hidden은 새 요청을 취소하지 않는다. */
+    modalEl.value.addEventListener("hide.bs.modal", () => {
       resetSafeClose();
-      relatedContentStore.closeRelated();
+      if (relatedContentStore.relatedOpen) relatedContentStore.closeRelated();
+    });
+    modalEl.value.addEventListener("shown.bs.modal", () => {
+      if (!relatedContentStore.relatedOpen) bsModal?.hide();
+    });
+    modalEl.value.addEventListener("hidden.bs.modal", () => {
+      if (relatedContentStore.relatedOpen) bsModal?.show();
     });
   }
 });
@@ -289,22 +297,26 @@ function close() {
 
 /** 관련 글 연결 저장 처리. 성공 시 페이지 데이터를 갱신한다. */
 async function save() {
-  saving.value = true;
-  try {
-    const result = await relatedContentStore.saveRelated();
-    if (result.rslt) {
-      close();
-      await swalAjaxResult({
-        rslt: true,
-        message: result.message,
-        successFallback: t("common.result.saved"),
-      });
+  if (saving.value) return;
+  const visit = relatedContentStore.relatedVisit;
+  const hostPath = route.fullPath;
+  const threadId = threadStore.detailModel?.id;
+  const sameHost = () => !disposed && route.fullPath === hostPath && threadStore.detailModel?.id === threadId;
+  const result = await relatedContentStore.saveRelated();
+  if (!sameHost() || !relatedContentStore.relatedOpen || visit !== relatedContentStore.relatedVisit) return;
+  if (result.rslt) {
+    close();
+    const closedVisit = relatedContentStore.relatedVisit;
+    await swalAjaxResult({
+      rslt: true,
+      message: result.message,
+      successFallback: t("common.result.saved"),
+    });
+    if (sameHost() && closedVisit === relatedContentStore.relatedVisit) {
       void refreshJournalEntryHostForRoute(journalStore, threadStore, route);
-    } else if (result.message) {
-      void swalAjaxResult({ rslt: false, message: result.message });
     }
-  } finally {
-    saving.value = false;
+  } else if (result.message) {
+    void swalAjaxResult({ rslt: false, message: result.message });
   }
 }
 </script>
