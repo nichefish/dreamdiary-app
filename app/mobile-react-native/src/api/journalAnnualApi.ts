@@ -1,4 +1,4 @@
-import { request } from "./client";
+import { ApiError, request } from "./client";
 import type { AjaxResponse } from "../types/auth";
 import type { JournalAnnual } from "../types/journalAnnual";
 
@@ -29,6 +29,7 @@ export async function getJournalAnnualTotal(): Promise<JournalAnnual | null> {
 export async function getJournalAnnual(yy: number): Promise<JournalAnnual | null> {
   if (!Number.isFinite(yy)) throw new Error("유효하지 않은 연도입니다.");
   const res = await request<AjaxResponse<JournalAnnual | null>>(`/api/journal/annual/${yy}`);
+  if (res?.rslt !== true) throw new ApiError("결산 데이터를 불러올 수 없습니다.", 200);
   return res.rsltObj ?? null;
 }
 

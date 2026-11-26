@@ -395,7 +395,7 @@
 
 | Element | 컴포넌트 | Notes |
 |---------|----------|-------|
-| 결산 상세 | `JournalAnnualDetail.vue` | 연도·요약 카드 + DIARY/DREAM 탭 + 태그 헤더 + 엔트리 목록 |
+| 결산 상세 | `JournalAnnualDetail.vue` | 연도·요약 카드 + DIARY/DREAM 탭 + 태그 헤더 + 엔트리 목록. 현재 라우트 연도의 조회·오류·목록·태그만 표시한다. |
 | DIARY/DREAM 탭 | `JournalAnnualDetail.vue` | 활성 섹션은 현재 상태로 판정(`bi-book`/`bi-moon-stars`) |
 | IMPORTANT/REFERENCE 토글 | `JournalAnnualDetail.vue` | 기본 checked, 중요·참조 엔트리 표시/숨김 |
 | 태그 헤더(일자/일기/꿈) | `JournalAnnualDetail.vue` | 3행 태그 헤더 |
@@ -431,9 +431,10 @@
 
 - 탭 active 상태는 서버 변수 `section` 에 따라 초기 설정 (`DIARY` 또는 `DREAM`)
 - 토글 체크박스 2개: 기본 모두 checked 상태
+- **결산 자체 조회**: `GET /api/journal/annual/{yy}`의 성공 응답에서 `rsltObj`가 없으면 해당 연도에 등록된 결산이 없음을 표시한다. 일시 조회 오류는 별도 안내와 `다시 시도`를 제공하며, 다시 시도는 현재 방문의 해당 연도 상세만 조회한다. 인증 만료는 공통 처리에 맡긴다.
 - **엔트리 중요/참조 색상**: 상세 엔트리 행은 저널 일자 엔트리와 동일하게 `data-imprtc`/`data-refrnc` 속성을 렌더해 `journal.scss` 의 일기 `$journal-paired-states`와 꿈 `$journal-dream-paired-states`로 **중요=빨강, 참조=노랑** 좌측선을 표시한다. 꿈 엔트리는 `dreamerName` 존재 여부에서 `data-else-dream`을 파생해 타인 꿈 팔레트(`$journal-else-dream-paired-states`)와 구분한다. 변경 전에는 `journal-diary-item`/`journal-dream-item` 클래스만 있고 상태 속성이 없어 CSS 규칙이 걸리지 않았다(스타일은 이미 존재했고 속성만 빠져 있었다). 결산 상세의 `AnnualEntryDto`는 lifecycle을 제공하지 않으므로 이 화면에서는 RESOLVED 보라 팔레트를 판정하지 않는다.
 - **중요·참조 모두 해제 = 빈 결과**: 두 토글이 모두 해제되면 상세 엔트리 목록은 빈 결과를 반환한다(`JournalAnnualRestController.isNoStateSelected` 가 조회 없이 빈 목록 응답). 변경 전에는 **전체가 조회됐다** — 공통 `BaseAttachableSpec.resolveStatesPredicate` 가 states 가 비면 상태 조건을 걸지 않고 return 하기 때문이다. 공통 스펙의 의미를 바꾸면 저널 일자·검색 등 다른 화면에 회귀 위험이 있어 결산 상세 경로에서만 처리한다.
-- 결산 상세의 SUMMARY·REVIEWS·로딩·태그 메뉴 tooltip·IMPORTANT·REFERENCE와 상세/목록 aside의 FILTER·TAGCLOUD·ENTRY FILTER·SUMMARY FILTER·키워드 레이블은 현재 locale의 클라이언트 카탈로그를 사용한다. 영어는 기존 대문자 표기를 유지하며 locale 변경은 선택 연도·활성 탭·필터값·토글 상태를 변경하지 않는다. DIARY/DREAM 엔트리 목록 조회 실패(`store.entriesError` / `journal.annual.entries.load.failure`)는 정상 빈 목록과 구분하며, 실패 시 직전 성공 목록을 유지한다.
+- 결산 상세의 SUMMARY·REVIEWS·로딩·태그 메뉴 tooltip·IMPORTANT·REFERENCE와 상세/목록 aside의 FILTER·TAGCLOUD·ENTRY FILTER·SUMMARY FILTER·키워드 레이블은 현재 locale의 클라이언트 카탈로그를 사용한다. 영어는 기존 대문자 표기를 유지하며 locale 변경은 선택 연도·활성 탭·필터값·토글 상태를 변경하지 않는다. DIARY/DREAM 엔트리 목록 조회 실패는 정상 빈 목록과 구분한다. 마지막 성공 목록은 연도·탭·중요/참조·검색 조건이 실패한 조회와 일치할 때만 표시한다. 오류 안내의 다시 시도는 실패한 조건의 엔트리 목록만 재조회하며 결산 본문과 태그는 유지한다. 태그 구름은 종류별로 성공·빈 결과·실패를 독립 표시하고, 같은 연도의 직전 성공 행은 일시 오류 시 유지한다. 태그 행의 다시 시도는 그 종류만 재조회하며 인증 만료 또는 연도 변경 시 이전 행을 비운다.
 - Vue SPA의 상세 aside는 연도 이동·태그클라우드·엔트리 필터 전용 영역이며 결산 등록 액션을 두지 않는다. 신규 결산 등록은 목록 화면 총 집계 카드 우측 액션 영역에서 수행한다.
 - 결산 상세의 SUMMARY 본문과 DIARY/DREAM 엔트리 본문은 저널 일자 엔트리와 같은 `journal-content p-2` 타이포그래피 계약을 따른다. 상세 엔트리 제목도 일자 엔트리와 맞춰 `fs-5 fw-bold` 크기로 표시한다(변경 전 `fs-7`). 선택된 Prefix는 같은 행의 제목 앞 색상 배지로 표시하고 제목이 없어도 배지만 남긴다. 본문(`.journal-content`)은 fs 클래스 없이 base 1rem 을 상속하므로, 제목은 본문보다 한 단계 위 크기가 된다. 상세 엔트리 목록은 행 왼쪽 날짜 칼럼을 반복하지 않고, 저널 일자 카드처럼 `journal-day-header` 날짜 헤더 아래에 해당 날짜의 엔트리 본문을 배치한다. DIARY/DREAM 엔트리 태그는 일자 `JournalEntryItem` 과 동일하게 밑줄 primary `#이름`(ctgr·클릭 메뉴 포함, `bi-tag` 없음)으로 표시한다(변경 전: `bi-tag` + 단순 `#name`).
 - Vue SPA `JournalAnnualLayout`은 태그 컨텍스트 메뉴와 짝으로 `TagProfileModal`·`JournalDayMetaModal`을 마운트하고, 기간별 스레드 요약에서 연 문맥형 상세를 위해 `HistoryModal`도 마운트한다. 일자(`JOURNAL_DAY`) 태그 검색은 `openDayFilterModal` → `JournalDayMetaModal`이며, 짝 모달 미마운트 시 무반응처럼 보였다.

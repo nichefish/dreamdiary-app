@@ -87,7 +87,8 @@ public class JournalAnnualRestController
     ) throws Exception {
 
         final JournalAnnualDto retrievedDto = myJournalAnnualService.getMyDetailDtoByYy(yy);
-        final boolean isSuccess = (retrievedDto.getId() != null);
+        // 해당 연도에 아직 결산이 없으면 데이터 없이 성공한 조회로 응답한다.
+        final boolean isSuccess = retrievedDto == null || retrievedDto.getId() != null;
         final String rsltMsg = MessageUtils.getMessage("common.result.success");
 
         return ResponseEntity.ok(AjaxResponse.withAjaxResult(isSuccess, rsltMsg).withObj(retrievedDto));
