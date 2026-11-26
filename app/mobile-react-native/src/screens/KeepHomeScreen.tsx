@@ -171,7 +171,7 @@ export function KeepHomeScreen({ route }: { route?: { params?: { reminder?: Keep
   const [sheetOpen, setSheetOpen] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [lifecycleItem, setLifecycleItem] = useState<KeepItem | null>(null);
-  const { clearActionError, list, projects, projectError, serverTags, serverPrefixes, loading, refreshing, setRefreshing, error, loadedAt, tagMap, reloadTagMap, loadedRef, savingId, actionError, savingRef, awaitingListRef, load, changeLifecycle, changeState, retryActionRefresh, submitQuickAdd } = useKeepHomeData(reminder, setLifecycleItem, setQuickAddOpen);
+  const { clearActionError, list, projects, projectError, projectsKnown, serverTags, serverPrefixes, loading, refreshing, setRefreshing, error, loadedAt, tagMap, reloadTagMap, savingId, actionError, savingRef, awaitingListRef, load, changeLifecycle, changeState, retryActionRefresh, submitQuickAdd } = useKeepHomeData(reminder, setLifecycleItem, setQuickAddOpen);
 
 
   const today = loadedAt;
@@ -185,12 +185,12 @@ export function KeepHomeScreen({ route }: { route?: { params?: { reminder?: Keep
     [projectById]
   );
 
-  // 선택한 Project 가 더 이상 OPEN 이 아니면(웹에서 종결·삭제) 전체로 돌아간다
+  // 확인된 Project 응답에서 선택한 항목이 더 이상 OPEN이 아니면 미지정으로 돌아간다.
   useEffect(() => {
     const scope = filters.scope;
-    if (typeof scope !== "number" || projectError || !loadedRef.current) return;
+    if (typeof scope !== "number" || projectError || !projectsKnown) return;
     if (!openProjects.some((p) => p.id === scope)) setFilters((prev) => ({ ...prev, scope: "UNASSIGNED" }));
-  }, [filters.scope, openProjects, projectError]);
+  }, [filters.scope, openProjects, projectError, projectsKnown]);
 
   const filtered = useMemo(() => filterKeeps(list, filters, today), [list, filters, today]);
   const counts = useMemo(() => keepViewCounts(filtered, today), [filtered, today]);
@@ -249,10 +249,10 @@ export function KeepHomeScreen({ route }: { route?: { params?: { reminder?: Keep
   }, [filtered, sections, today, view, recentItems, terminalWindow]);
   const itemCount = useMemo(() => sections.reduce((sum, s) => sum + s.items.length, 0), [sections]);
 
-  const tagOptions = useMemo(() => mergeKeepTagOptions(serverTags, list), [serverTags, list]);
-  const prefixOptions = useMemo(() => mergeKeepPrefixOptions(serverPrefixes, list), [serverPrefixes, list]);
+  const tagOptions = useMemo(() => mergeKeepTagOptions(serverTags ?? null, list), [serverTags, list]);
+  const prefixOptions = useMemo(() => mergeKeepPrefixOptions(serverPrefixes ?? null, list), [serverPrefixes, list]);
   const optionNote =
-    serverTags == null || serverPrefixes == null ? "일부 선택지를 서버에서 받지 못해 목록에 있는 값으로 보여줍니다." : null;
+    serverTags === null || serverPrefixes === null ? "일부 선택지를 서버에서 받지 못해 목록에 있는 값으로 보여줍니다." : null;
 
   const scopeLabel =
     filters.scope === "ALL" ? "전체" : filters.scope === "UNASSIGNED" ? "미지정" : projectTitleOf(filters.scope);
@@ -569,7 +569,7 @@ export function KeepHomeScreen({ route }: { route?: { params?: { reminder?: Keep
         tagOptions={tagOptions}
         optionNote={optionNote}
       />
-      {!loading && error == null ? (
+      {!loading && error == null && projectsKnown && serverPrefixes !== undefined ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Keep 빠른 추가" onPress={() => { reloadTagMap(); setQuickAddOpen(true); }}
           style={({ pressed }) => [styles.fab, pressed && styles.pressed]}>
           <Text style={styles.fabText}>+</Text>

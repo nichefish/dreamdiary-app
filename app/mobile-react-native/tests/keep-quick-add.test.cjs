@@ -447,3 +447,65 @@ test("알림 대상 목록은 서버 판정 결과를 조회하고 완료 후 �
   assert.match(JSON.stringify(listOf(tree).ListEmptyComponent), /현재 남아있는 알림 대상/);
   sameValue(calls, [["2001-10-24", "MORNING"], ["2001-10-24", "MORNING"]]);
 });
+for (const latestFails of [false, true]) {
+  test("DD-103: 저장 후 조회 전용 재시도가 오래된 당기기 표시를 정리한다: " + latestFails, async () => {
+    const pending = [];
+    const writes = [];
+    let calls = 0;
+    const screen = await loadedScreen({
+      getKeepList: () => ++calls === 1 ? Promise.resolve(FIXTURE_LIST)
+        : new Promise((resolve, reject) => pending.push({ resolve, reject })),
+      setKeepLifecycle: async (id, state) => { writes.push([id, state]); },
+    });
+    const flat = () => [...walk(screen.render())].find((node) => node.type === "FlatList").props;
+    const retry = () => [...walk(flat().ListHeaderComponent)].find((node) => node.type === "Pressable" &&
+      [...walk(node.props.children)].some((child) => child.props?.children === "목록 다시 조회"));
+    const gesture = () => flat().refreshControl.props;
+    const firstRow = flat().data.find((row) => row.kind === "item");
+    flat().renderItem({ item: firstRow }).props.onComplete();
+    await settle();
+    pending[0].reject(Error("fixture failed after saved mutation"));
+    await settle();
+    assert.ok(retry());
+    gesture().onRefresh();
+    assert.equal(gesture().refreshing, true);
+    retry().props.onPress();
+    assert.equal(pending.length, 3);
+    if (latestFails) pending[2].reject(Error("fixture latest list failed"));
+    else pending[2].resolve(FIXTURE_CREATED_LIST);
+    await settle();
+    assert.equal(gesture().refreshing, false);
+    pending[1].resolve([]);
+    await settle();
+    assert.equal(gesture().refreshing, false);
+    assert.deepEqual(writes, [[FIXTURE_LIST[0].id, "RESOLVED"]]);
+    assert.equal(Boolean(retry()), latestFails);
+    assert.equal(flat().data.filter((row) => row.kind === "item").length, latestFails ? 1 : 2);
+  });
+}
+
+test("DD-103: 재시도 중 당겨도 중복 조회나 쓰기는 하지 않는다", async () => {
+  let calls = 0, writes = 0;
+  let finish;
+  const screen = await loadedScreen({
+    getKeepList: () => {
+      if (++calls === 1) return Promise.resolve(FIXTURE_LIST);
+      if (calls === 2) return Promise.reject(Error("fixture offline"));
+      return new Promise((resolve) => { finish = resolve; });
+    },
+    setKeepLifecycle: async () => { writes += 1; },
+  });
+  const flat = () => [...walk(screen.render())].find((node) => node.type === "FlatList").props;
+  flat().renderItem({ item: flat().data.find((row) => row.kind === "item") }).props.onComplete();
+  await settle();
+  const retry = [...walk(flat().ListHeaderComponent)].find((node) => node.type === "Pressable" &&
+    [...walk(node.props.children)].some((child) => child.props?.children === "목록 다시 조회"));
+  assert.ok(retry);
+  retry.props.onPress();
+  flat().refreshControl.props.onRefresh();
+  assert.equal(calls, 3);
+  assert.equal(writes, 1);
+  finish(FIXTURE_LIST);
+  await settle();
+  assert.equal(flat().refreshControl.props.refreshing, false);
+});

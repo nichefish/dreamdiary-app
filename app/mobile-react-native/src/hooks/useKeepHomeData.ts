@@ -25,10 +25,12 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
   const [projects, setProjects] = useState<KeepProject[]>([]);
 
   const [projectError, setProjectError] = useState(false);
+  const [projectsKnown, setProjectsKnown] = useState(false);
+  // 미확인(undefined)과 첫 조회 실패(null)를 구분한다.
 
-  const [serverTags, setServerTags] = useState<KeepTagOption[] | null>(null);
+  const [serverTags, setServerTags] = useState<KeepTagOption[] | null | undefined>(undefined);
 
-  const [serverPrefixes, setServerPrefixes] = useState<KeepPrefixOption[] | null>(null);
+  const [serverPrefixes, setServerPrefixes] = useState<KeepPrefixOption[] | null | undefined>(undefined);
 
   const [loading, setLoading] = useState(true);
 
@@ -48,6 +50,7 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
   }, []);
 
   const seqRef = useRef(0);
+  const optionsSeqRef = useRef(0);
 
   const loadedRef = useRef(false);
 
@@ -65,7 +68,7 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; ++seqRef.current; };
+    return () => { mountedRef.current = false; ++seqRef.current; ++optionsSeqRef.current; };
   }, []);
 
 
@@ -84,13 +87,38 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
       setLoading(true);
       setError(null);
     }
-    const [listRes, projectRes, tagRes, prefixRes] = await Promise.allSettled([
-      fetchList(),
-      getKeepProjects(),
-      getKeepTags(),
-      getKeepPrefixOptions()
-    ]);
-    if (seq !== seqRef.current) return;
+    const isCurrent = () => mountedRef.current && seq === seqRef.current;
+    const listRequest = fetchList();
+    // 보조 조회는 별도 순번에 속하며 Keep 행 전용 갱신·오류·스피너와 독립적이다.
+    const optionsSeq = ++optionsSeqRef.current;
+    const optionsCurrent = () => mountedRef.current && optionsSeq === optionsSeqRef.current;
+    void getKeepProjects().then((result) => {
+      if (!optionsCurrent()) return;
+      setProjects(result);
+      setProjectError(false);
+      setProjectsKnown(true);
+    }, (e: unknown) => {
+      if (!optionsCurrent()) return;
+      if (!isUnauthorizedError(e)) console.warn("[KeepHomeScreen] project list load failed", e);
+      setProjectError(true);
+      setProjectsKnown(true);
+    });
+    void getKeepTags().then((result) => {
+      if (optionsCurrent()) setServerTags(result);
+    }, (e: unknown) => {
+      if (!optionsCurrent()) return;
+      if (!isUnauthorizedError(e)) console.warn("[KeepHomeScreen] keep tag list load failed", e);
+      setServerTags((previous) => previous ?? null);
+    });
+    void getKeepPrefixOptions().then((result) => {
+      if (optionsCurrent()) setServerPrefixes(result);
+    }, (e: unknown) => {
+      if (!optionsCurrent()) return;
+      if (!isUnauthorizedError(e)) console.warn("[KeepHomeScreen] keep prefix options load failed", e);
+      setServerPrefixes((previous) => previous ?? null);
+    });
+    const [listRes] = await Promise.allSettled([listRequest]);
+    if (!isCurrent()) return;
 
     if (listRes.status === "fulfilled") {
       setList(listRes.value);
@@ -111,18 +139,6 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
         }
       }
     }
-    if (projectRes.status === "fulfilled") {
-      setProjects(projectRes.value);
-      setProjectError(false);
-    } else {
-      if (!isUnauthorizedError(projectRes.reason)) console.warn("[KeepHomeScreen] project list load failed", projectRes.reason);
-      setProjectError(true);
-    }
-    if (tagRes.status === "fulfilled") setServerTags(tagRes.value);
-    else if (!isUnauthorizedError(tagRes.reason)) console.warn("[KeepHomeScreen] keep tag list load failed", tagRes.reason);
-    if (prefixRes.status === "fulfilled") setServerPrefixes(prefixRes.value);
-    else if (!isUnauthorizedError(prefixRes.reason)) console.warn("[KeepHomeScreen] keep prefix options load failed", prefixRes.reason);
-
     setLoading(false);
     setRefreshing(false);
   }, [fetchList]);
@@ -245,7 +261,10 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
       }
     } finally {
       savingRef.current = false;
-      if (mountedRef.current) setSavingId(null);
+      if (mountedRef.current) {
+        setSavingId(null);
+        setRefreshing(false);
+      }
     }
   }
 
@@ -324,5 +343,5 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
   }
  /** 상태 메뉴를 열기 전 이전 액션 오류를 초기화한다. */
  function clearActionError(): void { setActionError(null); }
- return { clearActionError, list, projects, projectError, serverTags, serverPrefixes, loading, refreshing, setRefreshing, error, loadedAt, tagMap, reloadTagMap, loadedRef, savingId, actionError, savingRef, awaitingListRef, load, changeLifecycle, changeState, retryActionRefresh, submitQuickAdd };
+ return { clearActionError, list, projects, projectError, projectsKnown, serverTags, serverPrefixes, loading, refreshing, setRefreshing, error, loadedAt, tagMap, reloadTagMap, savingId, actionError, savingRef, awaitingListRef, load, changeLifecycle, changeState, retryActionRefresh, submitQuickAdd };
 }
