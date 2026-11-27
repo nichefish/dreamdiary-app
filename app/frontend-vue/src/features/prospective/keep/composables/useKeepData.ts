@@ -14,6 +14,7 @@ const list = ref<KeepItem[]>([]);
 
 /** 조회 실패 메시지 */
 const error = ref<string | null>(null);
+let listRequest = 0;
 
 
 /** 태그클라우드 (PROSPECTIVE_KEEP 전체 태그). 표시 계약은 공통 `TagCloud` 를 따른다. */
@@ -22,6 +23,7 @@ const tagCloud = ref<TagCloudTag[]>([]);
 const tagCloudLoading = ref(false);
 
 const tagCloudError = ref("");
+let tagCloudRequest = 0;
 
 
 /**
@@ -82,15 +84,18 @@ async function changeKeepPrefix(id: number, prefixId: number | null): Promise<vo
  * 미해결·완료를 함께 받아 클라이언트에서 그룹·검색 투영한다.
  */
 async function fetchList(): Promise<void> {
+  const request = ++listRequest;
   error.value = null;
   try {
     const res = await axios.get("/api/prospective/keeps", { params: { scope: "all" } });
+    if (request !== listRequest) return;
     if (!res.data?.rslt) {
       error.value = res.data?.message ?? t("prospective.keep.list.load.failure");
       return;
     }
     list.value = (res.data?.rsltList ?? []) as KeepItem[];
   } catch (e: unknown) {
+    if (request !== listRequest) return;
     error.value = t("prospective.keep.list.load.failure");
     console.error("[keep] fetchList failed", e);
   }
@@ -102,17 +107,23 @@ async function fetchList(): Promise<void> {
  * 게시판 목록과 같은 계약이며, 실패는 빈 목록으로 가장하지 않고 별도 문구로 표시한다.
  */
 async function fetchTagCloud(): Promise<void> {
+  const request = ++tagCloudRequest;
   tagCloudLoading.value = true;
   tagCloudError.value = "";
   try {
     const res = await axios.get("/api/tags", { params: { contentType: "PROSPECTIVE_KEEP" } });
+    if (request !== tagCloudRequest) return;
+    if (res.data?.rslt === false) {
+      tagCloudError.value = t("prospective.keep.tag-cloud.load.failure");
+      return;
+    }
     tagCloud.value = Array.isArray(res.data?.rsltList) ? res.data.rsltList : [];
   } catch (e: unknown) {
+    if (request !== tagCloudRequest) return;
     console.error("[keep] fetchTagCloud failed", e);
-    tagCloud.value = [];
     tagCloudError.value = t("prospective.keep.tag-cloud.load.failure");
   } finally {
-    tagCloudLoading.value = false;
+    if (request === tagCloudRequest) tagCloudLoading.value = false;
   }
 }
 

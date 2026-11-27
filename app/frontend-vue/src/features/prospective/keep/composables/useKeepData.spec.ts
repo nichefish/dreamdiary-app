@@ -64,3 +64,30 @@ describe("웹 Keep 조회·쓰기와 Project 연결", () => {
     expect(projectStore.fetchProjects).toHaveBeenCalledTimes(1); expect(projects.projectError.value).toBeNull();
   });
 });
+
+function deferred<Value>() {
+  let resolve!: (value: Value) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<Value>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+it.each([true, false])("초기 조회보다 마지막 말머리 새로고침의 성공·실패 안내를 우선한다 (%s)", async (latestFails) => {
+  const older = deferred<void>(), change = deferred<void>(), close = deferred<void>();
+  projectStore.fetchProjects.mockReset().mockReturnValueOnce(older.promise).mockReturnValueOnce(change.promise)
+    .mockReturnValueOnce(close.promise);
+  prefixStore.fetchOptions.mockReset().mockResolvedValue(true);
+  const projects = useKeepProjects(ref<KeepItem[]>([]), ref("ALL"), vi.fn(async () => {}));
+  const first = projects.loadProjects();
+  const changed = projects.refreshProjectPrefixes();
+  const closed = projects.refreshProjectPrefixes();
+  if (latestFails) close.reject(new Error("synthetic latest failure"));
+  else close.resolve();
+  await closed;
+  change.resolve();
+  if (latestFails) older.resolve();
+  else older.reject(new Error("synthetic earlier failure"));
+  await Promise.all([first, changed]);
+  expect(projects.projectError.value).toBe(latestFails ? "prospective.project.list.failure" : null);
+  expect(projectStore.fetchProjects).toHaveBeenCalledTimes(3);
+});

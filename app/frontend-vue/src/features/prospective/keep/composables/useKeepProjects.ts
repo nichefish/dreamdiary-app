@@ -29,17 +29,25 @@ function handleProjectPrefixesChanged(): void {
 }
 
 
-async function refreshProjectPrefixes(): Promise<void> {
+let projectLoadSequence = 0;
+
+async function loadProjects(refreshPrefixes = false): Promise<void> {
+  const request = ++projectLoadSequence;
   try {
     await Promise.all([
-      personalPrefixOptionsStore.fetchOptions(PROJECT_PREFIX_CONTENT_TYPE, true),
+      refreshPrefixes ? personalPrefixOptionsStore.fetchOptions(PROJECT_PREFIX_CONTENT_TYPE, true) : undefined,
       projectStore.fetchProjects(),
     ]);
-    projectError.value = null;
+    if (request === projectLoadSequence) projectError.value = null;
   } catch (error) {
-    console.error("[keep] project prefix refresh failed", error);
+    if (request !== projectLoadSequence) return;
+    console.error("[keep] project list load failed", error);
     projectError.value = t("prospective.project.list.failure");
   }
+}
+
+function refreshProjectPrefixes(): Promise<void> {
+  return loadProjects(true);
 }
 
 
@@ -51,5 +59,5 @@ function handleProjectsChanged(): void {
   }
   void fetchList();
 }
- return { projectStore, personalPrefixOptionsStore, projectError, projectKeepCounts, refreshProjectPrefixes, handleProjectPrefixesChanged, handleProjectsChanged };
+ return { projectStore, personalPrefixOptionsStore, projectError, projectKeepCounts, loadProjects, refreshProjectPrefixes, handleProjectPrefixesChanged, handleProjectsChanged };
 }

@@ -18,27 +18,30 @@ function normalizeCategoryMap(raw: unknown): Record<string, string[]> {
 export const useProspectiveKeepCategoryMapStore = defineStore("prospectiveKeepCategoryMap", () => {
   const categoryMap = ref<Record<string, string[]>>({});
   const loaded = ref(false);
+  let requestVersion = 0;
   let request: Promise<Record<string, string[]>> | null = null;
 
   /** 최초 소비 시 한 번 조회하며 동시 호출은 같은 요청을 공유한다. */
   async function ensure(): Promise<Record<string, string[]>> {
     if (loaded.value) return categoryMap.value;
     if (request) return request;
+    const version = ++requestVersion;
     request = axios.get(PROSPECTIVE_KEEP_CATEGORY_MAP_URL)
       .then((response) => {
+        if (version !== requestVersion) return categoryMap.value;
         if (!response.data?.rslt) {
           console.error("[prospectiveKeepCategoryMap] categoryMap 조회 rslt=false");
-          return {};
+          return categoryMap.value;
         }
         categoryMap.value = normalizeCategoryMap(response.data.rsltMap ?? response.data.rsltObj);
         loaded.value = true;
         return categoryMap.value;
       })
       .catch((error: unknown) => {
-        console.error("[prospectiveKeepCategoryMap] categoryMap 조회 실패", error);
-        return {};
+        if (version === requestVersion) console.error("[prospectiveKeepCategoryMap] categoryMap 조회 실패", error);
+        return categoryMap.value;
       })
-      .finally(() => { request = null; });
+      .finally(() => { if (version === requestVersion) request = null; });
     return request;
   }
 
@@ -54,6 +57,7 @@ export const useProspectiveKeepCategoryMapStore = defineStore("prospectiveKeepCa
 
   /** 사용자 세션 전환 시 저장된 맵을 비운다. */
   function reset(): void {
+    ++requestVersion;
     request = null;
     categoryMap.value = {};
     loaded.value = false;

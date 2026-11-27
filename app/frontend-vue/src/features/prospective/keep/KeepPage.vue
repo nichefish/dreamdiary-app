@@ -84,12 +84,13 @@
             :tags="tagCloud"
             :label="t('common.tag')"
             :loading="tagCloudLoading"
-            :error-message="tagCloudError || null"
+            :error-message="tagCloud.length === 0 ? tagCloudError || null : null"
             :tag-title="t('journal.tag-cloud.menu.tooltip')"
             :selected-tag-id="filterTagId"
             key-prefix="keep-tc-"
             @tag-click="openTagContextMenu"
           />
+          <p v-if="tagCloudError && tagCloud.length" class="text-danger fs-7 mb-0" role="alert">{{ tagCloudError }}</p>
         </div>
         <!--end::태그 클라우드-->
 
@@ -484,7 +485,7 @@ import ProspectiveKeepPrefixMenu from "@/features/prospective/keep/components/Pr
 
 const { list, error, tagCloud, tagCloudLoading, tagCloudError, fetchList, fetchTagCloud, toggleState, moveKeepProject, changeKeepPrefix, setLifecycle, completeKeep, deleteKeep } = useKeepData();
 const { selectedProjectScope, keyword, filterPrefixId, filterTagId, filterOverdue, filterImportant, filtered, byExpireDtAsc, openItems, completionNow, showAllRecent, recentItems, visibleRecentItems, resolvedItems, terminalSplit, showOlderTerminal, visibleTerminalItems, olderTerminalMoreLabel, terminalGroups, refreshCompletionClock, isOverdueOpen, lifecycleKeyOf, TERMINAL_KEYS, hasState } = useKeepProjection(list);
-const { projectStore, personalPrefixOptionsStore, projectError, projectKeepCounts, refreshProjectPrefixes, handleProjectPrefixesChanged, handleProjectsChanged } = useKeepProjects(list, selectedProjectScope, fetchList);
+const { projectStore, personalPrefixOptionsStore, projectError, projectKeepCounts, loadProjects, refreshProjectPrefixes, handleProjectPrefixesChanged, handleProjectsChanged } = useKeepProjects(list, selectedProjectScope, fetchList);
 const { t } = useLocaleStore();
 const modalStore = useProspectiveKeepModalStore();
 const tagContextMenuStore = useTagContextMenuStore();
@@ -717,11 +718,7 @@ onMounted(() => {
   void personalPrefixOptionsStore.fetchOptions(PREFIX_CONTENT_TYPE);
   void fetchTagCloud();
   void fetchList();
-  void projectStore.fetchProjects().then(() => {
-    projectError.value = null;
-  }).catch(() => {
-    projectError.value = t("prospective.project.list.failure");
-  });
+  void loadProjects();
 });
 
 /** Project 관리 모달 위에 말머리 관리 모달을 열고 포커스를 옮긴다. 아래 모달은 suspended(inert)가 된다. */

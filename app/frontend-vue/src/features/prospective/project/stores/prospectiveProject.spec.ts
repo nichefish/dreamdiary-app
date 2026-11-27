@@ -104,3 +104,37 @@ describe("prospectiveProject store", () => {
     expect(mockedGet).toHaveBeenCalledTimes(1);
   });
 });
+
+function deferred<Value>() {
+  let resolve!: (value: Value) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<Value>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+describe("overlapping project list reads", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.mocked(axios.get).mockReset();
+  });
+
+  it.each([true, false])("only the latest read owns results and loading (latest first=%s)", async (latestFirst) => {
+    const olderData = { data: { rslt: true, rsltList: [{ id: 1, title: "old fixture" }] } };
+    const newerData = { data: { rslt: true, rsltList: [{ id: 1, title: "new fixture" }] } };
+    const older = deferred<typeof olderData>(), newer = deferred<typeof newerData>();
+    vi.mocked(axios.get).mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+    const store = useProspectiveProjectStore();
+    const before = store.fetchProjects(), after = store.fetchProjects();
+    if (latestFirst) {
+      newer.resolve(newerData); await after;
+      older.resolve(olderData); await before;
+    } else {
+      older.resolve(olderData); await before;
+      expect(store.loading).toBe(true);
+      expect(store.projects).toEqual([]);
+      newer.resolve(newerData); await after;
+    }
+    expect(store.loading).toBe(false);
+    expect(store.projects[0].title).toBe("new fixture");
+  });
+});
