@@ -17,9 +17,13 @@
       <div class="alert alert-secondary mb-0">
         {{ t('log.user-stats.notice') }}
       </div>
-      <div v-if="store.error" class="alert alert-warning py-2 mt-3">{{ store.error }}</div>
+      <div v-if="store.statsError" class="alert alert-warning py-2 mt-3">{{ store.statsError }}</div>
       <div class="card post">
         <div class="card-body">
+          <div v-if="store.statsLoading" class="log-admin-loading">
+            <span class="spinner-border spinner-border-sm me-2"></span>
+            {{ t('common.loading') }}
+          </div>
           <div class="table-responsive">
             <table class="table align-middle table-row-dashed fs-small gy-4 mb-0">
               <thead>
@@ -33,7 +37,7 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-if="!store.error && !store.statsRows.length">
+                <tr v-if="!store.statsLoading && !store.statsError && !store.statsRows.length">
                   <td colspan="6" class="text-center text-muted py-8">{{ t('log.user-stats.empty') }}</td>
                 </tr>
                 <tr v-for="(row, index) in store.statsRows" :key="`${row.username ?? 'anonymous'}-${index}`">
@@ -370,8 +374,7 @@
 
 <script setup lang="ts">
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
-import { swalAlert } from "@/shared/utils/swal";
-import { computed, onMounted, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { useLogAdminStore, type LogListRow } from "@/features/admin/stores/logAdmin";
 
@@ -413,12 +416,8 @@ function onPageSizeChange(event: Event) {
   void store.changePageSize(Number((event.target as HTMLSelectElement).value));
 }
 
-async function openDetail(id: number) {
-  try {
-    await store.openDetail(id);
-  } catch (e) {
-    void swalAlert(e instanceof Error ? e.message : t("log.detail.load.failure"));
-  }
+function openDetail(id: number) {
+  void store.openDetail(id);
 }
 
 onMounted(async () => {
@@ -429,8 +428,11 @@ onMounted(async () => {
   await store.fetchLogs(0);
 });
 
+onBeforeUnmount(() => store.closeDetail());
+
 watch(isStatsView, async (next) => {
   if (next) {
+    store.closeDetail();
     await store.fetchStatsUser();
     return;
   }
