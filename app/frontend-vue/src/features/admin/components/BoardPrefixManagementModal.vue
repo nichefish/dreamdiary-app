@@ -57,10 +57,16 @@
               </div>
             </form>
 
+            <div v-if="store.listRefreshFailed" class="alert alert-warning py-2" role="alert">
+              {{ t("board.group.prefix.refresh.failure") }}
+              <button type="button" class="btn btn-sm btn-light-primary ms-2" :disabled="store.loading" @click="store.retrySavedPrefixes">
+                {{ t("board.group.prefix.refresh.retry") }}
+              </button>
+            </div>
             <div v-if="store.loading" class="board-prefix-loading">
               <span class="spinner-border spinner-border-sm me-2"></span>{{ t("common.loading") }}
             </div>
-            <div v-else-if="!store.error && !store.prefixes.length" class="text-muted text-center py-8">
+            <div v-else-if="!store.error && !store.listRefreshFailed && !store.prefixes.length" class="text-muted text-center py-8">
               {{ t("board.group.prefix.empty") }}
             </div>
             <div
@@ -109,7 +115,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import axios from "axios";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { swalConfirm } from "@/shared/utils/swal";
@@ -122,6 +128,7 @@ import {
 const store = useBoardPrefixesStore();
 const { t } = useLocaleStore();
 const editing = ref(false);
+watch(() => store.managementVisit, () => { editing.value = false; });
 const tagProfileStore = useTagProfileModalStore();
 const form = reactive<BoardPrefix>({ name: "", textClassCd: "", sortOrder: 0 });
 
@@ -161,27 +168,33 @@ async function submitPrefix() {
     store.error = t("board.group.prefix.name.required");
     return;
   }
+  const visit = store.managementVisit;
+  const payload = { ...form };
   try {
-    if (form.id != null && !await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
-    await store.savePrefix({ ...form });
+    if (payload.id != null && !await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
+    if (visit !== store.managementVisit || !store.modalOpen || store.saving) return;
+    await store.savePrefix(payload);
+    if (visit !== store.managementVisit) return;
     editing.value = false;
     store.error = "";
   } catch (error) {
-    report(error, "board.group.prefix.save.failure");
+    if (visit === store.managementVisit) report(error, "board.group.prefix.save.failure");
   }
 }
 
 async function togglePrefixActive(prefix: BoardPrefix) {
+  const visit = store.managementVisit;
   if (!prefix.id || !await swalConfirm(t(
     prefix.activeYn === "Y"
       ? "board.group.prefix.disable.confirm"
       : "board.group.prefix.enable.confirm",
   ))) return;
   try {
+    if (visit !== store.managementVisit || !store.modalOpen || store.saving) return;
     await store.setPrefixActive(prefix.id, prefix.activeYn !== "Y");
-    store.error = "";
+    if (visit === store.managementVisit) store.error = "";
   } catch (error) {
-    report(error, "board.group.prefix.active.failure");
+    if (visit === store.managementVisit) report(error, "board.group.prefix.active.failure");
   }
 }
 

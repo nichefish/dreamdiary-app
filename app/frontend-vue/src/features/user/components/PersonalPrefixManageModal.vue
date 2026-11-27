@@ -21,6 +21,13 @@
         <div class="modal-body">
           <div v-if="errorMessage" class="alert alert-danger py-3">{{ errorMessage }}</div>
 
+          <div v-if="saveRefreshFailed" class="alert alert-warning py-3" role="status">
+            {{ t("user.my.prefixes.refresh.failure") }}
+            <button type="button" class="btn btn-sm btn-light ms-2" :disabled="store.loading || store.saving" @click="retrySavedList">
+              {{ t("user.my.prefixes.refresh.retry") }}
+            </button>
+          </div>
+
           <div class="d-flex justify-content-end mb-4">
             <button
               type="button"
@@ -139,6 +146,8 @@ const store = useUserPrefixesStore();
 const tagProfileStore = useTagProfileModalStore();
 const { t } = useLocaleStore();
 const errorMessage = ref("");
+const saveRefreshFailed = ref(false);
+let mounted = true;
 /**
  * 선택한 색 의미 코드의 CSS 클래스.
  * 태그 프로필 모달과 같은 규약으로, select 자체에 선택 색을 입혀 현재 색이 바로 보이게 한다.
@@ -185,33 +194,56 @@ function cancelEdit() {
 
 /** 편집 폼을 저장하고 성공 시 `changed`를 발생시킨다. */
 async function submitPrefix() {
+  if (store.saving) return;
   if (!form.name) {
     errorMessage.value = t("user.my.prefixes.name.required");
     return;
   }
+  const contentType = props.contentType;
+  const isCurrent = () => mounted && props.contentType === contentType;
   try {
     if (form.id != null && !await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
-    await store.savePrefix(props.contentType, { ...form });
-    editing.value = false;
-    errorMessage.value = "";
-    emit("changed");
+    if (!isCurrent() || store.saving) return;
+    await store.savePrefix(contentType, { ...form });
   } catch (error) {
-    report(error);
+    if (isCurrent()) report(error);
+    return;
+  }
+  if (!isCurrent()) return;
+  cancelEdit();
+  errorMessage.value = "";
+  emit("changed");
+  if (isCurrent()) await reloadSavedList();
+}
+
+function retrySavedList() {
+  if (!store.loading && !store.saving) void reloadSavedList();
+}
+
+async function reloadSavedList() {
+  const contentType = props.contentType;
+  try {
+    await store.fetchPrefixes(contentType);
+    if (mounted && props.contentType === contentType) saveRefreshFailed.value = false;
+  } catch {
+    if (mounted && props.contentType === contentType) saveRefreshFailed.value = true;
   }
 }
 
 /** 확인 후 Prefix 활성 상태를 전환하고 성공 시 `changed`를 발생시킨다. 비활성화는 기존 콘텐츠 선택을 보존한다. */
 async function togglePrefixActive(prefix: UserPrefix) {
-  if (!prefix.id || !await swalConfirm(t(
-    prefix.activeYn === "Y"
-      ? "user.my.prefixes.disable.confirm"
-      : "user.my.prefixes.enable.confirm",
-  ))) return;
+  const contentType = props.contentType;
+  const id = prefix.id;
+  const active = prefix.activeYn !== "Y";
+  const isCurrent = () => mounted && props.contentType === contentType;
+  if (!id || !await swalConfirm(t(
+    active ? "user.my.prefixes.enable.confirm" : "user.my.prefixes.disable.confirm",
+  )) || !isCurrent()) return;
   try {
-    await store.setPrefixActive(props.contentType, prefix.id, prefix.activeYn !== "Y");
-    emit("changed");
+    const updatedView = await store.setPrefixActive(contentType, id, active);
+    if (updatedView && isCurrent()) emit("changed");
   } catch (error) {
-    report(error);
+    if (isCurrent()) report(error);
   }
 }
 
@@ -236,6 +268,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  mounted = false;
   store.clearPrefixes();
 });
 </script>
