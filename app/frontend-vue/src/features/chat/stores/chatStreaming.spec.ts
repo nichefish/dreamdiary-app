@@ -87,6 +87,42 @@ describe("STOMP 연결/구독 (handleFrame)", () => {
 });
 
 describe("메시지 프레임 리듀스 (handleMessageFrame)", () => {
+  it.each([false, true])("같은 세션 이력이 늦어도 받은 확정 메시지는 한 번씩 남는다 (%s)", async (historyHasReply) => {
+    const store = await connectedStore();
+    ws().onmessage?.({ data: stompFrame("CONNECTED") });
+    const first = { id: 7, sessionId: 42, seq: 70, role: "ASSISTANT", content: "FIXTURE_HISTORY" };
+    const ask = { id: 8, sessionId: 42, seq: 80, role: "USER", content: "FIXTURE_QUESTION" };
+    const reply = { id: 9, sessionId: 42, seq: 90, role: "ASSISTANT", content: "FIXTURE_ANSWER" };
+    let finish!: (value: { data: { rslt: boolean; rsltList: object[] } }) => void;
+    mockedAxios.get.mockReturnValueOnce(new Promise<{ data: { rslt: boolean; rsltList: object[] } }>(resolve => { finish = resolve; }));
+    const opening = store.selectSession(42);
+    await store.sendMessage("FIXTURE_QUESTION");
+    ws().onmessage?.({ data: stompFrame("MESSAGE", {}, eventBody(ask)) });
+    ws().onmessage?.({ data: stompFrame("MESSAGE", {}, eventBody({ type: "DELTA", sessionId: 42, delta: "FIXTURE_PART" })) });
+    ws().onmessage?.({ data: stompFrame("MESSAGE", {}, eventBody(reply)) });
+    expect(store.messages.map(x => x.id)).toEqual([8, 9]);
+    finish({ data: { rslt: true, rsltList: historyHasReply ? [first, ask, reply] : [first, ask] } });
+    await opening;
+    expect(store.messages.map(x => x.id)).toEqual([7, 8, 9]);
+    expect(store.messages[2].content).toBe("FIXTURE_ANSWER");
+    expect(store.isWaitingResponse).toBe(false);
+    expect(store.streamingContent).toBe("");
+  });
+
+  it("이력보다 늦게 받은 메시지의 순번을 맞추되 ID 없는 알림은 없애지 않는다", async () => {
+    const store = await connectedStore();
+    ws().onmessage?.({ data: stompFrame("CONNECTED") });
+    let finish!: (value: { data: { rslt: boolean; rsltList: object[] } }) => void;
+    mockedAxios.get.mockReturnValueOnce(new Promise<{ data: { rslt: boolean; rsltList: object[] } }>(resolve => { finish = resolve; }));
+    const opening = store.selectSession(42);
+    ws().onmessage?.({ data: stompFrame("MESSAGE", {}, eventBody({ id: 8, seq: 80, sessionId: 42, role: "USER" })) });
+    ws().onmessage?.({ data: stompFrame("MESSAGE", {}, eventBody({ sessionId: 42, role: "SYSTEM", content: "FIXTURE_NOTICE" })) });
+    finish({ data: { rslt: true, rsltList: [{ id: 7, seq: 70 }, { id: 9, seq: 90 }] } });
+    await opening;
+    expect(store.messages.map(x => x.id)).toEqual([7, 8, 9, undefined]);
+    expect(store.messages[3].content).toBe("FIXTURE_NOTICE");
+  });
+
   it("PROGRESS 는 대기 중일 때 응답 단계를 갱신한다", async () => {
     const store = await connectedStore();
     store.activeSessionId = 1;

@@ -117,6 +117,8 @@ User message
   -> broadcast ASSISTANT message (client replaces the temporary streaming bubble with the final message)
 ```
 
+The web client keeps the server order for history and reconciles finalized messages that arrive over STOMP while the active session history is loading. It deduplicates persisted messages by ID and positions new messages by `seq`, then `createdAt`; temporary progress and deltas remain separate. A stale response from a different session cannot update the active conversation.
+
 ### Progress Events
 
 While `processChat` runs, the server may broadcast non-message progress payloads on the same session topic:

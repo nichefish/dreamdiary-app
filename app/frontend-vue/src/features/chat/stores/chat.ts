@@ -342,6 +342,7 @@ export const useChatStore = defineStore("chat", () => {
       sessions.value = sessions.value.filter((item) => item.id !== sessionId);
       if (activeSessionId.value !== sessionId) return;
 
+      ++messageRead;
       activeSessionId.value = null;
       messages.value = [];
       if (sessions.value.length > 0) {
@@ -352,17 +353,47 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
+  let messageRead = 0;
+
+  /** 서버 이력 순서를 유지하며 조회 도중 도착한 확정 메시지를 끼워 넣는다. */
+  function mergeHistory(history: ChatMessage[], live: ChatMessage[]): ChatMessage[] {
+    const merged = [...history];
+    const ids = new Set(history.flatMap(row => row.id == null ? [] : [row.id]));
+    for (const message of live) {
+      if (message.id == null) {
+        merged.push(message);
+        continue;
+      }
+      if (ids.has(message.id)) continue;
+      ids.add(message.id);
+      const index = merged.findIndex(row => row.seq != null && message.seq != null
+        && (row.seq > message.seq || (row.seq === message.seq && !!row.createdAt && !!message.createdAt
+          && row.createdAt > message.createdAt)));
+      if (index < 0) merged.push(message);
+      else merged.splice(index, 0, message);
+    }
+    return merged;
+  }
+
+  /** 현재 대화를 마지막으로 열 때 보낸 이력 조회만 반영한다. */
   async function fetchMessages(sessionId: number): Promise<void> {
     if (!sessionId) {
+      ++messageRead;
       messages.value = [];
       return;
     }
-
-    const res = await apiGet<ChatMessage>(
-      `/chat/sessions/${sessionId}/messages`
-    );
-    assertOk(res, "Request failed.");
-    messages.value = res.rsltList || [];
+    const request = ++messageRead;
+    const isCurrent = () => request === messageRead && activeSessionId.value === sessionId;
+    try {
+      const res = await apiGet<ChatMessage>(
+        `/chat/sessions/${sessionId}/messages`
+      );
+      if (!isCurrent()) return;
+      assertOk(res, "Request failed.");
+      messages.value = mergeHistory(res.rsltList || [], messages.value);
+    } catch (error) {
+      if (isCurrent()) throw error;
+    }
   }
 
   async function selectSession(sessionId: number): Promise<void> {
@@ -479,6 +510,7 @@ function isDefaultSessionTitle(title: string | undefined | null): boolean {
   }
 
   function reset(): void {
+    ++messageRead;
     disconnectWebSocket();
     isOpen.value = false;
     isInitialized.value = false;
