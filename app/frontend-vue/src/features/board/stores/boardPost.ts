@@ -96,10 +96,14 @@ export const useBoardPostStore = defineStore("boardPost", () => {
   const loading = ref(false);
   /** 목록 에러 */
   const error = ref<string | null>(null);
+  // 재진입을 포함해 마지막 목록 요청만 표와 페이지 상태를 갱신한다.
+  let listRequestToken = 0;
   /** 게시판 Scope의 활성 말머리. 비어 있으면 화면이 말머리 select를 숨긴다 */
   const prefixOptions = ref<BoardPrefix[]>([]);
   /** 말머리 선택지 조회 오류 */
   const prefixError = ref("");
+  /** 같은 게시판으로 돌아와도 가장 최근 말머리 요청이 표시 상태를 소유한다. */
+  let prefixRequestToken = 0;
 
   /** 선택된 태그 필터 (단일). null 이면 태그 조건 없음 */
   const filterTagId = ref<number | null>(null);
@@ -109,6 +113,8 @@ export const useBoardPostStore = defineStore("boardPost", () => {
   const tagCloudLoading = ref(false);
   /** 태그 클라우드 조회 오류 */
   const tagCloudError = ref("");
+  /** 프로필 저장 후의 태그 재조회는 말머리 조회와 독립적으로 반영한다. */
+  let tagCloudRequestToken = 0;
 
   /** 검색 키워드 필터 */
   const filterKeyword = ref("");
@@ -151,13 +157,16 @@ export const useBoardPostStore = defineStore("boardPost", () => {
    * @param page - 페이지 번호 (0-based, 생략 시 currentPage 유지)
    */
   async function fetchList(page?: number) {
-    if (!boardKey.value) return;
+    const key = boardKey.value;
+    if (!key) return;
+    const token = ++listRequestToken;
+    const isCurrent = () => token === listRequestToken && key === boardKey.value;
     loading.value = true;
     error.value = null;
     const targetPage = page ?? currentPage.value;
     try {
       const params: Record<string, unknown> = {
-        contentType: boardKey.value,
+        contentType: key,
         page: targetPage,
         size: pageSize.value,
       };
@@ -166,6 +175,7 @@ export const useBoardPostStore = defineStore("boardPost", () => {
       /* 태그 필터는 공통 BaseAttachableSearchParam.tags(List<Integer>) 로 전달한다 (스레드와 동일) */
       if (filterTagId.value != null) params.tags = [filterTagId.value];
       const res = await axios.get("/api/board/posts", { params });
+      if (!isCurrent()) return;
       if (!res.data?.rslt) {
         error.value = res.data?.message ?? t("board.post.list.load.failure");
         return;
@@ -177,9 +187,9 @@ export const useBoardPostStore = defineStore("boardPost", () => {
       totalPages.value = pageResult?.totalPages ?? 0;
       currentPage.value = pageResult?.number ?? 0;
     } catch {
-      error.value = t("board.post.list.load.failure");
+      if (isCurrent()) error.value = t("board.post.list.load.failure");
     } finally {
-      loading.value = false;
+      if (isCurrent()) loading.value = false;
     }
   }
 
@@ -213,21 +223,26 @@ export const useBoardPostStore = defineStore("boardPost", () => {
    * (ContentType enum 의 `BOARD` 가 아니다) 게시물 목록과 같은 규약으로 boardKey 를 넘긴다.
    */
   async function fetchTagCloud(): Promise<void> {
-    if (!boardKey.value) {
+    const key = boardKey.value;
+    const token = ++tagCloudRequestToken;
+    const isCurrent = () => token === tagCloudRequestToken && key === boardKey.value;
+    if (!key) {
       tagCloud.value = [];
       return;
     }
     tagCloudLoading.value = true;
     tagCloudError.value = "";
     try {
-      const res = await axios.get("/api/tags", { params: { contentType: boardKey.value } });
+      const res = await axios.get("/api/tags", { params: { contentType: key } });
+      if (!isCurrent()) return;
       tagCloud.value = Array.isArray(res.data?.rsltList) ? res.data.rsltList : [];
     } catch (e: unknown) {
+      if (!isCurrent()) return;
       console.error("[boardPost] fetchTagCloud failed", e);
       tagCloud.value = [];
       tagCloudError.value = t("board.post.tag-cloud.load.failure");
     } finally {
-      tagCloudLoading.value = false;
+      if (isCurrent()) tagCloudLoading.value = false;
     }
   }
 
@@ -242,15 +257,20 @@ export const useBoardPostStore = defineStore("boardPost", () => {
    * 활성 말머리가 없으면 화면은 말머리 select를 렌더링하지 않는다.
    */
   async function fetchPrefixOptions(): Promise<void> {
+    const key = boardKey.value;
+    const token = ++prefixRequestToken;
+    const isCurrent = () => token === prefixRequestToken && key === boardKey.value;
     prefixError.value = "";
-    if (!boardKey.value) {
+    if (!key) {
       prefixOptions.value = [];
       return;
     }
     try {
-      const res = await axios.get(`/api/board/${encodeURIComponent(boardKey.value)}/prefixes`);
+      const res = await axios.get(`/api/board/${encodeURIComponent(key)}/prefixes`);
+      if (!isCurrent()) return;
       prefixOptions.value = Array.isArray(res.data?.rsltList) ? res.data.rsltList : [];
     } catch (e: unknown) {
+      if (!isCurrent()) return;
       console.error("[boardPost] fetchPrefixOptions failed", e);
       prefixOptions.value = [];
       prefixError.value = t("board.post.prefix.load.failure");
