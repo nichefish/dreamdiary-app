@@ -123,6 +123,12 @@
                 </span>
                 <span v-if="selMeta.unit" class="text-muted fs-8 ms-1">({{ selMeta.unit }})</span>
               </div>
+              <div v-if="graphByMetaId[metaKey(selMeta.id)]?.failed" class="text-danger fs-7" role="alert">
+                {{ t("journal.day.meta.graph.load.failure") }}
+                <button type="button" class="btn btn-sm btn-light-primary ms-2" @click="retryMetric(selMeta.id)">
+                  {{ t("journal.day.meta.graph.retry") }}
+                </button>
+              </div>
               <div
                 v-if="getStats(selMeta.id)"
                 class="d-flex align-items-center gap-3 flex-wrap fs-7"
@@ -149,7 +155,7 @@
 
             <!--begin::비교 라인 차트 (선택 메타 전체를 한 차트에)-->
             <apexchart
-              v-else-if="hasChartData"
+              v-if="hasChartData"
               type="line"
               height="300"
               :options="combinedChartOptions"
@@ -158,7 +164,7 @@
             />
             <!--end::비교 라인 차트-->
 
-            <div v-else class="d-flex justify-content-center text-muted py-8">
+            <div v-else-if="store.selectedMetas.every(meta => graphByMetaId[metaKey(meta.id)]?.ready)" class="d-flex justify-content-center text-muted py-8">
               {{ t("journal.day.meta.graph.empty") }}
             </div>
 
@@ -176,8 +182,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, computed, onMounted, defineAsyncComponent } from "vue";
+import { ref, watch, computed, onMounted, onBeforeUnmount, defineAsyncComponent } from "vue";
 import axios from "axios";
+import { isAuthExpiredError } from "@/shared/utils/authError";
 import { useJournalStore } from "@/features/journal/stores/journal";
 import { useMetaContextMenuStore } from "@/features/journal/stores/metaContextMenu";
 import JournalDayViewToolbar from "./components/JournalDayViewToolbar.vue";
@@ -199,7 +206,7 @@ const Apexchart = defineAsyncComponent(async () => {
 
 type GraphPoint = { dt: string; value: number };
 type GraphStats = { sum: number; avg: number; max: number; min: number; maxDt: string; minDt: string };
-type MetaGraphBundle = { points: GraphPoint[]; loading: boolean };
+type MetaGraphBundle = { points: GraphPoint[]; loading: boolean; failed?: boolean; ready?: boolean };
 
 /** 그래프 공통 상태 */
 const graphYy = ref<string>(String(new Date().getFullYear()));
@@ -207,6 +214,14 @@ const yyList = ref<string[]>([]);
 const threshold = ref<number | null>(null);
 /** metaId 별 그래프 데이터 */
 const graphByMetaId = ref<Record<string, MetaGraphBundle>>({});
+let graphRequest = 0;
+let yearsRequest = 0;
+const selectionKey = () => JSON.stringify(store.selectedMetas.map((meta) => meta.id));
+
+onBeforeUnmount(() => {
+  ++graphRequest;
+  ++yearsRequest;
+});
 
 onMounted(() => {
   void store.fetchMetas();
@@ -251,12 +266,17 @@ function getPoints(metaId: number | string | undefined): GraphPoint[] {
 const GRAPH_YY_ALL = "";
 
 /** metaId + yy 기준으로 일자별 메타 수치를 조회한다. yy 가 빈 문자열이면 전체 연도. */
-async function fetchGraphData(metaId: number | string, yy: string) {
+async function fetchGraphData(metaId: number | string, yy: string, isCurrent: () => boolean) {
   setGraphBundle(metaId, { points: [], loading: true });
   try {
     const params: Record<string, unknown> = { viewType: "SEARCH", metaId };
     if (yy) params.yy = yy;
-    const res = await axios.get<{ rsltList?: JournalDayDto[] }>("/api/journal/days", { params });
+    const res = await axios.get<{ rslt?: boolean; rsltList?: JournalDayDto[] }>("/api/journal/days", { params });
+    if (!isCurrent()) return;
+    if (res.data?.rslt === false) {
+      setGraphBundle(metaId, { points: [], loading: false, failed: true });
+      return;
+    }
     const list: JournalDayDto[] = res.data?.rsltList ?? [];
     const points: GraphPoint[] = [];
     for (const day of list) {
@@ -269,11 +289,20 @@ async function fetchGraphData(metaId: number | string, yy: string) {
     }
     /* 날짜 오름차순 정렬 */
     points.sort((a, b) => a.dt.localeCompare(b.dt));
-    setGraphBundle(metaId, { points, loading: false });
+    setGraphBundle(metaId, { points, loading: false, ready: true });
   } catch (e: unknown) {
+    if (!isCurrent()) return;
     console.error("[JournalDayMeta] fetchGraphData failed", { metaId, yy }, e);
-    setGraphBundle(metaId, { points: [], loading: false });
+    setGraphBundle(metaId, { points: [], loading: false, failed: !isAuthExpiredError(e) });
   }
+}
+
+function retryMetric(id: number | string | undefined): void {
+  if (id == null || !graphByMetaId.value[metaKey(id)]?.failed) return;
+  const request = graphRequest;
+  const key = selectionKey();
+  const yy = graphYy.value;
+  void fetchGraphData(id, yy, () => request === graphRequest && key === selectionKey() && yy === graphYy.value);
 }
 
 /** 메타별 연도 목록 조회 */
@@ -287,30 +316,44 @@ async function fetchMetaYears(metaId: number | string): Promise<string[]> {
   }
 }
 
+/** 선택 메타와 연도를 한 비교 요청으로 묶어 이전 그래프와 섞이지 않게 한다. */
+async function reloadComparison(yy: string) {
+  const request = ++graphRequest;
+  const key = selectionKey();
+  const isCurrent = () => request === graphRequest && key === selectionKey() && yy === graphYy.value;
+  const ids = store.selectedMetas.flatMap((meta) => meta.id == null ? [] : [meta.id]);
+  graphByMetaId.value = {};
+  await Promise.all(ids.map((id) => fetchGraphData(id, yy, isCurrent)));
+}
+
 /** 선택 메타들의 연도 목록 합집합을 갱신하고 graphYy 를 맞춘다. */
 async function syncYearListAndReload() {
-  const metas = store.selectedMetas;
+  const years = ++yearsRequest;
+  const comparison = ++graphRequest;
+  const key = selectionKey();
+  const metas = [...store.selectedMetas];
+  graphByMetaId.value = {};
   if (metas.length === 0) {
-    graphByMetaId.value = {};
     yyList.value = [];
     return;
   }
   const yearLists = await Promise.all(
     metas.filter((m) => m.id != null).map((m) => fetchMetaYears(m.id!))
   );
+  if (years !== yearsRequest || key !== selectionKey()) return;
   const union = [...new Set(yearLists.flat())].sort((a, b) => b.localeCompare(a));
   yyList.value = union;
+  // 연도 선택이 앞서 그래프를 조회했으면 연도 목록만 반영한다.
+  if (comparison !== graphRequest) return;
   const currentYy = String(new Date().getFullYear());
   if (graphYy.value !== GRAPH_YY_ALL && !union.includes(graphYy.value)) {
     graphYy.value = union.includes(currentYy) ? currentYy : (union[0] ?? currentYy);
   }
-  await Promise.all(
-    metas.filter((m) => m.id != null).map((m) => fetchGraphData(m.id!, graphYy.value))
-  );
+  await reloadComparison(graphYy.value);
 }
 
 watch(
-  () => store.selectedMetas.map((m) => m.id).join(","),
+  selectionKey,
   () => {
     void syncYearListAndReload();
   }
@@ -321,11 +364,7 @@ async function onYyChange(event: Event) {
   const target = event.target as HTMLSelectElement | null;
   if (!target) return;
   graphYy.value = target.value;
-  await Promise.all(
-    store.selectedMetas
-      .filter((m) => m.id != null)
-      .map((m) => fetchGraphData(m.id!, target.value))
-  );
+  await reloadComparison(target.value);
 }
 
 /** 임계값 변경 처리 */
