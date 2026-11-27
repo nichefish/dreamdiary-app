@@ -40,6 +40,7 @@ export function createJournalThreadList(deps: JournalThreadListDeps) {
   const loading = ref(false);
   /** 목록 에러 */
   const error = ref<string | null>(null);
+  let listRequest = 0;
   /** 검색 키워드 필터 */
   const filterKeyword = ref("");
   /**
@@ -87,6 +88,7 @@ export function createJournalThreadList(deps: JournalThreadListDeps) {
    * @param page - 페이지 번호 (0-based, 생략 시 currentPage 유지)
    */
   async function fetchList(page?: number) {
+    const request = ++listRequest;
     loading.value = true;
     error.value = null;
     const targetPage = page ?? currentPage.value;
@@ -104,6 +106,7 @@ export function createJournalThreadList(deps: JournalThreadListDeps) {
       // tagIds=1&tagIds=2 — Spring List<Integer> 바인딩 계약 (엔트리 검색과 동일)
       filterTagIds.value.forEach((tagId) => params.append("tagIds", tagId));
       const res = await axios.get("/api/journal/threads", { params });
+      if (request !== listRequest) return;
       if (!res.data?.rslt) {
         console.error("[journalThread] fetchList soft-fail", { page, message: res.data?.message });
         error.value = res.data?.message ?? t("journal.thread.list.load.failure");
@@ -116,10 +119,11 @@ export function createJournalThreadList(deps: JournalThreadListDeps) {
       totalPages.value = pageResult?.totalPages ?? 0;
       currentPage.value = pageResult?.number ?? 0;
     } catch (e: unknown) {
+      if (request !== listRequest) return;
       console.error("[journalThread] fetchList failed", { page }, e);
       error.value = t("journal.thread.list.load.failure");
     } finally {
-      loading.value = false;
+      if (request === listRequest) loading.value = false;
     }
   }
 
