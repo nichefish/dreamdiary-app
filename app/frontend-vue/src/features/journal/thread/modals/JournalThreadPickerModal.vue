@@ -119,7 +119,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from "vue";
+import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { Modal } from "bootstrap";
 import { useJournalThreadStore } from "@/features/journal/stores/journalThread";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
@@ -163,7 +163,8 @@ function isSelfOrAlreadyRelated(id?: number): boolean {
 }
 
 function selectThread(th: { id?: number }): void {
-  if (!th.id || isSelfOrAlreadyRelated(th.id)) return;
+  if (!threadStore.pickerOpen || loading.value || searchError.value ||
+      !th.id || !threadList.value.some((item) => item === th) || isSelfOrAlreadyRelated(th.id)) return;
   selectedThreadId.value = th.id;
 }
 
@@ -172,32 +173,49 @@ async function onSearch(): Promise<void> {
   await threadStore.searchThreadsForPicker(searchKeyword.value);
 }
 
+// Invalidate even if the picker closes and reopens before the render watcher runs.
+let saveSequence = 0;
+watch([() => threadStore.pickerOpen, baseThreadId], () => {
+  saveSequence++;
+  saving.value = false;
+}, { flush: "sync" });
+
 async function submit(): Promise<void> {
   const baseId = baseThreadId.value;
   const targetId = selectedThreadId.value;
-  if (!baseId || !targetId) return;
+  if (!threadStore.pickerOpen || saving.value || !baseId || !targetId) return;
 
+  const request = ++saveSequence;
   saving.value = true;
   try {
     const ok = await threadStore.addRelatedThread(baseId, targetId);
-    if (ok) {
+    if (ok && request === saveSequence) {
       resetSafeClose();
       threadStore.closePicker();
     }
   } finally {
-    saving.value = false;
+    if (request === saveSequence) saving.value = false;
   }
 }
 
 onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value, { backdrop: "static", keyboard: false });
-    modalEl.value.addEventListener("hidden.bs.modal", () => {
+    // 닫기 시작 시 조회를 무효화하고, 이전 hidden은 새 피커의 표시만 맞춘다.
+    modalEl.value.addEventListener("hide.bs.modal", () => {
       resetSafeClose();
-      threadStore.closePicker();
+      if (threadStore.pickerOpen) threadStore.closePicker();
+    });
+    modalEl.value.addEventListener("shown.bs.modal", () => {
+      if (!threadStore.pickerOpen) bsModal?.hide();
+    });
+    modalEl.value.addEventListener("hidden.bs.modal", () => {
+      if (threadStore.pickerOpen) bsModal?.show();
     });
   }
 });
+
+onBeforeUnmount(() => threadStore.closePicker());
 
 watch(
   () => threadStore.pickerOpen,
