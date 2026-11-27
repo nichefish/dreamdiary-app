@@ -651,8 +651,10 @@ function openAdd(): void {
  * 저장 성공 시 모달 close 를 watch 하여 목록을 재조회한다.
  */
 async function openKeepEdit(id: number): Promise<void> {
+  const sequence = modalStore.beginRegistOpening();
   try {
     const res = await axios.get(`/api/prospective/keep/${id}`);
+    if (!modalStore.isRegistOpeningCurrent(sequence)) return;
     const dto = (res.data?.rsltObj ?? res.data?.obj) as {
       id?: number;
       title?: string;
@@ -684,9 +686,9 @@ async function openKeepEdit(id: number): Promise<void> {
       projectId: dto.projectId ?? null,
       tag: { tagListStrWithCtgr: dto.tag?.tagListStrWithCtgr ?? "" },
       important: (dto.state?.list ?? []).some((st) => st.stateKey === "IMPRTC"),
-    });
+    }, sequence);
   } catch (e: unknown) {
-    void swalRequestError(e);
+    if (modalStore.isRegistOpeningCurrent(sequence)) void swalRequestError(e);
   }
 }
 
@@ -738,6 +740,7 @@ async function closeProjectPrefixManage(): Promise<void> {
 }
 
 onBeforeUnmount(() => {
+  modalStore.beginRegistOpening();
   document.removeEventListener("visibilitychange", refreshCompletionClock);
 });
 </script>

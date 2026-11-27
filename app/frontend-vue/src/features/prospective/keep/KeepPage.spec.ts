@@ -2,6 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, nextTick, type App } from "vue";
 import axios from "axios";
+import { createPinia } from "pinia";
+import { useProspectiveKeepModalStore } from "./stores/prospectiveKeepModal";
+import { assertAuthenticatedBeforeModal } from "@/shared/auth/sessionPing";
 import { reinitMetronicAfterDom } from "@/shared/utils/metronicReinit";
 import KeepPage from "./KeepPage.vue";
 
@@ -12,7 +15,7 @@ vi.mock("axios", () => ({ default: { get: vi.fn() } }));
 vi.mock("@/shared/utils/swal", () => ({ swalAlert: vi.fn(), swalConfirm: vi.fn(), swalRequestError: vi.fn() }));
 vi.mock("@/shared/utils/metronicReinit", () => ({ reinitMetronicAfterDom: vi.fn(async () => {}) }));
 vi.mock("@/shared/i18n/stores/locale", () => ({ useLocaleStore: () => ({ t: (key: string) => key }) }));
-vi.mock("@/features/prospective/keep/stores/prospectiveKeepModal", () => ({ useProspectiveKeepModalStore: () => ({ registOpen: false }) }));
+vi.mock("@/shared/auth/sessionPing", () => ({ assertAuthenticatedBeforeModal: vi.fn(async () => true) }));
 vi.mock("@/features/attachable/stores/personalPrefixOptions", () => ({ usePersonalPrefixOptionsStore: () => ({ optionsFor: () => [], fetchOptions: vi.fn() }) }));
 vi.mock("@/shared/ui/tag/tagContextMenu", () => ({ useTagContextMenuStore: () => ({ open: vi.fn() }) }));
 vi.mock("@/features/attachable/composables/useTagProfileAction", () => ({ useTagProfileAction: () => ({ tagProfileAction: vi.fn() }) }));
@@ -21,13 +24,19 @@ vi.mock("@/shared/ui/tag/TagCloud.vue", () => ({ default: { render: () => null }
 vi.mock("@/shared/ui/tag/TagChip.vue", () => ({ default: { render: () => null } }));
 vi.mock("@/shared/ui/tag/TagContextMenu.vue", () => ({ default: { render: () => null } }));
 vi.mock("@/features/attachable/TagProfileModal.vue", () => ({ default: { render: () => null } }));
-vi.mock("@/features/prospective/keep/modals/ProspectiveKeepRegistModal.vue", () => ({ default: { render: () => null } }));
+vi.mock("@/shared/ui/editor/RichEditor.vue", () => ({ default: { render: () => null } }));
+vi.mock("@/shared/ui/tag/TagifyEditor.vue", () => ({ default: { render: () => null } }));
+vi.mock("@/shared/utils/flatpickrSingleDate", () => ({ bindSingleDatePicker: vi.fn(), destroySingleDatePicker: vi.fn() }));
+vi.mock("@/features/journal/stores/journal", () => ({ useJournalStore: () => ({}) }));
+vi.mock("@/features/prospective/keep/stores/prospectiveKeepCategoryMap", () => ({ useProspectiveKeepCategoryMapStore: () => ({ categoryMap: {}, ensure: vi.fn() }) }));
+vi.mock("vue-router", () => ({ useRoute: () => ({}) }));
 vi.mock("@/features/prospective/project/modals/ProspectiveProjectManageModal.vue", () => ({ default: { render: () => null } }));
 vi.mock("@/features/prospective/project/components/ProspectiveKeepProjectMoveMenu.vue", () => ({ default: { render: () => null } }));
 
 /** 가상 메모와 제어된 시계로 실제 페이지 DOM·메뉴 바인딩·경계 전환을 확인한다. */
 describe("Keep 최근 완료 화면", () => {
   let app: App;
+  let modal: ReturnType<typeof useProspectiveKeepModalStore>;
   let container: HTMLElement;
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -41,20 +50,65 @@ describe("Keep 최근 완료 화면", () => {
     vi.mocked(axios.get).mockImplementation(async (url) => ({ data: {
       rslt: true, rsltList: url === "/api/prospective/keeps" ? [
         { id: 201, title: `${FIXTURE_TITLE} 201`, lifecycle: { lifecycleKey: "OPEN" } },
+        { id: 202, title: `${FIXTURE_TITLE} 202`, lifecycle: { lifecycleKey: "OPEN" } },
         ...recent,
         { id: 301, title: `${FIXTURE_TITLE} 301`, lifecycle: { lifecycleKey: "RESOLVED", resolvedAt: null } }
       ] : []
     } }));
     container = document.createElement("div");
     document.body.appendChild(container);
-    app = createApp(KeepPage);
+    const pinia = createPinia();
+    modal = useProspectiveKeepModalStore(pinia);
+    vi.mocked(assertAuthenticatedBeforeModal).mockResolvedValue(true);
+    app = createApp(KeepPage).use(pinia);
     app.mount(container);
     await settle();
   });
   afterEach(() => {
     app.unmount();
     container.remove();
+    document.querySelectorAll(".modal-backdrop").forEach((node) => node.remove());
+    document.body.classList.remove("modal-open");
     vi.useRealTimers();
+  });
+
+
+  it.each(["edit", "add"])("느린 수정 조회가 나중에 누른 동작을 대체하지 않는다 (%s)", async (mode) => {
+    let resolveOld!: () => void;
+    const get = vi.mocked(axios.get);
+    get.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveOld = () => resolve({ data: { rslt: true, rsltObj: { id: 201, title: "느린 합성 수정" } } });
+    }));
+    container.querySelector<HTMLElement>('[title="샘플 메모 201"]')!.click();
+    if (mode === "edit") {
+      get.mockResolvedValueOnce({ data: { rslt: true, rsltObj: { id: 202, title: "최신 합성 수정" } } });
+      container.querySelector<HTMLElement>('[title="샘플 메모 202"]')!.click();
+    } else {
+      container.querySelector<HTMLButtonElement>(".btn.btn-sm.btn-primary")!.click();
+    }
+    await settle();
+    expect(modal.registOpen).toBe(true);
+    resolveOld();
+    await settle();
+    expect(modal.registModel?.id).toBe(mode === "edit" ? 202 : undefined);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(container.querySelector("#prospective_keep_regist_modal")?.classList.contains("show")).toBe(true);
+  });
+
+
+  it("인증이 늦은 수정은 닫기 후의 새 양식이나 오류를 덮지 않는다", async () => {
+    let resumeAuth!: (value: boolean) => void;
+    vi.mocked(assertAuthenticatedBeforeModal).mockImplementationOnce(() => new Promise<boolean>((resolve) => { resumeAuth = resolve; }));
+    vi.mocked(axios.get).mockResolvedValueOnce({ data: { rslt: true, rsltObj: { id: 201, title: "이전 합성 수정" } } });
+    container.querySelector<HTMLElement>('[title="샘플 메모 201"]')!.click();
+    await settle();
+    modal.closeRegist();
+    container.querySelector<HTMLButtonElement>(".btn.btn-sm.btn-primary")!.click();
+    await settle();
+    resumeAuth(true);
+    await settle();
+    expect(modal.registOpen).toBe(true);
+    expect(modal.registModel?.id).toBeUndefined();
   });
 
   it("진행·최근 완료·종결 순서와 첫 5건을 표시하고 펼침 뒤 메뉴를 재바인딩한다", async () => {
