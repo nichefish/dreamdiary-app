@@ -607,10 +607,15 @@ async function toggleThread(option: ThreadOption): Promise<void> {
  * 말머리·제목을 받아 새 스레드를 만들고 이 Reflection 을 소속시킨다.
  * 서브메뉴 말머리 필터가 있으면 생성 폼의 기본값으로 쓴다.
  */
+let createIntent = 0;
 async function startNewThread(): Promise<void> {
   if (!guardWrite()) return;
-  if (!props.reflection.id) return;
+  const entryId = props.reflection.id;
+  if (!entryId) return;
+  const intent = ++createIntent;
+  const isCurrent = () => createIntent === intent && props.reflection.id === entryId;
   await membershipStore.fetchPrefixOptions();
+  if (!isCurrent()) return;
   const defaultPrefix = membershipStore.optionPrefix;
   const prefixOptionsHtml = membershipStore.prefixOptions
     .map((item) => {
@@ -655,14 +660,14 @@ async function startNewThread(): Promise<void> {
       return { title, prefixId: Number.isFinite(prefixId as number) ? prefixId : null };
     },
   });
-  if (!result.isConfirmed || !result.value || typeof result.value !== "object") return;
+  if (!isCurrent() || !result.isConfirmed || !result.value || typeof result.value !== "object") return;
   const created = result.value as { title: string; prefixId: number | null };
-  const entryId = props.reflection.id;
-  const ok = await membershipStore.createThreadAndAdd(created.title, entryId, created.prefixId);
-  if (ok) {
+  const ok = await membershipStore.createThreadAndAdd(created.title, entryId, created.prefixId, isCurrent);
+  if (ok && isCurrent()) {
     if (membershipStore.candidateEntryId === entryId) {
       await membershipStore.fetchThreadOptions(entryId);
     }
+    if (!isCurrent()) return;
     void threadStore.refreshPeriodSummary();
     refreshHost();
   }
@@ -797,6 +802,7 @@ function openInNewWindow(): void {
 }
 
 onBeforeUnmount(() => {
+  createIntent++;
   copyIntent++;
   if (threadCandidateSearchTimer) clearTimeout(threadCandidateSearchTimer);
 });

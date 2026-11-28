@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import axios from "axios";
+import { swalFire } from "@/shared/utils/swal";
 import { useJournalThreadMembershipStore } from "./journalThreadMembership";
 
 vi.mock("axios", () => ({
@@ -8,6 +9,7 @@ vi.mock("axios", () => ({
     get: vi.fn(),
     post: vi.fn(),
     delete: vi.fn(),
+    isAxiosError: (error: { response?: unknown }) => error?.response !== undefined,
   },
 }));
 
@@ -20,6 +22,8 @@ vi.mock("@/shared/i18n/stores/locale", () => ({
 
 vi.mock("@/shared/utils/swal", () => ({
   swalAjaxResult: vi.fn(),
+  swalFire: vi.fn(),
+  getAjaxResponseMessage: vi.fn(),
   swalRequestError: vi.fn(),
 }));
 
@@ -174,5 +178,67 @@ describe("journalThreadMembership store", () => {
     expect(result).toBe(false);
     expect(store.threadOptions.map((option) => option.id)).toEqual([FIXTURE_THREAD_ID]);
     expect(store.optionsError).toBe("journal.entry.thread.candidates.load.failure");
+  });
+});
+
+describe("creating a thread and then attaching an entry", () => {
+  const post = vi.mocked(axios.post);
+  const ask = vi.mocked(swalFire);
+  const created = { data: { rslt: true, rsltObj: { id: 400 } } };
+  const attached = { data: { rslt: true } };
+  const denied = { data: { rslt: false, message: "fixture failure" } };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    setActivePinia(createPinia());
+  });
+
+  it.each(["response", "HTTP"])("retries only attachment to the original IDs after a %s failure", async (kind) => {
+    post.mockResolvedValueOnce(created);
+    if (kind === "HTTP") post.mockRejectedValueOnce({ response: { status: 503 } });
+    else post.mockResolvedValueOnce(denied);
+    post.mockResolvedValueOnce(attached);
+    ask.mockResolvedValueOnce({ isConfirmed: true, isDenied: false, isDismissed: false });
+    expect(await useJournalThreadMembershipStore().createThreadAndAdd("fixture", 71, 9, () => true)).toBe(true);
+    expect(post.mock.calls.map(([url]) => url)).toEqual([
+      "/api/journal/threads", "/api/journal/threads/400/entries", "/api/journal/threads/400/entries",
+    ]);
+    expect((post.mock.calls[0][1] as FormData).get("prefixId")).toBe("9");
+    expect(post.mock.calls.slice(1).map(([, data]) => (data as FormData).get("entryId"))).toEqual(["71", "71"]);
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({
+      confirmButtonText: "journal.entry.thread.new.attach.retry", showCancelButton: true,
+    }));
+  });
+
+  it.each([false, true])("does not retry after cancel or navigation (confirm=%s)", async (confirm) => {
+    let current = true;
+    post.mockResolvedValueOnce(created).mockResolvedValueOnce(denied);
+    ask.mockImplementationOnce(async () => {
+      if (confirm) current = false;
+      return { isConfirmed: confirm, isDenied: false, isDismissed: !confirm };
+    });
+    expect(await useJournalThreadMembershipStore().createThreadAndAdd("fixture", 71, null, () => current)).toBe(false);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(axios.delete).not.toHaveBeenCalled();
+  });
+
+  it("does not offer to retry an unauthorized attachment", async () => {
+    post.mockResolvedValueOnce(created).mockRejectedValueOnce({ response: { status: 401 } });
+    expect(await useJournalThreadMembershipStore().createThreadAndAdd("fixture", 71, null, () => true)).toBe(false);
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it("does not offer attachment when creation failed", async () => {
+    post.mockResolvedValueOnce(denied);
+    expect(await useJournalThreadMembershipStore().createThreadAndAdd("fixture", 71, null, () => true)).toBe(false);
+    expect(post).toHaveBeenCalledOnce();
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it("preserves the two-request success path", async () => {
+    post.mockResolvedValueOnce(created).mockResolvedValueOnce(attached);
+    expect(await useJournalThreadMembershipStore().createThreadAndAdd("fixture", 71, null, () => true)).toBe(true);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(ask).not.toHaveBeenCalled();
   });
 });

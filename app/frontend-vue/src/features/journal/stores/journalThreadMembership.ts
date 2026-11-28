@@ -12,7 +12,8 @@ import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import axios from "axios";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
-import { swalAjaxResult, swalRequestError } from "@/shared/utils/swal";
+import { getAjaxResponseMessage, swalAjaxResult, swalFire, swalRequestError } from "@/shared/utils/swal";
+import { isAuthExpiredError } from "@/shared/utils/authError";
 import type { ThreadPrefix } from "@/features/journal/stores/journalThread";
 import { usePersonalPrefixOptionsStore } from "@/features/attachable/stores/personalPrefixOptions";
 
@@ -167,11 +168,15 @@ export const useJournalThreadMembershipStore = defineStore("journalThreadMembers
    * @param entryId 엔트리 ID
    * @returns 처리 성공 여부
    */
+  function requestMembership(threadId: number, entryId: number) {
+    const fd = new FormData();
+    fd.append("entryId", String(entryId));
+    return axios.post(`/api/journal/threads/${threadId}/entries`, fd);
+  }
+
   async function addToThread(threadId: number, entryId: number): Promise<boolean> {
     try {
-      const fd = new FormData();
-      fd.append("entryId", String(entryId));
-      const res = await axios.post(`/api/journal/threads/${threadId}/entries`, fd);
+      const res = await requestMembership(threadId, entryId);
       const rslt = res.data?.rslt === true;
       if (!rslt) {
         void swalAjaxResult({ rslt: false, message: res.data?.message, failureFallback: t("common.result.failure") });
@@ -215,7 +220,14 @@ export const useJournalThreadMembershipStore = defineStore("journalThreadMembers
    * @param prefixId 스레드 말머리 ID (없으면 미선택)
    * @returns 처리 성공 여부
    */
-  async function createThreadAndAdd(title: string, entryId: number, prefixId?: number | null): Promise<boolean> {
+  async function createThreadAndAdd(
+    title: string,
+    entryId: number,
+    prefixId: number | null,
+    isCurrent: () => boolean,
+  ): Promise<boolean> {
+    if (!isCurrent()) return false;
+    let newThreadId: number;
     try {
       const fd = new FormData();
       fd.append("contentType", "JOURNAL_THREAD");
@@ -227,20 +239,45 @@ export const useJournalThreadMembershipStore = defineStore("journalThreadMembers
         headers: { "Content-Type": "multipart/form-data" },
       });
       if (res.data?.rslt !== true) {
-        void swalAjaxResult({ rslt: false, message: res.data?.message, failureFallback: t("common.result.failure") });
+        if (isCurrent()) void swalAjaxResult({ rslt: false, message: res.data?.message, failureFallback: t("common.result.failure") });
         return false;
       }
-      const newThreadId = res.data?.rsltObj?.id as number | undefined;
-      if (newThreadId == null) {
+      const id = res.data?.rsltObj?.id;
+      if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
         console.error("[journalThreadMembership] created thread id missing", res.data);
-        void swalAjaxResult({ rslt: false, failureFallback: t("common.result.failure") });
+        if (isCurrent()) void swalAjaxResult({ rslt: false, failureFallback: t("common.result.failure") });
         return false;
       }
-      return await addToThread(newThreadId, entryId);
+      newThreadId = id;
     } catch (e: unknown) {
-      void swalRequestError(e);
+      if (isCurrent()) void swalRequestError(e);
       return false;
     }
+
+    // A confirmed create is never repeated. Each retry needs a fresh explicit confirmation.
+    while (isCurrent()) {
+      let detail: string | undefined;
+      try {
+        const res = await requestMembership(newThreadId, entryId);
+        if (res.data?.rslt === true) return isCurrent();
+        if (res.data?.message === "AUTH_EXPIRED") return false;
+        if (typeof res.data?.message === "string") detail = res.data.message;
+      } catch (e: unknown) {
+        if (isAuthExpiredError(e) || (axios.isAxiosError(e) && e.response?.status === 401)) return false;
+        detail = getAjaxResponseMessage(e);
+      }
+      if (!isCurrent()) return false;
+      const message = t("journal.entry.thread.new.attach.failure");
+      const retry = await swalFire({
+        text: detail ? `${message}\n${detail}` : message,
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: t("journal.entry.thread.new.attach.retry"),
+        cancelButtonText: t("common.cancel"),
+      });
+      if (!retry.isConfirmed) return false;
+    }
+    return false;
   }
 
   return {
