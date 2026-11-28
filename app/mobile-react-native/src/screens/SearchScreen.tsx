@@ -131,7 +131,7 @@ export function SearchScreen() {
   const [filterType, setFilterType] = useState<FilterType>("DIARY");
   const [results, setResults] = useState<JournalEntry[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; retrySeq: number | null } | null>(null);
   /** 최초 검색 실행 여부 — 빈 결과와 미검색 상태를 구별 */
   const [searched, setSearched] = useState(false);
   /** 마지막으로 실행한 검색 조건 (결과·태그·복사 머리줄 기준) */
@@ -144,6 +144,8 @@ export function SearchScreen() {
   const entrySeqRef = useRef(0);
   const submittedRef = useRef<{ keyword: string; type: FilterType } | null>(null);
   const tagSeqRef = useRef(0);
+  /** 현재 제출에서 다시 시도할 수 있는 실패 카탈로그. 탭 즉시 비워 중복 요청을 막는다. */
+  const failedTagKeysRef = useRef<TagCatalogKey[]>([]);
   const catalogCacheRef = useRef(new Map<TagCatalogKey, { at: number; list: TagCloudItem[] }>());
   /** 진행 중인 카탈로그 요청 — 같은 카탈로그를 동시에 두 번 받지 않는다 */
   const catalogInflightRef = useRef(new Map<TagCatalogKey, Promise<TagCloudItem[]>>());
@@ -172,8 +174,9 @@ export function SearchScreen() {
    * 일기 필터: 일기 태그 + 일자 태그. 꿈 필터: 꿈 태그만 (일자 태그는 넣지 않는다 — 사용자 결정).
    * 카탈로그 일부만 실패하면 받은 쪽 결과는 보여주고 "일부 …" 안내를 붙인다.
    */
-  const searchTags = useCallback(async (kw: string, ft: FilterType) => {
+  const searchTags = useCallback(async (kw: string, ft: FilterType, retryKeys?: TagCatalogKey[]) => {
     const seq = ++tagSeqRef.current;
+    failedTagKeysRef.current = [];
     setTagLoading(true);
     setTagError(null);
     const sources: Array<{ key: TagCatalogKey; kind: TagResultKind; label: string }> =
@@ -183,42 +186,85 @@ export function SearchScreen() {
             { key: "DIARY", kind: "diary", label: "일기 태그" },
             { key: "DAY", kind: "day", label: "일자 태그" }
           ];
-    const settled = await Promise.allSettled(sources.map((source) => loadTagCatalog(source.key)));
+    const requested = retryKeys ? sources.filter((source) => retryKeys.includes(source.key)) : sources;
+    const settled = await Promise.allSettled(requested.map((source) => loadTagCatalog(source.key)));
     if (seq !== tagSeqRef.current) return;
 
     const groups: TagMatchGroup[] = [];
-    let failedCount = 0;
+    const failedKeys: TagCatalogKey[] = [];
     settled.forEach((res, i) => {
-      const source = sources[i];
+      const source = requested[i];
       if (!source) return;
       if (res.status === "fulfilled") {
         const tags = matchTags(res.value, kw);
         if (tags.length > 0) groups.push({ kind: source.kind, label: source.label, tags });
         return;
       }
-      failedCount += 1;
+      failedKeys.push(source.key);
       if (!isUnauthorizedError(res.reason)) {
         console.warn("[SearchScreen] tag catalog load failed", { catalog: source.key }, res.reason);
       }
     });
-    setTagGroups(groups);
+    failedTagKeysRef.current = failedKeys;
+    setTagGroups((previous) => retryKeys
+      ? sources.flatMap((source) => {
+          const group = (retryKeys.includes(source.key) ? groups : previous).find((match) => match.kind === source.kind);
+          return group ? [group] : [];
+        })
+      : groups);
     setTagError(
-      failedCount === 0
+      failedKeys.length === 0
         ? null
-        : failedCount === sources.length
+        : failedKeys.length === sources.length
           ? "태그 목록을 불러오지 못했습니다."
           : "일부 태그 목록을 불러오지 못했습니다."
     );
     setTagLoading(false);
   }, [loadTagCatalog]);
 
-  const doSearch = useCallback(async (kw: string, ft: FilterType) => {
-    const trimmed = kw.trim();
-    if (trimmed.length === 0) return;
+  function retryFailedTags() {
+    const last = submittedRef.current;
+    const failedKeys = failedTagKeysRef.current;
+    if (last && failedKeys.length) void searchTags(last.keyword, last.type, failedKeys);
+  }
 
+  /** 엔트리 조회는 제출·본문 재시도가 공유하며 태그 상태를 변경하지 않는다. */
+  const searchSubmittedEntries = useCallback(async (query: { keyword: string; type: FilterType }) => {
     const seq = ++entrySeqRef.current;
     setLoading(true);
     setError(null);
+    try {
+      const res = await searchEntries(query);
+      if (seq !== entrySeqRef.current) return;
+      setResults(res.rsltList ?? []);
+    } catch (e) {
+      if (seq !== entrySeqRef.current) return;
+      const unauthorized = isUnauthorizedError(e);
+      if (!unauthorized) {
+        const status = e instanceof ApiError ? e.status : undefined;
+        const httpStatus = status !== undefined && Number.isInteger(status) && status >= 100 && status <= 599;
+        const filterType = query.type;
+        console.error("[SearchScreen] entry search failed", httpStatus ? { filterType, status } : { filterType });
+      }
+      setError({
+        message: e instanceof Error ? e.message : "검색 중 오류가 발생했습니다.",
+        retrySeq: unauthorized ? null : seq
+      });
+    } finally {
+      if (seq === entrySeqRef.current) setLoading(false);
+    }
+  }, []);
+
+  /** 실패한 요청의 순번이 현재 순번일 때만 마지막 제출의 본문을 다시 조회한다. */
+  function retryFailedEntries(seq: number | null) {
+    const last = submittedRef.current;
+    if (last && seq === entrySeqRef.current) void searchSubmittedEntries(last);
+  }
+
+  const doSearch = useCallback((kw: string, ft: FilterType) => {
+    const trimmed = kw.trim();
+    if (trimmed.length === 0) return;
+
     setSearched(true);
     const prev = submittedRef.current;
     if (prev?.keyword !== trimmed || prev.type !== ft) {
@@ -227,23 +273,12 @@ export function SearchScreen() {
       setTagGroups([]);
       setTagError(null);
     }
-    submittedRef.current = { keyword: trimmed, type: ft };
-    setSubmitted({ keyword: trimmed, type: ft });
+    const next = { keyword: trimmed, type: ft };
+    submittedRef.current = next;
+    setSubmitted(next);
     void searchTags(trimmed, ft);
-
-    try {
-      const type = ft;
-      const res = await searchEntries({ keyword: trimmed, type });
-      if (seq !== entrySeqRef.current) return;
-      setResults(res.rsltList ?? []);
-    } catch (e) {
-      if (seq !== entrySeqRef.current) return;
-      if (!isUnauthorizedError(e)) console.error("[SearchScreen] entry search failed", { keyword: trimmed, filterType: ft }, e);
-      setError(e instanceof Error ? e.message : "검색 중 오류가 발생했습니다.");
-    } finally {
-      if (seq === entrySeqRef.current) setLoading(false);
-    }
-  }, [searchTags]);
+    void searchSubmittedEntries(next);
+  }, [searchSubmittedEntries, searchTags]);
 
   /** 표시·복사 순서 — 날짜 내림차순(최신 먼저), 같은 날짜·날짜 없음은 서버 순서 유지(날짜 없는 결과는 맨 뒤) */
   const sortedResults = useMemo(
@@ -289,6 +324,7 @@ export function SearchScreen() {
   function resetSearch() {
     entrySeqRef.current += 1;
     tagSeqRef.current += 1;
+    failedTagKeysRef.current = [];
     submittedRef.current = null;
     setKeyword("");
     setResults([]);
@@ -440,13 +476,28 @@ export function SearchScreen() {
           <Text style={styles.tagStatusText}>태그 찾는 중…</Text>
         )}
         {searched && !tagLoading && tagError != null && (
-          <Text style={styles.tagStatusText}>{tagError}</Text>
+          <View>
+            <Text style={styles.tagStatusText}>{tagError}</Text>
+            <Pressable accessibilityRole="button" onPress={retryFailedTags} hitSlop={6} style={styles.tagMoreButton}>
+              <Text style={styles.tagMoreText}>실패한 태그 다시 시도</Text>
+            </Pressable>
+          </View>
         )}
 
         {/* 결과 영역 */}
         {!loading && error != null && (
           <View style={styles.center}>
-            <Text style={styles.errorText}>{error}</Text>
+            <Text style={styles.errorText}>{error.message}</Text>
+            {error.retrySeq !== null && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => retryFailedEntries(error.retrySeq)}
+                hitSlop={6}
+                style={styles.entryRetryButton}
+              >
+                <Text style={styles.tagMoreText}>본문 검색 다시 시도</Text>
+              </Pressable>
+            )}
           </View>
         )}
 
@@ -571,6 +622,7 @@ const styles = StyleSheet.create({
   // 상태
   center: { paddingVertical: 40, alignItems: "center" },
   errorText: { color: "#C0392B", fontSize: 14 },
+  entryRetryButton: { paddingVertical: 6 },
   emptyText: { color: colors.secondaryText, fontSize: 15 },
   // 엔트리 카드
   entryCard: {
