@@ -1,4 +1,3 @@
-import axios from "axios";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { useTagProfileModalStore } from "@/features/attachable/stores/tagProfileModal";
 import type { TagContextMenuAction, TagContextMenuPayload } from "@/shared/ui/tag/tagContextMenu";
@@ -7,7 +6,7 @@ import type { TagContextMenuAction, TagContextMenuPayload } from "@/shared/ui/ta
  * 태그 컨텍스트 메뉴의 「태그 설정」 항목.
  * <pre>
  *  저널·Keep·게시판이 같은 동작을 쓴다 -- contentType 별 프로필을 조회해 프로필 모달을 연다.
- *  조회가 실패해도 모달은 열고 빈 프로필로 시작한다(아직 프로필이 없는 태그가 정상 경로).
+ *  편집은 정상적으로 읽은 기존 또는 신규 프로필에서만 제공한다. 조회 실패는 모달에서 다시 시도한다.
  *  태그 프로필은 attachable 소유라 이 액션도 여기에 둔다.
  * </pre>
  */
@@ -29,26 +28,13 @@ export function useTagProfileAction() {
       label: t("journal.tag.settings"),
       icon: "bi-sliders2",
       variant: "configure",
-      run: () => { void openTagProfile(payload, contentTypeLabel ?? payload.contentType); },
+      run: () => {
+        void tagProfileStore.openTagProfileWithLookup({
+          tagId: String(payload.tagId), name: payload.name, ctgr: payload.ctgr,
+          contentType: payload.contentType, contentTypeLabel: contentTypeLabel ?? payload.contentType,
+        });
+      },
     };
-  }
-
-  async function openTagProfile(payload: TagContextMenuPayload, contentTypeLabel: string): Promise<void> {
-    const base = {
-      tagId: String(payload.tagId),
-      name: payload.name,
-      ctgr: payload.ctgr,
-      contentType: payload.contentType,
-      contentTypeLabel,
-    };
-    try {
-      const res = await axios.get(`/api/tags/${payload.tagId}/profile`, {
-        params: { contentType: payload.contentType },
-      });
-      tagProfileStore.openTagProfile({ ...(res.data?.rsltObj ?? {}), ...base });
-    } catch {
-      tagProfileStore.openTagProfile(base);
-    }
   }
 
   return { tagProfileAction };

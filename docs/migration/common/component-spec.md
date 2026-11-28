@@ -127,7 +127,7 @@ Vue SPA는 빌드가 성공했더라도 라우팅, 동적 import, 렌더링, 전
 | Keep (`KeepPage`) | 목록 필터 토글 → 태그 설정 |
 | 게시판 (`BoardPostList`) | 목록 필터 토글 → 태그 설정 |
 
-저널 전용 동작(엔트리 검색 팝업·일자 필터 모달·다중 태그 추가)은 `features/journal/shared/composables/useJournalTagMenu.ts` 가 소유한다. 도메인 공용인 「태그 설정」은 `features/attachable/composables/useTagProfileAction.ts` 가 제공하며 세 화면이 같은 것을 쓴다 — 프로필 조회 실패 시에도 모달은 열고 빈 프로필로 시작한다(프로필이 아직 없는 태그가 정상 경로).
+저널 전용 동작(엔트리 검색 팝업·일자 필터 모달·다중 태그 추가)은 `features/journal/shared/composables/useJournalTagMenu.ts` 가 소유한다. 도메인 공용인 「태그 설정」은 `features/attachable/composables/useTagProfileAction.ts` 가 제공하며 세 화면이 같은 것을 쓴다 — 정상 조회로 새 프로필 DTO를 받은 경우에는 빈 입력으로 시작한다. 일시 조회 실패에서는 현재 태그를 표시하고 그 조회만 다시 시도할 수 있으며 편집·저장·삭제를 제공하지 않는다.
 
 게시판은 태그·프로필의 `contentType` 으로 `boardKey` 를 쓴다(태그 조회와 같은 규약).
 
