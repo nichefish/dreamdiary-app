@@ -116,9 +116,13 @@ const tagListStrWithCtgr = computed({
 onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value, { backdrop: "static", keyboard: false });
+    // 이전 창의 전환 종료가 새로 연 리뷰 폼을 닫지 않는다.
     modalEl.value.addEventListener("hidden.bs.modal", () => {
       resetSafeClose();
-      store.closeReviewRegist();
+      if (store.reviewRegistOpen) bsModal?.show();
+    });
+    modalEl.value.addEventListener("shown.bs.modal", () => {
+      if (!store.reviewRegistOpen) bsModal?.hide();
     });
   }
 });

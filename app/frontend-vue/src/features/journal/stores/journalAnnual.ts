@@ -640,13 +640,30 @@ export const useJournalAnnualStore = defineStore("journalAnnual", () => {
 
   // ---- 결산 리뷰 액션 ----
 
+  let reviewOpenIntent = 0;
+
   /**
    * 리뷰 등록 모달을 연다.
    * @param journalAnnualId - 결산 ID
    * @param yy - 결산 연도 (refetch 시 사용)
    */
   async function openReviewRegist(journalAnnualId: number, yy?: number) {
-    if (!await assertAuthenticatedBeforeModal()) return;
+    const intent = ++reviewOpenIntent;
+    try {
+      const authorized = await assertAuthenticatedBeforeModal();
+      if (intent !== reviewOpenIntent) return;
+      if (!authorized) {
+        if (reviewRegistLoading.value) closeReviewRegist();
+        return;
+      }
+    } catch (error) {
+      if (intent === reviewOpenIntent) {
+        if (reviewRegistLoading.value) closeReviewRegist();
+        throw error;
+      }
+      return;
+    }
+    reviewRegistLoading.value = false;
     reviewRegistModel.value = {
       journalAnnualId,
       yy,
@@ -662,12 +679,27 @@ export const useJournalAnnualStore = defineStore("journalAnnual", () => {
    * @param id - 리뷰 ID
    */
   async function openReviewModify(id: number) {
-    if (!await assertAuthenticatedBeforeModal()) return;
+    const intent = ++reviewOpenIntent;
+    try {
+      const authorized = await assertAuthenticatedBeforeModal();
+      if (intent !== reviewOpenIntent) return;
+      if (!authorized) {
+        if (reviewRegistLoading.value) closeReviewRegist();
+        return;
+      }
+    } catch (error) {
+      if (intent === reviewOpenIntent) {
+        if (reviewRegistLoading.value) closeReviewRegist();
+        throw error;
+      }
+      return;
+    }
     reviewRegistLoading.value = true;
     reviewRegistModel.value = null;
     try {
       reviewRegistOpen.value = true;
       const res = await apiGet<JournalAnnualReviewDto>(`/api/journal/annual/review/${id}`);
+      if (intent !== reviewOpenIntent) return;
       const dto: JournalAnnualReviewDto = res.rsltObj ?? {};
       reviewRegistModel.value = {
         id: dto.id,
@@ -678,16 +710,17 @@ export const useJournalAnnualStore = defineStore("journalAnnual", () => {
         tag: { tagListStrWithCtgr: dto.tag?.tagListStrWithCtgr ?? "" },
       };
     } catch {
-      reviewRegistModel.value = null;
-      reviewRegistOpen.value = false;
+      if (intent === reviewOpenIntent) closeReviewRegist();
     } finally {
-      reviewRegistLoading.value = false;
+      if (intent === reviewOpenIntent) reviewRegistLoading.value = false;
     }
   }
 
   /** 리뷰 등록/수정 모달을 닫는다. */
   function closeReviewRegist() {
+    reviewOpenIntent += 1;
     reviewRegistOpen.value = false;
+    reviewRegistLoading.value = false;
     reviewRegistModel.value = null;
   }
 
@@ -698,6 +731,8 @@ export const useJournalAnnualStore = defineStore("journalAnnual", () => {
   async function submitReviewRegist(): Promise<boolean> {
     if (!reviewRegistModel.value?.journalAnnualId) return false;
     const model = reviewRegistModel.value;
+    const ownsForm = () => reviewRegistOpen.value && reviewRegistModel.value === model;
+    const savedYear = model.yy;
     reviewSubmitting.value = true;
     try {
       const fd = new FormData();
@@ -715,24 +750,26 @@ export const useJournalAnnualStore = defineStore("journalAnnual", () => {
         headers: { "Content-Type": "multipart/form-data" },
       });
       if (res.rslt) {
-        closeReviewRegist();
+        if (ownsForm()) closeReviewRegist();
         await swalAjaxResult({
           rslt: true,
           message: res.message,
           successFallback: model.id != null ? t("common.result.modified") : t("common.result.registered"),
         });
         /* 상세 재조회 — 리뷰 목록이 detail DTO 에 포함되어 있어 refetch 로 갱신한다. */
-        if (model.yy) void fetchDetail(model.yy);
+        if (savedYear) void fetchDetail(savedYear);
         return true;
       }
-      void swalAjaxResult({
-        rslt: false,
-        message: res.message,
-        failureFallback: t("common.result.failure"),
-      });
+      if (ownsForm()) {
+        void swalAjaxResult({
+          rslt: false,
+          message: res.message,
+          failureFallback: t("common.result.failure"),
+        });
+      }
       return false;
     } catch (e: unknown) {
-      void swalRequestError(e);
+      if (ownsForm()) void swalRequestError(e);
       return false;
     } finally {
       reviewSubmitting.value = false;
