@@ -376,7 +376,7 @@ function renderDaily(selectedDate, result, navigate = () => {}) {
     ...shared,
     "react/jsx-runtime": { jsx: renderCard, jsxs: renderCard },
     "@react-navigation/native": { useNavigation: () => ({ navigate }) },
-    "../../utils/journalCopy": loadModule("utils/journalCopy.ts", { "../types/journalDay": tags }),
+    "../../utils/journalCopy": loadModule("utils/journalCopy.ts", { "../types/journalDay": tags, "./htmlNamedReferences": loadModule("utils/htmlNamedReferences.ts", {}) }),
     "../../types/journalDay": tags,
     "./JournalTagChips": {}
   });
@@ -393,6 +393,7 @@ function renderDaily(selectedDate, result, navigate = () => {}) {
     "./JournalCopyShareBar": { JournalCopyShareBar: "CopyShare" },
     "../../hooks/useJournalPeriodRefresh": { useJournalPeriodRefresh: (_period, onRefresh) => ({ onRefresh, refreshing: false }) },
     "../../utils/journalCopy": loadModule("utils/journalCopy.ts", {
+      "./htmlNamedReferences": loadModule("utils/htmlNamedReferences.ts", {}),
       "../types/journalDay": loadModule("types/journalDay.ts", {})
     }),
     "../../hooks/useJournalDay": { useJournalDay: (date) => { assert.equal(date, selectedDate); return result; } },

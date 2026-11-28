@@ -59,3 +59,17 @@ test("에디터의 빈 div 문단과 빈 문단 안 연속 br도 개행 수 보�
   assert.equal(display(`<div>${FIXTURE_FIRST}</div><div><br></div><div>${FIXTURE_SECOND}</div>`), `${FIXTURE_FIRST}\n\n${FIXTURE_SECOND}`);
   assert.equal(display(`<p>${FIXTURE_FIRST}</p><p><br><br></p><p>${FIXTURE_SECOND}</p>`), `${FIXTURE_FIRST}\n\n\n${FIXTURE_SECOND}`);
 });
+test("DD-98: named references use their exact case and decode once", () => {
+  const source = "<p>Caf&eacute; &euro; &Eacute; &aacute; &Aacute; &AElig; &NotEqualTilde;</p><p>&amp;eacute; &unknown; &#233; &#x1f642; 가상</p>";
+  assert.equal(htmlToPlainText(source), "Café € É á Á Æ ≂̸\n\n&eacute; &unknown; é 🙂 가상");
+});
+
+test("DD-98: entry, reflection and list export decode source while preserving CRLF", () => {
+  const { buildEntryCopyText, buildResultListCopyText } = load(path.resolve(__dirname, "../src/utils/journalCopy.ts"));
+  const entry = {
+    id: 1, content: "<p>Caf&eacute;</p><p></p><p>&euro;</p>", markdownContent: "가상 대체",
+    reflectionList: [{ id: 2, content: "<p>&Eacute;</p>", markdownContent: "가상 해석 대체" }],
+  };
+  assert.equal(buildEntryCopyText(entry), "Café\r\n\r\n\r\n€\r\n\r\nÉ");
+  assert.match(buildResultListCopyText(["가상 목록"], [{ entry }]), /Café\r\n\r\n\r\n€\r\n\r\nÉ$/);
+});
