@@ -72,7 +72,7 @@
                 </template>
                 <!--begin::일반 챕터 유형 선택-->
                 <template v-else>
-                  <select name="chapterType" id="chapterType" class="form-select form-select-solid" v-model="model.chapterType" @change="onChapterTypeChanged">
+                  <select name="chapterType" id="chapterType" class="form-select form-select-solid" v-model="model.chapterType" :disabled="submitting" @change="onChapterTypeChanged">
                     <option value="DIARY">{{ t("journal.chapter.type.diary") }}</option>
                     <option value="NOTE">{{ t("journal.chapter.type.note") }}</option>
                   </select>
@@ -91,6 +91,7 @@
                   id="prefixId"
                   class="form-select form-select-solid"
                   v-model="model.prefixId"
+                  :disabled="submitting"
                 >
                     <option :value="null">{{ t("journal.chapter.prefix.select") }}</option>
                     <option v-if="currentInactivePrefix" :value="currentInactivePrefix.id" disabled>
@@ -110,6 +111,7 @@
                   id="title"
                   class="form-control"
                   v-model="model.title"
+                  :disabled="submitting"
                   :placeholder="t('common.title')"
                   maxlength="100"
                 />
@@ -124,6 +126,7 @@
                   min="1"
                   max="99"
                   v-model="model.sortOrder"
+                  :disabled="submitting"
                   :placeholder="t('common.order')"
                   maxlength="3"
                 />
@@ -253,10 +256,20 @@ function onChapterTypeChanged(): void {
 onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value, { backdrop: "static", keyboard: false });
-    /* bootstrap 이벤트로 store와 상태를 동기화한다 */
+    /* 닫히기 시작할 때 의도를 무효화하고, 늦은 hidden은 새 열기를 취소하지 않는다. */
+    modalEl.value.addEventListener("hide.bs.modal", () => {
+      if (modalStore.chapterRegistOpen) modalStore.closeChapterRegist();
+    });
+    modalEl.value.addEventListener("shown.bs.modal", () => {
+      if (!modalStore.chapterRegistOpen) bsModal?.hide();
+    });
     modalEl.value.addEventListener("hidden.bs.modal", () => {
       resetSafeClose();
-      modalStore.closeChapterRegist();
+      if (modalStore.chapterRegistOpen) {
+        pendingScrollTarget = null;
+        bsModal?.show();
+        return;
+      }
       if (pendingScrollTarget) {
         const target = pendingScrollTarget;
         pendingScrollTarget = null;

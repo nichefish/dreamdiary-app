@@ -5,7 +5,6 @@ import { createPinia, setActivePinia } from "pinia";
 import axios from "axios";
 import JournalChapterRegistModal from "./JournalChapterRegistModal.vue";
 import { useJournalModalStore } from "@/features/journal/stores/journalModal";
-import type { JournalChapterRegistModel } from "@/features/journal/stores/journalModal.types";
 
 const { confirm, fire, result, requestError, refresh, bind, destroy } = vi.hoisted(() => ({
   confirm: vi.fn(), fire: vi.fn(), result: vi.fn(), requestError: vi.fn(), refresh: vi.fn(), bind: vi.fn(), destroy: vi.fn(),
@@ -23,16 +22,17 @@ vi.mock("@/features/journal/stores/journal", () => ({ useJournalStore: () => ({}
 vi.mock("@/features/journal/utils/journalDayRefresh", () => ({ refreshJournalDaysForRoute: refresh }));
 vi.mock("@/shared/utils/flatpickrSingleDate", () => ({ bindSingleDatePicker: bind, destroySingleDatePicker: destroy }));
 vi.mock("@/shared/utils/swal", () => ({ swalConfirm: confirm, swalFire: fire, swalAlert: vi.fn(), swalRequestError: requestError, swalAjaxResult: result }));
+const { authenticate } = vi.hoisted(() => ({ authenticate: vi.fn(async () => true) }));
+vi.mock("@/shared/auth/sessionPing", () => ({ assertAuthenticatedBeforeModal: authenticate }));
 vi.mock("@/features/journal/stores/journalModal", async () => {
-  const { defineStore } = await import("pinia"); const { ref } = await import("vue");
-  return { useJournalModalStore: defineStore("fixture-chapter-date", () => {
-    const chapterRegistModel = ref<JournalChapterRegistModel | null>(null);
-    const chapterRegistOpen = ref(false);
-    return { chapterRegistModel, chapterRegistOpen,
-      closeChapterRegist() { chapterRegistOpen.value = false; },
-      chapterPrefixOptionsFor: () => [{ id: 201, name: "FIXTURE_PREFIX", activeYn: "Y" }],
-    };
-  }) };
+  const { defineStore } = await import("pinia");
+  const { createJournalModalChapter } = await import("@/features/journal/stores/journalModalChapter");
+  return { useJournalModalStore: defineStore("fixture-chapter-date", () => createJournalModalChapter({
+    personalPrefixOptionsStore: {
+      optionsFor: () => [{ id: 201, name: "FIXTURE_PREFIX", activeYn: "Y" }],
+      hasFailed: () => false, fetchOptions: async () => true,
+    },
+  })) };
 });
 
 const FIXTURE_ID = 101;
@@ -80,6 +80,32 @@ describe("챕터 수정 중 전용 날짜 변경", () => {
     expect(host.querySelector<HTMLSelectElement>('[name="prefixId"]')!.value).toBe(String(FIXTURE_PREFIX_ID));
     expect(store.chapterRegistOpen).toBe(true); expect(parent().classList.contains("show")).toBe(true);
   }
+
+
+  it.each([false, true])("지연된 수정 인증이 새 등록을 덮거나 닫은 뒤 되열지 않는다 (%s)", async (closeBeforeReply) => {
+    let finish!: (ok: boolean) => void;
+    authenticate.mockImplementationOnce(() => new Promise<boolean>((done) => { finish = done; }));
+    const earlier = store.openChapterRegist({ id: 71, journalDayId: 11, title: "이전 합성 초안" });
+    await store.openChapterRegist({ journalDayId: 22, title: "새 합성 초안" });
+    await flushUi();
+    if (closeBeforeReply) { store.closeChapterRegist(); await flushUi(); }
+    finish(true);
+    await earlier; await flushUi();
+    expect(store.chapterRegistModel).toMatchObject({ journalDayId: 22, title: "새 합성 초안" });
+    expect(store.chapterRegistModel?.id).toBeUndefined();
+    expect(store.chapterRegistOpen).toBe(!closeBeforeReply);
+  });
+
+  it("이전 닫힘 이벤트가 새로 연 챕터를 닫지 않는다", async () => {
+    store.closeChapterRegist(); await flushUi();
+    await store.openChapterRegist({ journalDayId: 22, title: "다시 연 합성 초안" });
+    await flushUi();
+    parent().dispatchEvent(new Event("hidden.bs.modal"));
+    await flushUi();
+    expect(store.chapterRegistOpen).toBe(true);
+    expect(parent().classList.contains("show")).toBe(true);
+    expect(store.chapterRegistModel?.journalDayId).toBe(22);
+  });
 
   it("수정창은 읽기 전용 날짜이며 전용 모달에서만 달력을 초기화한다", async () => {
     expect(parent().querySelector('input[type="date"]')).toBeNull(); expect(bind).not.toHaveBeenCalled();
@@ -155,4 +181,48 @@ describe("챕터 수정 중 전용 날짜 변경", () => {
     child()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await flushUi();
     expect(child()).toBeNull(); assertDraft();
   });
+
+  it.each(["cancel", "reject", "success"])("locks all draft inputs while saving (%s)", async (outcome) => {
+    const fields = () => ["chapterType", "prefixId", "title", "sortOrder"].map(name =>
+      parent().querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)!);
+    const save = button(parent(), "common.save");
+    const title = parent().querySelector<HTMLInputElement>("input[name=title]")!;
+    title.focus();
+    expect(document.activeElement).toBe(title);
+    expect(fields().map(field => field.disabled)).toEqual([false, false, false, false]);
+
+    let decide!: (ok: boolean) => void;
+    confirm.mockImplementationOnce(() => new Promise(resolve => { decide = resolve; }));
+    let complete!: (result: unknown) => void;
+    save.click(); await nextTick();
+    expect(axios.post).not.toHaveBeenCalled();
+    expect(fields().map(field => field.disabled)).toEqual([true, true, true, true]);
+    if (outcome !== "cancel") vi.mocked(axios.post).mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    decide(outcome !== "cancel"); await flushUi();
+
+    if (outcome !== "cancel") {
+      expect(fields().map(field => field.disabled)).toEqual([true, true, true, true]);
+      expect(save.disabled).toBe(true);
+      expect(button(parent(), "journal.chapter.move.btn").disabled).toBe(true);
+      expect(save.querySelector('[role="status"]')).not.toBeNull();
+      const form = vi.mocked(axios.post).mock.calls[0][1] as FormData;
+      expect(Object.fromEntries(["chapterType", "prefixId", "title", "sortOrder"].map(name => [name, form.get(name)]))).toEqual({
+        chapterType: "NOTE", prefixId: String(FIXTURE_PREFIX_ID),
+        title: FIXTURE_TITLE, sortOrder: String(FIXTURE_SORT_ORDER),
+      });
+      complete({ data: { rslt: outcome === "success", rsltObj: { id: FIXTURE_ID, stdrdDt: FIXTURE_DATE } } });
+      await flushUi();
+    }
+
+    if (outcome === "success") {
+      expect(store.chapterRegistOpen).toBe(false);
+      expect(refresh).toHaveBeenCalledTimes(1);
+    } else {
+      assertDraft();
+      expect(fields().map(field => field.disabled)).toEqual([false, false, false, false]);
+      title.focus();
+      expect(document.activeElement).toBe(title);
+    }
+  });
+
 });
