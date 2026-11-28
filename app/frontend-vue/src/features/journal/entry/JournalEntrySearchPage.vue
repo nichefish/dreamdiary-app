@@ -518,6 +518,7 @@ import {
   buildEntrySearchParams,
   buildEntrySearchRouteQuery,
   parseEntrySearchQuery,
+  type EntrySearchCondition,
 } from "@/features/journal/utils/entrySearchQuery";
 import JournalEntryItem from "./components/JournalEntryItem.vue";
 import JournalSearchMatchSummary from "./components/JournalSearchMatchSummary.vue";
@@ -553,7 +554,9 @@ const { t } = useLocaleStore();
 const entries = ref<JournalEntryDto[]>([]);
 /** 늦은 이전 조건의 응답은 현재 결과와 검색 근거를 덮어쓰지 않는다. */
 let latestEntriesRequest = 0;
-onScopeDispose(() => { latestEntriesRequest++; });
+let routeEntriesLoad: Promise<void> | undefined;
+let searchDisposed = false;
+onScopeDispose(() => { latestEntriesRequest++; searchDisposed = true; });
 const loading = ref(false);
 const actionInProgress = ref(false);
 const conditionChangedMessage = ref("");
@@ -562,6 +565,8 @@ const keywordInputEl = ref<HTMLInputElement | null>(null);
 const tagInput = ref("");
 const pendingTagName = ref("");
 const tagCategoryChoices = ref<string[]>([]);
+type SearchTagChoice = { name: string; category: string };
+let resumeAfterTagChoice: ((choice: SearchTagChoice) => void) | undefined;
 const showAdvanced = ref(false);
 
 const type = ref("DIARY");
@@ -636,10 +641,12 @@ const hasSearchConditions = computed(() =>
   || states.value.length > 0
   || title.value.trim().length > 0,
 );
-const hasPendingSearchInputs = computed(() => keywordInput.value.trim().length > 0 || tagInput.value.trim().length > 0);
+const hasPendingSearchInputs = computed(() => keywordInput.value.trim().length > 0 || tagInput.value.trim().length > 0
+  || titleInput.value.trim() !== title.value);
 const isTagCategoryChoicePending = computed(() => tagCategoryChoices.value.length > 0);
 const isActionLocked = computed(() => loading.value || actionInProgress.value);
-const canCopyResults = computed(() => !isActionLocked.value && (entries.value.length > 0 || hasPendingSearchInputs.value));
+const canCopyResults = computed(() => !isActionLocked.value
+  && ((!searchErrorMessage.value && entries.value.length > 0) || hasPendingSearchInputs.value));
 const canExportResults = computed(() => !isActionLocked.value && (hasSearchConditions.value || hasPendingSearchInputs.value));
 const resultLabel = computed(() => t("journal.entry.search.result-count").replace("{0}", String(entries.value.length)));
 const resultSummaryLabel = computed(() =>
@@ -693,7 +700,7 @@ function syncFromRoute(): void {
 
 watch(() => route.fullPath, () => {
   syncFromRoute();
-  void loadEntries();
+  routeEntriesLoad = loadEntries();
 }, { immediate: true });
 
 async function loadEntries(): Promise<void> {
@@ -747,9 +754,20 @@ async function loadEntries(): Promise<void> {
   }
 }
 
+let latestDirectTagRequest = 0;
+watch([() => route.fullPath, tagInput], () => { latestDirectTagRequest++; }, { flush: "sync" });
+
 async function addTagFromInput(): Promise<boolean> {
-  await ensureTagSelectorData();
-  const tagName = findKnownTagName(tagInput.value);
+  const requestId = ++latestDirectTagRequest;
+  const selectedType = type.value;
+  const enteredTag = tagInput.value;
+  const ready = await ensureTagSelectorData();
+  if (searchDisposed || requestId !== latestDirectTagRequest || selectedType !== type.value) return false;
+  if (!ready) {
+    void swalAlert(t("journal.entry.search.tag.catalog.load.failure"));
+    return false;
+  }
+  const tagName = findKnownTagName(enteredTag);
   const categories = tagCategoryMap.value[tagName] ?? [];
   if (!tagName || categories.length === 0) {
     void swalAlert(t("journal.entry.search.tag.select-existing"));
@@ -764,19 +782,31 @@ async function addTagFromInput(): Promise<boolean> {
 }
 
 function selectTagCategory(ctgr: string): void {
-  void addTagByNameAndCategory(pendingTagName.value, ctgr);
+  const name = pendingTagName.value;
+  const resume = resumeAfterTagChoice;
+  if (resume) {
+    cancelTagCategoryChoice();
+    resume({ name, category: ctgr });
+  } else {
+    void addTagByNameAndCategory(name, ctgr);
+  }
 }
 
 function cancelTagCategoryChoice(): void {
   pendingTagName.value = "";
   tagCategoryChoices.value = [];
+  resumeAfterTagChoice = undefined;
 }
 
-async function addTagByNameAndCategory(tagName: string, ctgr: string): Promise<boolean> {
+function findTagId(tagName: string, ctgr: string): string | number | undefined {
   const matchedTag = tagCatalog.value.find((tag) =>
     String(tag.name ?? "") === tagName && String(tag.ctgr ?? "") === ctgr
   );
-  const tagId = matchedTag?.id ?? matchedTag?.tagId;
+  return matchedTag?.id ?? matchedTag?.tagId;
+}
+
+async function addTagByNameAndCategory(tagName: string, ctgr: string): Promise<boolean> {
+  const tagId = findTagId(tagName, ctgr);
   if (tagId === undefined || tagId === null) {
     console.warn("[JournalEntrySearchPage] selected tag id not found.", { tagName, ctgr });
     void swalAlert(t("journal.entry.search.tag.not-found"));
@@ -881,28 +911,97 @@ function stateBadgeClass(state: string): string {
 }
 
 /** 검색 실행 (고급 필터 아코디언의 "검색" 버튼) */
-async function doSearch(): Promise<void> {
-  if (isActionLocked.value) return;
-  if (!await finalizePendingSearchInputs()) return;
-  if (!hasSearchConditions.value) {
-    entries.value = [];
-    searchAttempted.value = false;
-    searchErrorMessage.value = "";
-    conditionChangedMessage.value = "";
-    return;
-  }
-  /* 이미 URL 과 일치하므로 강제 재조회만 수행 */
-  void loadEntries();
+function doSearch(): void {
+  void runSearch();
 }
 
-/** 실행 버튼들이 같은 규칙으로 입력 중인 키워드/태그를 URL 검색 조건에 먼저 반영한다. */
-async function finalizePendingSearchInputs(): Promise<boolean> {
-  if (keywordInput.value.trim() && !await addKeyword()) return false;
-  if (tagInput.value.trim() && !await addTagFromInput()) return false;
-  if (titleInput.value.trim() !== title.value) {
-    await pushQuery({ title: titleInput.value.trim() });
+async function runSearch(choice?: SearchTagChoice): Promise<void> {
+  if (isActionLocked.value) return;
+  actionInProgress.value = true;
+  try {
+    const committed = await finalizePendingSearchInputs(c => { void runSearch(c); }, choice);
+    if (!committed || committed === "updated") return;
+    if (!hasSearchConditions.value) {
+      entries.value = [];
+      searchAttempted.value = false;
+      searchErrorMessage.value = "";
+      conditionChangedMessage.value = "";
+      return;
+    }
+    await loadEntries();
+  } finally {
+    actionInProgress.value = false;
   }
-  return true;
+}
+
+/** 실행할 조건을 먼저 하나로 확정하고, 검증을 마친 뒤 주소를 한 번만 바꾼다. */
+async function finalizePendingSearchInputs(
+  resume: (choice: SearchTagChoice) => void,
+  choice?: SearchTagChoice,
+): Promise<"unchanged" | "updated" | null> {
+  if (!hasPendingSearchInputs.value) return "unchanged";
+  const sourcePath = route.fullPath;
+  const keyword = keywordInput.value.trim();
+  const rawTag = tagInput.value.trim();
+  const draftTitle = titleInput.value.trim();
+  const next: EntrySearchCondition = parseEntrySearchQuery(route.query);
+
+  if (keyword) {
+    if (next.searchKeywords.some(k => k.toLowerCase() === keyword.toLowerCase())) {
+      keywordInput.value = "";
+      void swalAlert(t("journal.entry.search.keyword.duplicate"));
+      return null;
+    }
+    next.searchKeywords.push(keyword);
+  }
+  if (rawTag) {
+    const ready = await ensureTagSelectorData();
+    if (searchDisposed || route.fullPath !== sourcePath || type.value !== next.type
+      || tagInput.value.trim() !== rawTag || keywordInput.value.trim() !== keyword
+      || titleInput.value.trim() !== draftTitle) return null;
+    if (!ready) {
+      void swalAlert(t("journal.entry.search.tag.catalog.load.failure"));
+      return null;
+    }
+    const name = findKnownTagName(rawTag);
+    const categories = tagCategoryMap.value[name] ?? [];
+    if (!name || !categories.length) {
+      void swalAlert(t("journal.entry.search.tag.select-existing"));
+      return null;
+    }
+    const category = categories.length === 1 ? categories[0]
+      : choice?.name === name && categories.includes(choice.category) ? choice.category : undefined;
+    if (category === undefined) {
+      pendingTagName.value = name;
+      tagCategoryChoices.value = categories;
+      resumeAfterTagChoice = resume;
+      return null;
+    }
+    const tagId = findTagId(name, category);
+    if (tagId == null) {
+      void swalAlert(t("journal.entry.search.tag.not-found"));
+      return null;
+    }
+    const id = String(tagId);
+    if (next.tagIds.includes(id)) {
+      tagInput.value = "";
+      cancelTagCategoryChoice();
+      void swalAlert(t("journal.entry.search.tag.duplicate"));
+      return null;
+    }
+    next.tagIds.push(id);
+    cacheTagName(id, name);
+    cacheTagCategory(id, category);
+  }
+
+  next.title = draftTitle;
+  const query = buildEntrySearchRouteQuery(next);
+  const expected = parseEntrySearchQuery(query);
+  await pushQuery(next);
+  await nextTick();
+  if (searchDisposed || route.fullPath === sourcePath
+    || JSON.stringify(parseEntrySearchQuery(route.query)) !== JSON.stringify(expected)) return null;
+  return "updated";
 }
 
 async function openConditionEditor(): Promise<void> {
@@ -949,11 +1048,11 @@ function resetSearch(): void {
 }
 
 /** TXT 내보내기. 레거시 exportUrl = /api/journal/entries/export */
-async function exportTxt(includeReflection = true): Promise<void> {
+async function exportTxt(includeReflection = true, choice?: SearchTagChoice): Promise<void> {
   if (isActionLocked.value) return;
   actionInProgress.value = true;
   try {
-    if (!await finalizePendingSearchInputs()) return;
+    if (!await finalizePendingSearchInputs(c => { void exportTxt(includeReflection, c); }, choice)) return;
     if (!hasSearchConditions.value) {
       void swalAlert(t("journal.entry.search.condition.required"));
       return;
@@ -1025,16 +1124,20 @@ function onTagProfileSuccess(): void {
  * 레거시 JournalEntrySearch.copy() 와 동일 포맷:
  *   날짜(요일)\n#순번\n본문 — 날짜가 바뀔 때만 날짜 헤더 삽입, 엔트리 간 빈 줄.
  */
-async function copyAll(mode: CopyReflectionMode): Promise<void> {
+async function copyAll(mode: CopyReflectionMode, choice?: SearchTagChoice): Promise<void> {
   if (isActionLocked.value) return;
   actionInProgress.value = true;
   try {
-    const hasPendingInput = keywordInput.value.trim().length > 0 || tagInput.value.trim().length > 0;
-    if (!await finalizePendingSearchInputs()) return;
+    const committed = await finalizePendingSearchInputs(c => { void copyAll(mode, c); }, choice);
+    if (!committed) return;
+    const hasPendingInput = committed === "updated";
     if (hasPendingInput) {
-      await loadEntries();
-      if (searchErrorMessage.value) return;
+      const path = route.fullPath;
+      const request = latestEntriesRequest;
+      await routeEntriesLoad;
+      if (searchDisposed || route.fullPath !== path || request !== latestEntriesRequest || searchErrorMessage.value) return;
     }
+    if (searchErrorMessage.value) return;
     if (entries.value.length === 0) {
       void swalAlert(t("journal.entry.search.copy.empty"));
       return;

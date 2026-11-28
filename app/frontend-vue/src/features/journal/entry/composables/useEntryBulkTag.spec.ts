@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 import axios from "axios";
+import { swalAlert } from "@/shared/utils/swal";
 import type { JournalEntryDto } from "@/features/journal/stores/journal";
 import { useEntryBulkTag, type SearchTagDto } from "./useEntryBulkTag";
 
@@ -43,7 +44,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     tagCatalog,
     tagCategoryMap,
     tagCategoryLabelMap: ref<Record<string, string>>({}),
-    ensureTagSelectorData: vi.fn().mockResolvedValue(undefined),
+    ensureTagSelectorData: vi.fn().mockResolvedValue(true),
     findKnownTagName: (s: string) => s.trim(),
     cacheTagName: vi.fn(),
     cacheTagCategory: vi.fn(),
@@ -101,6 +102,15 @@ describe("useEntryBulkTag :: 일괄 태그 입력", () => {
     bulk.selectBulkTagCategory(FIXTURE_CTGR_A);
     expect(bulk.bulkTagIds.value).toEqual([10]);
     expect(bulk.isBulkTagCategoryChoicePending.value).toBe(false);
+  });
+
+  it("현재 유형의 카탈로그를 못 불러오면 일괄 새 태그도 선택하지 않는다", async () => {
+    const deps = makeDeps({ ensureTagSelectorData: vi.fn().mockResolvedValue(false) });
+    const bulk = useEntryBulkTag(deps as never);
+    bulk.bulkTagInput.value = FIXTURE_TAG_SINGLE;
+    await bulk.addBulkTagFromInput();
+    expect(bulk.bulkTagIds.value).toEqual([]);
+    expect(swalAlert).toHaveBeenCalledWith("journal.entry.search.tag.catalog.load.failure");
   });
 
   it("removeBulkTag 는 일괄 태그를 제거한다", async () => {

@@ -1,4 +1,4 @@
-import { computed, ref, type Ref } from "vue";
+import { computed, ref, watch, type Ref } from "vue";
 import axios from "axios";
 import { swalAlert, swalConfirm, swalFire, swalRequestError } from "@/shared/utils/swal";
 import type { JournalEntryDto } from "@/features/journal/stores/journal";
@@ -26,7 +26,7 @@ export interface EntryBulkTagDeps {
   /** tagId → 카테고리 라벨 캐시. 일괄 태그 배지 카테고리 표시에 쓴다. */
   tagCategoryLabelMap: Ref<Record<string, string>>;
   /** 태그 셀렉터 데이터(카탈로그·카테고리맵)를 보장 로드한다. */
-  ensureTagSelectorData: () => Promise<void>;
+  ensureTagSelectorData: () => Promise<boolean>;
   /** 입력 문자열을 알려진 태그 이름으로 정규화한다(없으면 빈 문자열). */
   findKnownTagName: (input: string) => string;
   /** tagId 표시명을 로컬 캐시에 채운다. */
@@ -126,7 +126,13 @@ export function useEntryBulkTag(deps: EntryBulkTagDeps) {
    * 검색 조건 입력(addTagFromInput)과 동일 계약: 이름이 다중 카테고리면 카테고리 선택 단계로 넘긴다.
    */
   async function addBulkTagFromInput(): Promise<void> {
-    await ensureTagSelectorData();
+    const selectedType = type.value;
+    const ready = await ensureTagSelectorData();
+    if (selectedType !== type.value) return;
+    if (!ready) {
+      void swalAlert(t("journal.entry.search.tag.catalog.load.failure"));
+      return;
+    }
     const tagName = findKnownTagName(bulkTagInput.value);
     const categories = tagCategoryMap.value[tagName] ?? [];
     if (!tagName || categories.length === 0) {
@@ -151,6 +157,7 @@ export function useEntryBulkTag(deps: EntryBulkTagDeps) {
     bulkPendingTagName.value = "";
     bulkTagCategoryChoices.value = [];
   }
+  watch(type, cancelBulkTagCategoryChoice, { flush: "sync" });
 
   /**
    * 일괄 태그: 이름+카테고리로 tagId 를 확정해 일괄 태그 목록에 추가한다.
