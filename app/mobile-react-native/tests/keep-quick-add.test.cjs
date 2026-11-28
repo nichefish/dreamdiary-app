@@ -49,6 +49,8 @@ function hooks() {
   const slots = [];
   let cursor = 0;
   const focused = [];
+  const effects = [];
+  const cleanups = [];
   const react = {
     useState(initial) {
       const index = cursor++;
@@ -58,9 +60,12 @@ function hooks() {
     useRef(initial) { const index = cursor++; return slots[index] ?? (slots[index] = { current: initial }); },
     useCallback(callback) { return callback; },
     useMemo(factory) { return factory(); },
-    useEffect() {}
+    useEffect(fn, deps) { if (deps?.length === 0) effects.push(fn); }
   };
-  return { react, focused, reset() { cursor = 0; focused.length = 0; } };
+  return { react, focused, reset() { cursor = 0; focused.length = 0; effects.length = 0; },
+    mount() { cleanups.push(...effects.map((fn) => fn())); },
+    unmount() { cleanups.splice(0).forEach((fn) => fn?.()); }
+  };
 }
 
 const jsx = (type, props, key) => ({ type, props, key });
@@ -105,7 +110,8 @@ function screenHarness(apiOverrides = {}, screenProps = {}) {
   return {
     briefs,
     render() { h.reset(); return KeepHomeScreen(screenProps); },
-    focus() { for (const callback of [...h.focused]) callback(); }
+    focus() { for (const callback of [...h.focused]) callback(); },
+    mount: h.mount, unmount: h.unmount
   };
 }
 
@@ -132,6 +138,39 @@ async function openedScreen(apiOverrides) {
 function sheetOf(tree) { return [...walk(tree)].find((node) => node.type === "QuickAddSheet" && node.props.initial === undefined).props; }
 function fabOf(tree) { return [...walk(tree)].find((node) => node.props?.accessibilityLabel === "Keep 빠른 추가"); }
 const INPUT = { title: FIXTURE_TITLE, dateText: "10/24", expireDt: "2001-10-24", projectId: null, important: false };
+
+describe("Keep 빠른 추가 태그 후보 조회 순서", () => {
+  for (const latestFails of [false, true]) {
+    test("새 조회 뒤 늦은 이전 후보는 표시되지 않는다: " + latestFails, async () => {
+      const pending = [];
+      const screen = await loadedScreen({ getKeepTagCategoryMap: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) });
+      screen.mount();
+      const open = () => fabOf(screen.render()).props.onPress();
+      open(); pending[0].resolve({ FIXTURE_EXISTING: [] }); await settle();
+      sheetOf(screen.render()).onClose(); open();
+      sheetOf(screen.render()).onClose(); open();
+      if (latestFails) pending[2].reject(new Error("FIXTURE_LATEST_FAILURE"));
+      else pending[2].resolve({ FIXTURE_LATEST: [] });
+      await settle();
+      pending[1].resolve({ FIXTURE_STALE: [] }); await settle();
+      sameValue(sheetOf(screen.render()).tagMap, latestFails ? { FIXTURE_EXISTING: [] } : { FIXTURE_LATEST: [] });
+      assert.equal(sheetOf(screen.render()).visible, true);
+      screen.unmount();
+    });
+  }
+
+  test("언마운트된 조회는 마운트 재실행 뒤에도 후보를 갱신하지 않는다", async () => {
+    let finish;
+    const screen = await loadedScreen({ getKeepTagCategoryMap: () => new Promise((resolve) => { finish = resolve; }) });
+    screen.mount();
+    fabOf(screen.render()).props.onPress();
+    screen.unmount();
+    screen.mount();
+    finish({ FIXTURE_DISCARDED: [] }); await settle();
+    sameValue(sheetOf(screen.render()).tagMap, {});
+    screen.unmount();
+  });
+});
 
 describe("KeepHomeScreen 빠른 추가", () => {
   test("+ 버튼이 시트를 열고 기본 Project는 현재 칩(전체는 미지정)", async () => {

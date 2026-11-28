@@ -43,10 +43,15 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
   /** 빠른 추가 태그 후보 (웹 자동완성 맵). 시트를 열 때와 등록 성공 뒤 다시 받는다 */
   const [tagMap, setTagMap] = useState<Record<string, string[]>>({});
 
+  const tagMapSeqRef = useRef(0);
   const reloadTagMap = useCallback(() => {
+    const seq = ++tagMapSeqRef.current;
+    const isCurrent = () => mountedRef.current && seq === tagMapSeqRef.current;
     getKeepTagCategoryMap()
-      .then((map) => { if (mountedRef.current) setTagMap(map); })
-      .catch((e: unknown) => { if (!isUnauthorizedError(e)) console.warn("[KeepHomeScreen] tag category map load failed", e); });
+      .then((map) => { if (isCurrent()) setTagMap(map); })
+      .catch((e: unknown) => {
+        if (isCurrent() && !isUnauthorizedError(e)) console.warn("[KeepHomeScreen] tag category map load failed", e);
+      });
   }, []);
 
   const seqRef = useRef(0);
@@ -68,7 +73,7 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; ++seqRef.current; ++optionsSeqRef.current; };
+    return () => { mountedRef.current = false; ++seqRef.current; ++optionsSeqRef.current; ++tagMapSeqRef.current; };
   }, []);
 
 
