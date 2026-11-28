@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -30,6 +31,11 @@ interface MonthStats {
   dreams: number;
   diaries: number;
 }
+
+type MonthStatsView =
+  | { ym: string; phase: "loading"; stats?: MonthStats }
+  | { ym: string; phase: "ready"; stats: MonthStats }
+  | { ym: string; phase: "error"; request: number; message: string; stats?: MonthStats };
 
 /**
  * 월별 JournalDay 목록에서 기록 일수·꿈·일기 카운트를 계산한다.
@@ -60,31 +66,51 @@ function calcMonthStats(monthDays: JournalDay[]): MonthStats {
 export function ProfileScreen() {
   const { user, logout, pushStatus, retryPush } = useAuth();
   const [loggingOut, setLoggingOut]     = useState(false);
-  const [statsLoading, setStatsLoading] = useState(true);
-  const [stats, setStats]               = useState<MonthStats>({ days: 0, dreams: 0, diaries: 0 });
-  const [statsError, setStatsError]     = useState<string | null>(null);
+  const [statsView, setStatsView] = useState<MonthStatsView>({ ym: currentYearMonth(), phase: "loading" });
+  const statsRequest = useRef(0);
+  const lastStats = useRef<{ ym: string; stats: MonthStats } | null>(null);
+  const requestedMonth = useRef<string | null>(null);
 
-  /** 이번 달 통계 로드 */
-  const loadStats = useCallback(async () => {
-    setStatsLoading(true);
-    setStatsError(null);
+  /** 조회 월과 표시를 함께 갱신하고, 월 경계를 넘긴 응답은 새 달의 조회로 이어 간다. */
+  const loadStats = useCallback(async function load(ym = currentYearMonth()): Promise<void> {
+    const request = ++statsRequest.current;
+    requestedMonth.current = ym;
+    if (lastStats.current?.ym !== ym) lastStats.current = null;
+    const previous = lastStats.current?.stats;
+    setStatsView({ ym, phase: "loading", stats: previous });
+    let next: MonthStatsView;
+    let unauthorized = false;
     try {
-      const ym  = currentYearMonth();
       const res = await getMonthlyJournalDays(ym);
-      setStats(calcMonthStats(res.rsltList ?? []));
+      if (request !== statsRequest.current) return;
+      next = { ym, phase: "ready", stats: calcMonthStats(res.rsltList ?? []) };
     } catch (e) {
-      if (!isUnauthorizedError(e)) console.error("[ProfileScreen] monthly stats load failed", e);
-      setStatsError(e instanceof Error ? e.message : "이번 달 통계를 불러오지 못했습니다.");
-    } finally {
-      setStatsLoading(false);
+      if (request !== statsRequest.current) return;
+      unauthorized = isUnauthorizedError(e);
+      if (!unauthorized) console.error("[ProfileScreen] monthly stats load failed", e);
+      if (unauthorized) lastStats.current = null;
+      next = { ym, phase: "error", request, stats: unauthorized ? undefined : previous,
+        message: e instanceof Error ? e.message : "이번 달 통계를 불러오지 못했습니다." };
     }
+    const activeMonth = currentYearMonth();
+    if (!unauthorized && activeMonth !== ym) return load(activeMonth);
+    if (next.phase === "ready") lastStats.current = { ym, stats: next.stats };
+    setStatsView(next);
   }, []);
 
-  // 최초 마운트 시 로드
-  useEffect(() => { void loadStats(); }, [loadStats]);
-
-  // 탭 포커스 시 재로드 (오늘 탭 저장 후 복귀 등)
-  useFocusEffect(useCallback(() => { void loadStats(); }, [loadStats]));
+  // 최초 진입과 탭 복귀에 조회한다. 전경 복귀는 달이 바뀐 경우에만 추가 조회한다.
+  useFocusEffect(useCallback(() => {
+    void loadStats();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") return;
+      const ym = currentYearMonth();
+      if (requestedMonth.current !== ym) void loadStats(ym);
+    });
+    return () => {
+      statsRequest.current++;
+      subscription.remove();
+    };
+  }, [loadStats]));
 
   function handleLogout() {
     Alert.alert("로그아웃", "정말 로그아웃 하시겠습니까?", [
@@ -106,8 +132,7 @@ export function ProfileScreen() {
     ]);
   }
 
-  const ym = currentYearMonth();
-  const [year, mo] = ym.split("-");
+  const [year, mo] = statsView.ym.split("-");
   const monthLabel = `${year}년 ${Number(mo)}월`;
 
   return (
@@ -142,33 +167,37 @@ export function ProfileScreen() {
         {/* 이번 달 통계 카드 */}
         <View style={styles.statsCard}>
           <Text style={styles.statsTitle}>{monthLabel} 기록</Text>
-          {statsLoading ? (
+          {statsView.phase === "loading" ? (
             <ActivityIndicator color={colors.accent} style={styles.statsLoading} />
-          ) : statsError != null ? (
+          ) : null}
+          {statsView.phase === "error" && (
             <View style={styles.statsError}>
-              <Text style={styles.statsErrorText}>{statsError}</Text>
+              <Text style={styles.statsErrorText}>{statsView.stats ? "통계 갱신 실패 · 이전 수치" : statsView.message}</Text>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => { void loadStats(); }}
+                onPress={() => {
+                  if (statsView.request === statsRequest.current) void loadStats();
+                }}
                 style={styles.statsRetryButton}
               >
                 <Text style={styles.statsRetryButtonText}>다시 시도</Text>
               </Pressable>
             </View>
-          ) : (
+          )}
+          {statsView.stats && (
             <View style={styles.statsRow}>
               <View style={styles.statItem}>
-                <Text style={styles.statValue}>{stats.days}</Text>
+                <Text style={styles.statValue}>{statsView.stats.days}</Text>
                 <Text style={styles.statLabel}>기록 일수</Text>
               </View>
               <View style={styles.statDivider} />
               <View style={styles.statItem}>
-                <Text style={[styles.statValue, styles.statValueDream]}>{stats.dreams}</Text>
+                <Text style={[styles.statValue, styles.statValueDream]}>{statsView.stats.dreams}</Text>
                 <Text style={styles.statLabel}>꿈 기록</Text>
               </View>
               <View style={styles.statDivider} />
               <View style={styles.statItem}>
-                <Text style={styles.statValue}>{stats.diaries}</Text>
+                <Text style={styles.statValue}>{statsView.stats.diaries}</Text>
                 <Text style={styles.statLabel}>일기</Text>
               </View>
             </View>

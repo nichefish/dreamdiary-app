@@ -13,15 +13,15 @@ const FIXTURE_NATIVE = { type: "android", data: "sample-native-token" };
 const FIXTURE_WINDOW = { localDate: "2001-10-24", slot: "MORNING" };
 
 /** 실제 TypeScript 모듈을 같은 realm에서 실행하고 네이티브·API 경계를 주입한다. */
-function load(relative, dependencies = {}, environment = {}) {
+function load(relative, dependencies = {}, environment = {}, DateCtor = Date) {
   const compiled = ts.transpileModule(fs.readFileSync(path.resolve(__dirname, relative), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
   }).outputText;
   const module = { exports: {} };
   const logs = [];
-  new Function("module", "exports", "require", "console", "process", compiled)(module, module.exports,
+  new Function("module", "exports", "require", "console", "process", "Date", compiled)(module, module.exports,
     (name) => { if (name in dependencies) return dependencies[name]; throw new Error("Unexpected dependency: " + name); },
-    { info: (...args) => logs.push(args), warn: (...args) => logs.push(args) }, { env: environment });
+    { info: (...args) => logs.push(args), warn: (...args) => logs.push(args), error: (...args) => logs.push(args) }, { env: environment }, DateCtor);
   return { api: module.exports, logs };
 }
 const registrationModule = load("../src/notifications/keepPushRegistration.ts");
@@ -316,7 +316,7 @@ function channelFlow({ platform = "android", setting, granted = true, failRegist
   const jsx = (type, props) => ({ type, props });
   const { api: { ProfileScreen } } = load("../src/screens/ProfileScreen.tsx", {
     "react/jsx-runtime": { jsx, jsxs: jsx },
-    react: { useState: (value) => [value, () => {}], useEffect() {}, useCallback: (fn) => fn },
+    react: { useState: (value) => [value, () => {}], useEffect() {}, useCallback: (fn) => fn, useRef: (value) => ({ current: value }) },
     "react-native": { ...native, StyleSheet: { create: (styles) => styles } },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
     "@react-navigation/native": { useFocusEffect() {} },
@@ -381,4 +381,182 @@ test("전체 권한 거부·등록 실패·iOS 흐름은 채널을 읽지 않고
     assert.ok(!h.labels().some((text) => /Keep 리마인드 알림이 꺼져 있습니다|표시 설정을 확인하지 못했습니다/.test(text)));
     assert.equal(Boolean(h.recheckButton()), state !== "ready");
   }
+});
+
+function profileStatsFlow(now = Date.now()) {
+  let focusEffect, focusCleanup, mountEffect, appStateChange;
+  class TestDate extends Date { constructor(...args) { super(...(args.length ? args : [now])); } }
+  let cursor = 0;
+  const state = [];
+  const refs = [];
+  const calls = [];
+  const jsx = (type, props) => ({ type, props });
+  const native = Object.fromEntries(["ActivityIndicator", "Pressable", "ScrollView", "Text", "View"].map((name) => [name, name]));
+  const { api: { ProfileScreen } } = load("../src/screens/ProfileScreen.tsx", {
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    react: {
+      useState(initial) {
+        const index = cursor++;
+        if (!(index in state)) state[index] = initial;
+        return [state[index], (next) => { state[index] = next; }];
+      },
+      useRef(initial) { const index = cursor++; return refs[index] ??= { current: initial }; },
+      useCallback: (fn) => fn,
+      useEffect(fn) { mountEffect = fn; },
+    },
+    "react-native": { ...native, StyleSheet: { create: (styles) => styles }, AppState: { addEventListener(_event, cb) {
+      appStateChange = cb;
+      return { remove() { if (appStateChange === cb) appStateChange = undefined; } };
+    } } },
+    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
+    "@react-navigation/native": { useFocusEffect(fn) { focusEffect = fn; } },
+    "../context/AuthContext": { useAuth: () => ({ user: null, pushStatus: {} }) },
+    "../api/journalDayApi": { getMonthlyJournalDays(month) {
+      let resolve, reject;
+      const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
+      calls.push({ month, resolve, reject });
+      return promise;
+    } },
+    "../theme/colors": { colors: {} },
+    "../types/journalDay": {
+      dayHasEntries: () => true, dreamEntriesFromDay: () => [],
+      chapterEntries: (chapter) => chapter.journalEntryList,
+    },
+    "../api/client": { isUnauthorizedError: (error) => error.status === 401 },
+    "../components/navigation/AppMenu": {},
+  }, {}, TestDate);
+  function nodes(tree) {
+    return !tree || typeof tree !== "object" ? [] : [tree, ...[tree.props?.children].flat(Infinity).flatMap(nodes)];
+  }
+  function render() { cursor = 0; return nodes(ProfileScreen()); }
+  return {
+    calls, render,
+    setTime(value) { now = value; },
+    foreground() { appStateChange?.("active"); },
+    monthLabel: () => render().find(({ type, props }) => type === "Text" && Array.isArray(props.children) && props.children.includes(" 기록"))?.props.children.join(""),
+    focus() { focusCleanup = focusEffect(); },
+    blur() { focusCleanup?.(); },
+    mount() { render(); mountEffect?.(); this.focus(); },
+    stats: () => render().filter(({ type, props }) => type === "Text" && typeof props.children === "number").map(({ props }) => props.children),
+    retryButton: () => render().find((node) => node.type === "Pressable" && nodes(node).some((child) => child.props.children === "다시 시도")),
+  };
+}
+
+const profileDiary = { rsltList: [{ journalChapterList: [{ journalEntryList: [{ contentType: "JOURNAL_DIARY" }] }] }] };
+
+test("내 정보 최초 포커스에서 한 번만 월간 통계를 조회하고 최신 포커스 결과를 보존한다", async () => {
+  const h = profileStatsFlow();
+  h.mount();
+  assert.equal(h.calls.length, 1);
+  h.blur();
+  h.focus();
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.calls[0].month, h.calls[1].month);
+  h.calls[1].resolve(profileDiary);
+  await flush();
+  assert.deepEqual(h.stats(), [1, 0, 1]);
+  h.calls[0].resolve({ rsltList: [] });
+  await flush();
+  assert.deepEqual(h.stats(), [1, 0, 1]);
+});
+
+test("떠난 포커스의 오류는 무시하고 현재 오류만 다시 시도할 수 있다", async () => {
+  const h = profileStatsFlow();
+  h.mount();
+  h.blur();
+  h.focus();
+  h.calls.at(-1).resolve(profileDiary);
+  await flush();
+  h.calls[0].reject(new Error("이전 오류"));
+  await flush();
+  assert.deepEqual(h.stats(), [1, 0, 1]);
+  assert.equal(h.retryButton(), undefined);
+  h.blur();
+  h.focus();
+  h.calls.at(-1).reject(new Error("현재 오류"));
+  await flush();
+  h.retryButton().props.onPress();
+  h.calls.at(-1).resolve({ rsltList: [] });
+  await flush();
+  assert.deepEqual(h.stats(), [0, 0, 0]);
+});
+
+test("통계 오류 버튼 연타는 한 번만 조회하고 새 오류는 다시 시도할 수 있다", async () => {
+  const h = profileStatsFlow(new Date(2026, 10, 15).getTime());
+  h.mount();
+  h.calls[0].reject(new Error("FIXTURE_FIRST_STATS_FAILURE")); await flush();
+  const first = h.retryButton().props.onPress;
+  first(); first();
+  assert.equal(h.calls.length, 2);
+  h.calls[1].reject(new Error("FIXTURE_RETRY_STATS_FAILURE")); await flush();
+  first();
+  assert.equal(h.calls.length, 2);
+  const second = h.retryButton().props.onPress;
+  second(); second();
+  assert.equal(h.calls.length, 3);
+  h.calls[2].resolve(profileDiary); await flush();
+  assert.deepEqual(h.stats(), [1, 0, 1]);
+});
+
+test("같은 달 통계는 탭 복귀와 임시 실패에도 이전 수치를 남기지만 401에는 비운다", async () => {
+  const h = profileStatsFlow(new Date(2026, 10, 15).getTime());
+  h.mount();
+  h.calls[0].resolve(profileDiary); await flush();
+  h.blur(); h.focus();
+  assert.deepEqual(h.stats(), [1, 0, 1]);
+  h.calls[1].reject(new Error("FIXTURE_STATS_REFRESH_FAILED")); await flush();
+  assert.deepEqual(h.stats(), [1, 0, 1]);
+  assert.ok(h.render().some(({ props }) => props.children === "통계 갱신 실패 · 이전 수치"));
+  h.retryButton().props.onPress();
+  h.calls[2].resolve({ rsltList: [] }); await flush();
+  assert.deepEqual(h.stats(), [0, 0, 0]);
+  h.blur(); h.focus();
+  h.calls[3].reject(Object.assign(new Error("FIXTURE_STATS_401"), { status: 401 })); await flush();
+  assert.deepEqual(h.stats(), []);
+  h.blur(); h.focus();
+  assert.deepEqual(h.stats(), []);
+});
+
+const fixtureBeforeMonth = new Date(2026, 10, 30, 23, 59, 55).getTime();
+const fixtureAfterMonth = new Date(2026, 11, 1, 0, 0, 5).getTime();
+
+test("DD-104: 월말을 넘긴 이전 달 응답은 새 달 수치로 표시하지 않는다", async () => {
+  const h = profileStatsFlow(fixtureBeforeMonth);
+  h.mount();
+  assert.equal(h.calls[0].month, "2026-11");
+  h.setTime(fixtureAfterMonth);
+  h.calls[0].resolve(profileDiary);
+  await flush();
+  assert.deepEqual(h.calls.map(({ month }) => month), ["2026-11", "2026-12"]);
+  assert.equal(h.monthLabel(), "2026년 12월 기록");
+  assert.deepEqual(h.stats(), []);
+  h.calls[1].resolve({ rsltList: [] });
+  await flush();
+  assert.deepEqual(h.stats(), [0, 0, 0]);
+});
+
+test("DD-104: 전경 복귀는 월 변경 때만 한 번 조회하며 새 달 실패와 재시도를 표시한다", async () => {
+  const h = profileStatsFlow(fixtureBeforeMonth);
+  h.mount();
+  h.foreground();
+  assert.equal(h.calls.length, 1);
+  h.calls[0].resolve(profileDiary);
+  await flush();
+  h.setTime(fixtureAfterMonth);
+  assert.equal(h.monthLabel(), "2026년 11월 기록");
+  h.foreground();
+  h.foreground();
+  assert.deepEqual(h.calls.map(({ month }) => month), ["2026-11", "2026-12"]);
+  h.calls[1].reject(Error("fixture month load failed"));
+  await flush();
+  assert.equal(h.monthLabel(), "2026년 12월 기록");
+  assert.deepEqual(h.stats(), []);
+  h.retryButton().props.onPress();
+  assert.equal(h.calls[2].month, "2026-12");
+  h.calls[2].resolve(profileDiary);
+  await flush();
+  assert.deepEqual(h.stats(), [1, 0, 1]);
+  h.blur();
+  h.foreground();
+  assert.equal(h.calls.length, 3);
 });
