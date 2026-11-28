@@ -154,6 +154,34 @@ describe("useEntryBulkTag :: 적용/Undo", () => {
     });
   });
 
+  it.each([
+    ["DIARY", "DREAM", "JOURNAL_DIARY"],
+    ["DREAM", "DIARY", "JOURNAL_DREAM"],
+  ])("보낸 %s 작업의 응답 전에 %s으로 바꿔도 원래 유형으로 되돌린다", async (from, to, contentType) => {
+    const deps = makeDeps();
+    deps.type.value = from;
+    const pairs = [{ entryId: 1, tagId: 12 }];
+    type BulkResponse = { data: { rsltObj: { changedPairs: typeof pairs } } };
+    let resolve!: (value: BulkResponse) => void;
+    vi.mocked(axios.post).mockReturnValueOnce(new Promise<BulkResponse>(done => { resolve = done; }))
+      .mockResolvedValueOnce({ data: { rsltObj: { changedLinkCount: 1 } } });
+    const bulk = useEntryBulkTag(deps as never);
+    bulk.toggleEntrySelection(1);
+    bulk.bulkTagInput.value = FIXTURE_TAG_SINGLE;
+    await bulk.addBulkTagFromInput();
+    const applying = bulk.applyBulkTag("ADD");
+    await vi.waitFor(() => expect(axios.post).toHaveBeenCalledWith("/api/journal/entries/tags/bulk", {
+      operation: "ADD", contentType, entryIds: [1], tagIds: [12],
+    }));
+    deps.type.value = to;
+    resolve({ data: { rsltObj: { changedPairs: pairs } } });
+    await applying;
+    await bulk.undoLastBulk();
+    expect(axios.post).toHaveBeenLastCalledWith("/api/journal/entries/tags/bulk/undo", {
+      operation: "ADD", contentType, pairs,
+    });
+  });
+
   it("undoLastBulk 는 마지막 작업의 pairs 를 undo POST 하고 상태를 비운다", async () => {
     const deps = makeDeps();
     vi.mocked(axios.post)

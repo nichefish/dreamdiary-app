@@ -194,11 +194,12 @@ export function useEntryBulkTag(deps: EntryBulkTagDeps) {
       .replace("{tags}", String(tagIdList.length));
     if (!await swalConfirm(confirmText, { action: "modify" })) return;
 
+    const contentType = type.value === "DREAM" ? "JOURNAL_DREAM" : "JOURNAL_DIARY";
     bulkActionInProgress.value = true;
     try {
       const res = await axios.post("/api/journal/entries/tags/bulk", {
         operation,
-        contentType: type.value === "DREAM" ? "JOURNAL_DREAM" : "JOURNAL_DIARY",
+        contentType,
         entryIds,
         tagIds: tagIdList,
       });
@@ -208,7 +209,7 @@ export function useEntryBulkTag(deps: EntryBulkTagDeps) {
       lastBulkAction.value = changedPairs.length > 0
         ? {
             operation,
-            contentType: type.value === "DREAM" ? "JOURNAL_DREAM" : "JOURNAL_DIARY",
+            contentType,
             pairs: changedPairs,
           }
         : null;
