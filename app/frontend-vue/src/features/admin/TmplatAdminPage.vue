@@ -137,7 +137,7 @@
 <script setup lang="ts">
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { swalConfirm, swalAlert } from "@/shared/utils/swal";
-import { onMounted, watch } from "vue";
+import { onMounted, onScopeDispose, watch } from "vue";
 import { isMetronicMenuEventTarget, reinitMetronicAfterDom } from "@/shared/utils/metronicReinit";
 import { useTmplatAdminStore, type TmplatRow } from "@/features/admin/stores/tmplat";
 import RichEditor from "@/shared/ui/editor/RichEditor.vue";
@@ -203,6 +203,8 @@ function onRowClick(event: MouseEvent, id: number): void {
   if (isMetronicMenuEventTarget(event.target)) return;
   openEdit(id);
 }
+
+onScopeDispose(store.closeModal);
 
 onMounted(async () => {
   await store.fetchList();

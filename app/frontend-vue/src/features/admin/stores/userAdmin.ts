@@ -353,40 +353,64 @@ export const useUserAdminStore = defineStore("userAdmin", () => {
     await fetchUsers(0);
   }
 
+  let detailIntent = 0;
+
   async function openDetail(id: number) {
-    if (!await assertAuthenticatedBeforeModal()) return;
-    detailOpen.value = true;
+    const intent = ++detailIntent;
     detailLoading.value = true;
     try {
+      if (!await assertAuthenticatedBeforeModal() || intent !== detailIntent) return;
+      detailOpen.value = true;
+      detail.value = null;
       const res = await apiGet<UserRow>(`/api/users/${id}`);
+      if (intent !== detailIntent) return;
       assertOk(res, t("user.admin.detail.load.failure"));
       detail.value = res.rsltObj ?? null;
+    } catch (error) {
+      if (intent === detailIntent) throw error;
     } finally {
-      detailLoading.value = false;
+      if (intent === detailIntent) detailLoading.value = false;
     }
   }
 
   function closeDetail() {
+    detailIntent++;
+    detailLoading.value = false;
     detailOpen.value = false;
     detail.value = null;
   }
 
+  /** 등록·수정 의도는 인증을 기다리기 전에 이전 폼 조회를 무효화한다. */
+  let formOpenIntent = 0;
+
   async function openCreate() {
-    if (!await assertAuthenticatedBeforeModal()) return;
-    form.value = emptyForm();
-    formOpen.value = true;
+    const intent = ++formOpenIntent;
+    try {
+      if (!await assertAuthenticatedBeforeModal() || intent !== formOpenIntent) return;
+      form.value = emptyForm();
+      formOpen.value = true;
+    } catch (error) {
+      if (intent === formOpenIntent) throw error;
+    }
   }
 
   async function openEdit(id: number) {
-    if (!await assertAuthenticatedBeforeModal()) return;
-    saving.value = false;
-    const res = await apiGet<UserRow>(`/api/users/${id}`);
-    assertOk(res, t("user.admin.detail.load.failure"));
-    form.value = normalizeForm(res.rsltObj ?? {});
-    formOpen.value = true;
+    const intent = ++formOpenIntent;
+    try {
+      if (!await assertAuthenticatedBeforeModal() || intent !== formOpenIntent) return;
+      saving.value = false;
+      const res = await apiGet<UserRow>(`/api/users/${id}`);
+      if (intent !== formOpenIntent) return;
+      assertOk(res, t("user.admin.detail.load.failure"));
+      form.value = normalizeForm(res.rsltObj ?? {});
+      formOpen.value = true;
+    } catch (error) {
+      if (intent === formOpenIntent) throw error;
+    }
   }
 
   function closeForm() {
+    formOpenIntent += 1;
     formOpen.value = false;
     form.value = emptyForm();
   }

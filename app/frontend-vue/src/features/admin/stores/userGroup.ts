@@ -93,20 +93,44 @@ export const useUserGroupStore = defineStore("userGroup", () => {
     }
   }
 
+  let editIntent = 0;
+
+  async function authenticateOpen(intent: number): Promise<boolean> {
+    try {
+      const authorized = await assertAuthenticatedBeforeModal();
+      if (intent !== editIntent) return false;
+      if (!authorized) detailLoading.value = false;
+      return authorized;
+    } catch (error) {
+      if (intent !== editIntent) return false;
+      detailLoading.value = false;
+      throw error;
+    }
+  }
+
   async function openCreate() {
-    if (!(await assertAuthenticatedBeforeModal())) return;
+    const intent = ++editIntent;
+    if (!await authenticateOpen(intent) || intent !== editIntent) return;
+    detailLoading.value = false;
     form.value = { ...EMPTY_FORM, permissionKeys: [], memberUsernames: [] };
     modalOpen.value = true;
-    if (!permissions.value.length) await fetchPermissions();
+    try {
+      if (!permissions.value.length) await fetchPermissions();
+    } catch (error) {
+      if (intent === editIntent) throw error;
+    }
   }
 
   async function openEdit(id: number) {
-    if (!(await assertAuthenticatedBeforeModal())) return;
+    const intent = ++editIntent;
+    if (!await authenticateOpen(intent) || intent !== editIntent) return;
     detailLoading.value = true;
     modalOpen.value = true;
     try {
       if (!permissions.value.length) await fetchPermissions();
+      if (intent !== editIntent) return;
       const res = await apiGet(`/api/user/groups/${id}`);
+      if (intent !== editIntent) return;
       const dto = (res.rsltObj ?? {}) as {
         id?: number; groupKey?: string; groupName?: string; description?: string;
         sortOrder?: number; useYn?: string; permissionKeys?: string[]; memberUsernames?: string[];
@@ -123,14 +147,18 @@ export const useUserGroupStore = defineStore("userGroup", () => {
         memberInput: "",
       };
     } catch {
-      modalOpen.value = false;
-      await swalAlert(t("common.result.failure"));
+      if (intent === editIntent) {
+        modalOpen.value = false;
+        await swalAlert(t("common.result.failure"));
+      }
     } finally {
-      detailLoading.value = false;
+      if (intent === editIntent) detailLoading.value = false;
     }
   }
 
   function closeModal() {
+    editIntent++;
+    detailLoading.value = false;
     modalOpen.value = false;
   }
 

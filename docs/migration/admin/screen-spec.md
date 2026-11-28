@@ -89,7 +89,7 @@
 **기능**:
 - 화면 설명은 `USER_GROUP` 메뉴의 `menuDescription`으로 breadcrumb 하단에 표시한다.
 - 사용자 그룹 목록 조회/검색/페이지네이션 → `GET /api/user/groups`
-- 그룹 상세(멤버십·부여 permission) → `GET /api/user/groups/{id}`
+- 그룹 상세(멤버십·부여 permission) → `GET /api/user/groups/{id}`. 등록·수정 폼의 인증, 상세와 로딩·실패는 최신 선택만 반영하며, 닫은 폼의 응답으로 다른 초안을 바꾸지 않는다.
 - 그룹 등록/수정/삭제 → `POST /api/user/groups`, `PUT /api/user/groups/{id}`, `DELETE /api/user/groups/{id}`
 - 권한 카탈로그 목록 → `GET /api/permissions`
 - 시스템 롤(`USER`/`MNGR`/`DEV`)과 직교하는 축이다. 그룹에 permission을 부여하면 멤버의 유효 권한(롤∪그룹 합집합)에 반영된다.
@@ -126,7 +126,7 @@
 - 분류 코드 등록은 저널 스레드·게시판과 동형인 뷰 툴바(`code-admin-view-toolbar`, `pe-5 mt-3 mb-1`)에 둔다. ASIDE·탭용 `mt-5` 빈 여백은 없다. 목록 카드는 `margin-top: 0`으로 툴바에 붙인다. 화면 설명은 `CODE_ADMIN` 메뉴의 `menuDescription`으로 breadcrumb 하단에 표시한다. 본문 상단 전용 새로고침 버튼은 두지 않는다.
 - 분류 목록·상세 아이템 관리 열의 ⋯ 컨텍스트 메뉴는 저널 일자·게시판 목록과 동일하게 Metronic `data-kt-menu` + `data-kt-menu-overflow="true"`를 쓴다. 메뉴 클릭은 행의 상세/아이템 수정 이동으로 전파하지 않으며, 분류·상세 목록 렌더 후 `reinitMetronicAfterDom()`으로 재바인딩한다. 트리거 `@click.stop` 금지(KTMenu body 위임); 행 클릭이 있으면 `isMetronicMenuEventTarget` 가드. **변경 전**: Bootstrap `strategy:fixed` 땜빵.
 - 분류 코드(code_group) 목록/등록/수정/삭제
-- 분류 코드별 상세 코드(code_item) 목록/등록/삭제
+- 분류 코드별 상세 코드(code_item) 목록/등록/삭제. 마지막으로 연 그룹의 제목·항목·로딩·오류만 상세에 표시한다. 새 그룹 조회 중에는 항목 편집과 순서 저장을 노출하지 않는다.
 - 상세 코드 정렬 순서 변경
 - 상세 코드 등록/수정 시 다국어 번역명을 `로케일 select + 번역명` 행으로 관리한다. `+` 버튼으로 행을 추가하고 `-` 버튼으로 제거하며, 저장 시 남아 있는 행 전체가 해당 코드의 번역을 교체한다(제거한 행의 번역은 삭제된다). 레이블·placeholder·안내는 현재 locale의 클라이언트 카탈로그를 사용하고, 번역이 없는 locale 은 한국어 `codeName` 을 fallback 으로 사용한다.
   - **변경 전**: 영문 전용 단일 입력(`codeNameEn`)이었고, 서버는 `locale='en'` 한 건만 저장했다. `saveI18n()`이 기존 번역을 전부 지운 뒤 en 만 다시 써서, en 이외 locale 행은 저장할 때마다 유실됐다. **변경 후**: DTO 계약이 `i18nNames: Map<locale, 번역명>`으로 일반화되어 어떤 locale 도 보존된다. 읽기 모델 `CodeLookupItem.i18nNames` 와 같은 모양이다.
@@ -150,6 +150,7 @@
 - 템플릿 등록 버튼은 코드 관리와 동형인 뷰 툴바(`tmplat-admin-view-toolbar`, `pe-5 mt-3 mb-1`)에 둔다. ASIDE·탭용 `mt-5` 빈 여백은 없다. 목록 카드는 `margin-top: 0`으로 툴바에 붙인다. 화면 설명은 `TMPLAT_ADMIN` 메뉴의 `menuDescription`으로 breadcrumb 하단에 표시한다.
 - 목록 열: 번호·제목·정렬·사용 여부·관리(⋯). ⋯ 컨텍스트 메뉴는 코드 관리와 동일하게 Metronic `data-kt-menu` + `data-kt-menu-overflow="true"`를 쓰고, 목록 렌더 후 `reinitMetronicAfterDom()`으로 재바인딩한다. 행 클릭은 수정 모달을 열되 `isMetronicMenuEventTarget` 로 메뉴 클릭을 가드한다.
 - 등록/수정 모달: `제목`(text) + `내용`(공용 `RichEditor`, height 320) + `정렬 순서`(number) + `사용 여부`(switch). 폼 전송은 `FormData`(@ModelAttribute 바인딩).
+- 신규·수정·닫기·화면 이탈은 이전 편집 조회를 끝낸다. 최신 수정 요청의 대상이 확인될 때만 그 폼을 열며, 현재 조회에 실패하면 기존 오류 안내를 표시한다.
 - 사용 여부(`useYn`)는 목록 노출용 플래그다. 에디터 소비 API는 `useYn=Y` 만 반환한다.
 - API: `GET/POST /api/tmplats`, `GET/POST/DELETE /api/tmplat/{id}`, `GET /api/tmplats/active`(에디터 소비용, 인증 사용자).
 
@@ -203,7 +204,7 @@
 - 목록 관리 열의 ⋯ 컨텍스트 메뉴는 저널 일자·게시판 목록과 동일하게 Metronic `data-kt-menu` + `data-kt-menu-overflow="true"`를 쓴다. 목록 렌더 후 `reinitMetronicAfterDom()`으로 재바인딩한다. 트리거 `@click.stop` 금지(KTMenu body 위임); 행 클릭이 있으면 `isMetronicMenuEventTarget` 가드. 본인 계정(isMe) 삭제는 disabled다. **변경 전**: Bootstrap `strategy:fixed` 땜빵(메뉴 관리와 동일하다는 주석은 사실이 아니었다).
 - 계정 목록 조회/검색/권한 필터
 - 목록의 계정 표시는 아바타 옆에 `아이디 (이름)` 한 줄로 표시한다. 이름은 기존과 같이 `userNm`, `nickname`, `-` 순으로 선택한다.
-- 계정 상세/등록/수정 (프로필·고용정보 서브폼 포함)
+- 계정 상세/등록/수정 (프로필·고용정보 서브폼 포함). 상세는 마지막으로 선택한 계정의 데이터·로딩·실패만 반영한다. 등록·수정 폼의 인증과 초기 조회는 마지막 선택에만 적용하며, 닫은 폼을 이전 응답으로 다시 열지 않는다.
 - 목록·상세의 잠금 상태는 `user_state.locked_yn`을 조회 DTO의 `lockedYn`으로 매핑한 서버 확정값을 사용한다.
 - 잠긴 계정의 상세에는 `잠금 해제` 버튼을 표시한다. Swal 확인을 취소하면 상태를 유지하고, 확인하면 `menu.admin.user_account` 권한으로 `POST /api/users/{id}/unlock`을 호출한다. 확인창부터 요청·결과 안내·갱신이 끝날 때까지 중복 해제를 막는다. 성공 안내 확인 뒤 현재 검색·권한 필터·페이지의 목록과 같은 계정의 열린 상세를 다시 조회하며, 요청 중 상세를 닫거나 다른 계정을 열면 이전 응답이 상세를 바꾸지 않는다. 실패하면 기존 상태와 서버 오류 안내를 유지한다.
 - 관리자 잠금 해제는 잠금 플래그와 실패 횟수·실패 집계 시작 시각·잠금 만료 시각을 초기화한다. 기존 해제 동작에 따라 최종 로그인 시각을 현재로 갱신하여 장기 미접속 판정도 해소한다. 비밀번호·비밀번호 초기화 요구·역할·허용 IP는 유지한다.
