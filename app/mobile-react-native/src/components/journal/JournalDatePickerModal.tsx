@@ -102,7 +102,7 @@ function weekdayColor(dow: number): string | undefined {
  * - 주: 아무 날이나 누르면 그 날이 속한 월요일 시작 주로 이동 (월~일 그리드, 선택 주 행 하이라이트)
  * - 월: 연·월 그리드에서 바로 선택
  * 달력 제목을 누르면 연·월 → 연도(12년 단위) 패널로 올라가 먼 날짜로 빠르게 이동한다.
- * 기록 있는 날은 월 단위 API(getMonthlyJournalDays)로 점 표시하며, 불러온 달은 컴포넌트 state에 캐시한다.
+ * 기록 있는 날은 월 단위 API(getMonthlyJournalDays)로 점 표시하며, 조회가 성공한 달은 컴포넌트 state에 캐시한다.
  */
 export function JournalDatePickerModal({ visible, mode, value, onSelect, onClose }: JournalDatePickerModalProps) {
   const insets = useSafeAreaInsets();
@@ -136,6 +136,7 @@ export function JournalDatePickerModal({ visible, mode, value, onSelect, onClose
     setErrorYms((prev) => ({ ...prev, [ym]: false }));
     try {
       const res = await getMonthlyJournalDays(ym);
+      if (res.rslt !== true) throw new Error("기록 표시 조회가 실패했습니다.");
       const dates = (res.rsltList ?? [])
         .filter(dayHasEntries)
         .map((day) => normalizeDateStr(String(day.stdrdDt).slice(0, 10)))
