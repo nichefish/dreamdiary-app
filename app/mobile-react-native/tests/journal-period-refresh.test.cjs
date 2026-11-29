@@ -130,3 +130,30 @@ test("DD-94: 확인한 기록 점은 실패 중 보존하고 성공한 빈 달�
   assert.equal(p.hasDot(), false);
   assert.equal(p.retry(), undefined);
 });
+
+test("DD-95: 날짜만 등록된 주는 일자 섹션을 보존하고 비어 있는 복사 버튼을 숨긴다", () => {
+  const h = fixture();
+  let days = [{ id: 1, stdrdDt: FIXTURE_DAY, journalChapterList: [] }];
+  let error = null, loading = false;
+  const { JournalWeeklyView } = load("components/journal/JournalWeeklyView.tsx", {
+    ...h.deps, "../../theme/colors": { colors: {} },
+    "../../hooks/useJournalWeek": { useJournalWeek: () => ({ days, loading, error, refreshing: false, hasAny: days.length > 0 }) },
+    "./JournalDatePickerModal": { JournalDatePickerModal: "Picker" },
+    "./JournalDaySection": { JournalDaySection: "Day" },
+    "./JournalPeriodTagCloudPanel": { JournalPeriodTagCloudPanel: "Tags" },
+    "./JournalPeriodThreadPanel": { JournalPeriodThreadPanel: "Threads" },
+    "./JournalCopyShareBar": { JournalCopyShareBar: "Export" },
+    "../../utils/journalCopy": load("utils/journalCopy.ts"),
+  });
+  const tree = () => nodes(h.render(() => JournalWeeklyView({ selectedDate: FIXTURE_DAY, setSelectedDate() {} })));
+  assert.equal(tree().filter((n) => n.type === "Day").length, 1);
+  assert.equal(tree().find((n) => n.type === "Export"), undefined);
+  days = [...days, { id: 2, stdrdDt: "2004-05-11", journalChapterList: [{ journalEntryList: [{ id: 3, content: "<p>가상 본문</p>" }] }] }];
+  assert.equal(tree().filter((n) => n.type === "Day").length, 2);
+  assert.match(tree().find((n) => n.type === "Export").props.buildText(), /가상 본문$/);
+  loading = true;
+  assert.equal(tree().find((n) => n.type === "Export"), undefined);
+  loading = false;
+  error = "가상 조회 오류";
+  assert.equal(tree().find((n) => n.type === "Export"), undefined);
+});

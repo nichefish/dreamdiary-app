@@ -37,6 +37,7 @@ export function JournalWeeklyView({ selectedDate, setSelectedDate, modeSelector 
   const weekStartDt = getWeekStartDateStr(selectedDate);
   const [pickerVisible, setPickerVisible] = useState(false);
   const { days, loading, refreshing, error, hasAny, load, onRefresh } = useJournalWeek(weekStartDt);
+  const copyEntries = !loading && error == null ? entriesOfDays(days) : [];
 
   const thisWeekStart = getWeekStartDateStr(toDateStr(new Date()));
   const atThisWeek = weekStartDt === thisWeekStart;
@@ -119,10 +120,10 @@ export function JournalWeeklyView({ selectedDate, setSelectedDate, modeSelector 
       <JournalPeriodTagCloudPanel period={{ weekStartDt }} title="이 주의 태그" />
       <JournalPeriodThreadPanel query={{ viewType: "WEEKLY", weekStartDt }} title="이 주의 스레드" />
 
-      {!loading && error == null && hasAny && (
+      {copyEntries.length > 0 && (
         <JournalCopyShareBar
           label="이 주 기록"
-          buildText={() => buildEntriesCopyText(entriesOfDays(days))}
+          buildText={() => buildEntriesCopyText(copyEntries)}
           shareTitle={`${rangeLabel} 기록`}
         />
       )}
