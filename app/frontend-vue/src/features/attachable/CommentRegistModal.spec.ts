@@ -6,8 +6,10 @@ import axios from "axios";
 import CommentRegistModal from "./CommentRegistModal.vue";
 import { useCommentModalStore, type CommentSavedTarget } from "./stores/commentModal";
 import { swalAjaxResult } from "@/shared/utils/swal";
+import { assertAuthenticatedBeforeModal } from "@/shared/auth/sessionPing";
 
-vi.mock("axios", () => ({ default: { post: vi.fn() } }));
+vi.mock("axios", () => ({ default: { post: vi.fn(), get: vi.fn() } }));
+vi.mock("@/shared/auth/sessionPing", () => ({ assertAuthenticatedBeforeModal: vi.fn().mockResolvedValue(true) }));
 vi.mock("bootstrap", () => ({ Modal: class { show() {} hide() {} } }));
 vi.mock("@/shared/ui/editor/RichEditor.vue", () => ({ default: { template: "<div />" } }));
 vi.mock("@/shared/i18n/stores/locale", () => ({ useLocaleStore: () => ({ t: (key: string) => key }) }));
@@ -26,7 +28,7 @@ describe("공통 댓글 저장", () => {
   let el: HTMLDivElement;
   const saved = vi.fn<[CommentSavedTarget], void>();
   beforeEach(() => {
-    setActivePinia(createPinia()); vi.clearAllMocks();
+    setActivePinia(createPinia()); vi.clearAllMocks(); vi.mocked(axios.get).mockReset();
     el = document.createElement("div"); document.body.appendChild(el);
     const store = useCommentModalStore();
     store.commentRefId = FIXTURE_POST_ID;
@@ -56,6 +58,58 @@ describe("공통 댓글 저장", () => {
     useCommentModalStore().commentRefId = 99;
     confirmSuccess(); await flushSave();
     expect(saved).toHaveBeenCalledWith({ refId: FIXTURE_POST_ID, refContentType: FIXTURE_BOARD_KEY });
+  });
+
+  it.each(["success", "failure", "before-auth"])("이전 댓글 조회는 새 댓글의 본문과 대상에 영향 주지 않는다 (%s)", async mode => {
+    const store = useCommentModalStore();
+    const FIXTURE_NEXT = 42;
+    const FIXTURE_STALE_DTO = { id: 21, refId: 35, refContentType: "JOURNAL_DREAM", content: "FIXTURE_OLD_COMMENT" };
+    let resolve!: (value: any) => void;
+    let reject!: (reason: Error) => void;
+    let auth!: (value: boolean) => void;
+    vi.mocked(axios.get).mockReturnValueOnce(new Promise((done, fail) => { resolve = done; reject = fail; }));
+    if (mode === "before-auth") vi.mocked(assertAuthenticatedBeforeModal).mockReturnValueOnce(new Promise(done => { auth = done; }));
+    const old = store.openCommentModify(FIXTURE_STALE_DTO.id);
+    await flushSave();
+    if (mode !== "before-auth") {
+      const close = el.querySelector<HTMLButtonElement>(".modal-header .btn-close")!;
+      close.click(); close.click(); await flushSave();
+    }
+    await store.openCommentRegist(FIXTURE_NEXT, "JOURNAL_DIARY");
+    store.commentContent = "FIXTURE_NEW_COMMENT";
+    await flushSave();
+    expect(store.commentRegistLoading).toBe(false);
+    el.querySelector(".modal")!.dispatchEvent(new Event("hidden.bs.modal"));
+    if (mode === "before-auth") auth(true);
+    if (mode === "failure") reject(new Error("FIXTURE_COMMENT_FETCH_FAILED"));
+    else resolve({ data: { rslt: true, rsltObj: FIXTURE_STALE_DTO } });
+    await old; await flushSave();
+    expect(store.commentId).toBeUndefined();
+    expect(store.commentRegistOpen).toBe(true);
+    expect(store.commentRefId).toBe(FIXTURE_NEXT);
+    expect(store.commentContent).toBe("FIXTURE_NEW_COMMENT");
+    if (mode === "before-auth") expect(axios.get).not.toHaveBeenCalled();
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  it("새 댓글 수정은 이전 완료로 로딩을 끄지 않고 새 상세를 채운다", async () => {
+    const store = useCommentModalStore();
+    let finishOld!: (value: any) => void;
+    let finishNew!: (value: any) => void;
+    vi.mocked(axios.get).mockImplementationOnce(() => new Promise(done => { finishOld = done; }))
+      .mockImplementationOnce(() => new Promise(done => { finishNew = done; }));
+    const old = store.openCommentModify(51); await flushSave();
+    const close = el.querySelector<HTMLButtonElement>(".modal-header .btn-close")!;
+    close.click(); close.click(); await flushSave();
+    const current = store.openCommentModify(52); await flushSave();
+    finishOld({ data: { rsltObj: { id: 51, refId: 61 } } });
+    await old; await flushSave();
+    expect(store.commentRegistLoading).toBe(true);
+    finishNew({ data: { rsltObj: { id: 52, refId: 62, content: "FIXTURE_CURRENT_EDIT" } } });
+    await current; await flushSave();
+    expect(store.commentRegistLoading).toBe(false);
+    expect(store.commentId).toBe(52);
+    expect(store.commentContent).toBe("FIXTURE_CURRENT_EDIT");
   });
 
   it("저장 실패 응답은 호스트 갱신을 요청하지 않는다", async () => {

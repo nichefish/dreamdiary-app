@@ -56,7 +56,7 @@
 
 <script setup lang="ts">
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
-import { ref, watch, onMounted } from "vue";
+import { ref, watch, onMounted, onBeforeUnmount } from "vue";
 import { Modal } from "bootstrap";
 import { useCommentModalStore } from "@/features/attachable/stores/commentModal";
 import {
@@ -73,9 +73,18 @@ let bsModal: InstanceType<typeof Modal> | null = null;
 onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value);
-    modalEl.value.addEventListener("hidden.bs.modal", () => {
-      commentStore.closeCommentList();
+    // Escape·배경 클릭의 닫기 의도는 전환 시작 시 반영한다.
+    modalEl.value.addEventListener("hide.bs.modal", () => {
+      if (commentStore.commentListOpen) commentStore.closeCommentList();
     });
+    // 전환 중 Bootstrap이 무시한 최신 열기·닫기 요청을 전환 완료 때 맞춘다.
+    modalEl.value.addEventListener("hidden.bs.modal", () => {
+      if (commentStore.commentListOpen) bsModal?.show();
+    });
+    modalEl.value.addEventListener("shown.bs.modal", () => {
+      if (!commentStore.commentListOpen) bsModal?.hide();
+    });
+    if (commentStore.commentListOpen) bsModal.show();
   }
 });
 
@@ -86,6 +95,8 @@ watch(
     else bsModal?.hide();
   }
 );
+
+onBeforeUnmount(() => commentStore.closeCommentList());
 
 function close() {
   commentStore.closeCommentList();

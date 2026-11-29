@@ -87,10 +87,16 @@ const { closeArmed, requestSafeClose, resetSafeClose } = useSafeModalClose(() =>
 onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value, { backdrop: "static", keyboard: false });
-    /* bootstrap 이벤트로 store 와 상태를 동기화한다 */
+    /* Bootstrap의 닫기 시작과 이전 전환 완료를 분리해 최신 댓글 창을 유지한다. */
+    modalEl.value.addEventListener("hide.bs.modal", () => {
+      if (commentStore.commentRegistOpen) commentStore.closeCommentRegist();
+    });
     modalEl.value.addEventListener("hidden.bs.modal", () => {
       resetSafeClose();
-      commentStore.closeCommentRegist();
+      if (commentStore.commentRegistOpen) bsModal?.show();
+    });
+    modalEl.value.addEventListener("shown.bs.modal", () => {
+      if (!commentStore.commentRegistOpen) bsModal?.hide();
     });
   }
 });

@@ -37,6 +37,20 @@ export const useCommentModalStore = defineStore("commentModal", () => {
   const commentRefContentType = ref<string>("");
   /** 댓글 내용 */
   const commentContent = ref<string>("");
+  const commentEditSession = ref(0);
+
+  async function authenticateCommentOpen(intent: number): Promise<boolean> {
+    try {
+      const authorized = await assertAuthenticatedBeforeModal();
+      if (intent !== commentEditSession.value) return false;
+      if (!authorized) commentRegistLoading.value = false;
+      return authorized;
+    } catch (error) {
+      if (intent !== commentEditSession.value) return false;
+      commentRegistLoading.value = false;
+      throw error;
+    }
+  }
 
   /**
    * 댓글 신규 등록 모달을 연다.
@@ -44,7 +58,9 @@ export const useCommentModalStore = defineStore("commentModal", () => {
    * @param refContentType - 참조 콘텐츠 타입
    */
   async function openCommentRegist(refId: number, refContentType: string): Promise<void> {
-    if (!await assertAuthenticatedBeforeModal()) return;
+    const intent = ++commentEditSession.value;
+    if (!await authenticateCommentOpen(intent) || intent !== commentEditSession.value) return;
+    commentRegistLoading.value = false;
     commentId.value = undefined;
     commentRefId.value = refId;
     commentRefContentType.value = refContentType;
@@ -57,12 +73,14 @@ export const useCommentModalStore = defineStore("commentModal", () => {
    * @param id - 수정할 댓글 번호
    */
   async function openCommentModify(id: number): Promise<void> {
-    if (!await assertAuthenticatedBeforeModal()) return;
+    const intent = ++commentEditSession.value;
+    if (!await authenticateCommentOpen(intent) || intent !== commentEditSession.value) return;
     commentRegistOpen.value = true;
     commentRegistLoading.value = true;
     commentContent.value = "";
     try {
       const res = await axios.get(`/api/comment/${id}`);
+      if (intent !== commentEditSession.value) return;
       const data = res.data?.rsltObj;
       if (!data) { commentRegistOpen.value = false; return; }
       commentId.value = Number(data.id);
@@ -70,14 +88,16 @@ export const useCommentModalStore = defineStore("commentModal", () => {
       commentRefContentType.value = String(data.refContentType ?? "");
       commentContent.value = String(data.content ?? "");
     } catch {
-      commentRegistOpen.value = false;
+      if (intent === commentEditSession.value) commentRegistOpen.value = false;
     } finally {
-      commentRegistLoading.value = false;
+      if (intent === commentEditSession.value) commentRegistLoading.value = false;
     }
   }
 
   /** 댓글 등록/수정 모달을 닫는다. */
   function closeCommentRegist(): void {
+    commentEditSession.value++;
+    commentRegistLoading.value = false;
     commentRegistOpen.value = false;
     commentContent.value = "";
   }
@@ -100,10 +120,19 @@ export const useCommentModalStore = defineStore("commentModal", () => {
   const commentListRefId = ref<number | string>(0);
   /** 댓글 목록 참조 콘텐츠 타입 */
   const commentListRefContentType = ref<string>("");
+  /** 인증 확인부터 목록 완료까지 최근 댓글 목록 열기만 상태를 소유한다. */
+  let commentListRequestToken = 0;
 
   /** 댓글 목록 모달을 연다. */
   async function openCommentList(refId: number | string, refContentType: string): Promise<void> {
-    if (!await assertAuthenticatedBeforeModal()) return;
+    const token = ++commentListRequestToken;
+    const isCurrent = () => token === commentListRequestToken;
+    try {
+      if (!await assertAuthenticatedBeforeModal() || !isCurrent()) return;
+    } catch (error: unknown) {
+      if (isCurrent()) throw error;
+      return;
+    }
     commentListOpen.value = true;
     commentListLoading.value = true;
     commentList.value = [];
@@ -113,19 +142,22 @@ export const useCommentModalStore = defineStore("commentModal", () => {
       const res = await axios.get("/api/comments", {
         params: { refId, refContentType },
       });
+      if (!isCurrent()) return;
       commentList.value = Array.isArray(res.data?.rsltList)
         ? (res.data.rsltList as CommentListItem[])
         : [];
     } catch {
-      commentList.value = [];
+      if (isCurrent()) commentList.value = [];
     } finally {
-      commentListLoading.value = false;
+      if (isCurrent()) commentListLoading.value = false;
     }
   }
 
-  /** 댓글 목록 모달을 닫는다. */
+  /** 댓글 목록을 닫고 대기 중인 인증과 조회를 무효화한다. */
   function closeCommentList(): void {
+    commentListRequestToken += 1;
     commentListOpen.value = false;
+    commentListLoading.value = false;
   }
 
   return {
