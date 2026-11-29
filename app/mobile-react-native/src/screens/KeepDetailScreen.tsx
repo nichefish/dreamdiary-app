@@ -75,7 +75,7 @@ export function KeepDetailScreen({ route, navigation }: Props) {
   const readBusyRef = useRef(false);
   const confirmation = useChangeConfirmation();
   /** 통합 화면의 임시 편집값 — 저장 뒤 상세를 다시 받으며 목록은 복귀 시 갱신한다. */
-  const edit = useKeepEdit({ onSaved: () => { void load(); }, onConflict: (fresh) => setDetail(fresh), isBusy: () => manageBusyRef.current, logTag: "KeepDetailScreen" });
+  const edit = useKeepEdit({ onSaved: () => { void load(); }, onConflict: (fresh) => setDetail(fresh), isBusy: () => manageBusyRef.current, logTag: "KeepDetailScreen", screenId: id });
   /** 수정 확인·삭제(2-4)는 다른 쓰기와 함께 실행하지 않으며 삭제는 임시 변경 중에도 잠근다. */
   const manageBusyRef = useRef(false);
   /** 삭제 성공 응답을 받은 화면의 목록 복귀만 나가기 잠금에서 승인한다. */
@@ -239,10 +239,11 @@ export function KeepDetailScreen({ route, navigation }: Props) {
     }
   }
 
-  function onRefresh() {
-    if (edit.savingRef.current || manageBusyRef.current || edit.loadingRef.current || bodyBusyRef.current) return;
+  /** 사용자 조회만 편집 보호를 거친다. 저장·취소 뒤의 의도된 재조회는 그대로 둔다. */
+  function reloadFromUser(showLoading = false) {
+    if (readBusyRef.current || edit.savingRef.current || manageBusyRef.current || edit.loadingRef.current || bodyBusyRef.current) return;
     if (edit.dirty || bodyPending) { Alert.alert("변경 내용 유지", "먼저 변경 내용을 저장하거나 취소한 뒤 새로 고쳐 주세요."); return; }
-    setRefreshing(true);
+    if (showLoading) setLoading(true);
     void load();
   }
 
@@ -297,12 +298,12 @@ export function KeepDetailScreen({ route, navigation }: Props) {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <ScrollView keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.container}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => reloadFromUser()} />}
       >
         {error != null ? (
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{error}</Text>
-            <Pressable accessibilityRole="button" onPress={() => { setLoading(true); void load(); }} style={styles.retryButton}>
+            <Pressable accessibilityRole="button" onPress={() => reloadFromUser(true)} style={styles.retryButton}>
               <Text style={styles.retryText}>다시 시도</Text>
             </Pressable>
           </View>
@@ -328,7 +329,14 @@ export function KeepDetailScreen({ route, navigation }: Props) {
               {item.updatedAt && item.updatedAt !== item.createdAt ? <Field label="수정"><Text style={styles.fieldText}>{formatKeepDateTime(item.updatedAt)}</Text></Field> : null}
             </View>
             {edit.loading ? <ActivityIndicator color={colors.accent} /> : null}
-            {edit.optionError ? <Text style={styles.footerNote}>{edit.optionError}</Text> : null}
+            {edit.optionError ? <View>
+              <Text style={styles.footerNote}>{edit.optionError}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Keep 선택지 다시 시도"
+                disabled={edit.optionsRetrying || edit.saving || edit.loading || manageBusy || loading || refreshing}
+                onPress={() => { if (!readBusyRef.current) void edit.retryOptions(); }} style={styles.retryButton}>
+                <Text style={styles.retryText}>{edit.optionsRetrying ? "선택지 확인 중…" : "선택지 다시 시도"}</Text>
+              </Pressable>
+            </View> : null}
             {inputError || edit.error || bodyError ? <Text style={styles.errorText}>{inputError || edit.error || bodyError}</Text> : null}
             {edit.dirty || bodyPending || bodyBusy || edit.saving ? <View style={styles.manageRow}>
               <Pressable accessibilityRole="button" accessibilityLabel="Keep 변경 저장" disabled={edit.saving || bodyBusy || manageBusy}

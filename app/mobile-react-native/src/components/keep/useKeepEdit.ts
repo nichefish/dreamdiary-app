@@ -9,14 +9,19 @@ import { keepChangedSince, keepEditFailureMessage, keepEditDraft, copyKeepEditDr
 import type { KeepQuickAddResult } from "../../utils/keepQuickAdd";
 import { keepDetailTags } from "../../utils/keepTags";
 
+const EDIT_OPTION_KEYS = ["project", "prefix", "tag"] as const;
+type EditOptionKey = typeof EDIT_OPTION_KEYS[number];
+
 /**
  * Keep 읽기·편집 통합 화면의 임시 값·저장 흐름. 목록 항목과 목록 ⋯ 수정은 같은 화면을 연다.
  * - 열기: 상세 응답(목록에서는 ID로 먼저 `GET /api/prospective/keep/{id}`)을 기준으로 삼고, 현재 태그를 정확히 읽을 수 없으면 열지 않는다.
- *   Project·말머리·태그 후보를 새로 받는다(실패하면 현재 값만).
+ *   Project·말머리·태그 후보를 새로 받는다(실패하면 현재 값만). 재시도는 실패한 후보만 갱신한다.
  * - 저장: ① 상세 재조회로 동시 수정 확인(updatedAt) → ② 수정 POST 한 번(보존 필드는 `toKeepEditFormData`) → ③ 중요가 바뀌었으면 IMPRTC 토글 →
  *   저장 뒤 `onSaved`(화면 재조회)·안내. 서버가 응답한 실패·보존 불가는 임시 값을 유지하고 메시지. 응답 없는 전송 오류는 임시 값을 해제하고 `onSaved`로 확인.
  */
-export function useKeepEdit({ onSaved, onConflict, isBusy, logTag }: {
+export function useKeepEdit({ onSaved, onConflict, isBusy, logTag, screenId }: {
+  /** 이 화면에서 현재 보고 있는 Keep ID. */
+  screenId?: number;
   /** 저장 뒤(또는 결과를 모를 때) 화면이 다시 읽을 것 */
   onSaved: (id: number) => void;
   /** 저장 직전 다른 곳에서 바뀐 것을 발견했을 때 최신 응답 */
@@ -34,18 +39,86 @@ export function useKeepEdit({ onSaved, onConflict, isBusy, logTag }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [optionError, setOptionError] = useState<string | null>(null);
+  const [optionsRetrying, setOptionsRetrying] = useState(false);
+  const optionSeqRef = useRef(0);
+  const optionsRetryRef = useRef(false);
+  const failedOptionsRef = useRef<EditOptionKey[]>([]);
+  const screenIdRef = useRef(screenId);
+  screenIdRef.current = screenId;
   const baseRef = useRef<KeepItem | null>(null);
   /** 이번 편집에서 직접 지정한 기한은 일시 자동 추출로 덮어쓰지 않는다. */
   const manualExpireRef = useRef(false);
   const savingRef = useRef(false);
   const loadingRef = useRef(false);
   const mountedRef = useRef(true);
-  useEffect(() => () => { mountedRef.current = false; }, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; ++optionSeqRef.current; };
+  }, []);
+
+  function clearOptionRetry() {
+    ++optionSeqRef.current;
+    optionsRetryRef.current = false;
+    setOptionsRetrying(false);
+  }
+
+  /** 후보는 각 종류가 성공할 때만 교체한다. 처음 열 때 실패한 후보에는 상세의 저장값을 넣는다. */
+  async function loadOptions(base: KeepItem, keys: readonly EditOptionKey[], initialLoad: boolean): Promise<boolean> {
+    const seq = ++optionSeqRef.current;
+    const [project, prefix, tag] = await Promise.allSettled([
+      keys.includes("project") ? getKeepProjects() : undefined,
+      keys.includes("prefix") ? getKeepPrefixOptions() : undefined,
+      keys.includes("tag") ? getKeepTagCategoryMap() : undefined
+    ]);
+    if (!mountedRef.current || seq !== optionSeqRef.current
+      || (screenIdRef.current != null && screenIdRef.current !== base.id)
+      || (!initialLoad && baseRef.current !== base)) return false;
+
+    const failed: EditOptionKey[] = [];
+    for (const [name, result] of [["project", project], ["prefix", prefix], ["tag", tag]] as const) {
+      if (result.status === "rejected" && !isUnauthorizedError(result.reason)) {
+        console.warn(`[${logTag}] edit ${name} options failed`, result.reason);
+        failed.push(name);
+      }
+    }
+    failedOptionsRef.current = failed;
+    setOptionError(failed.length ? "일부 선택지를 불러오지 못했습니다. 저장된 값은 유지합니다." : null);
+    if (project.status === "fulfilled" && project.value) setProjects(keepEditProjectOptions(project.value, base));
+    else if (initialLoad) setProjects(keepEditProjectOptions([], base));
+    if (prefix.status === "fulfilled" && prefix.value) setPrefixes(keepEditPrefixOptions(prefix.value, base));
+    else if (initialLoad) setPrefixes(keepEditPrefixOptions([], base));
+    if (tag.status === "fulfilled" && tag.value) setTagMap(tag.value);
+    else if (initialLoad) setTagMap({});
+    return true;
+  }
+
+  /** 상세와 초안 대신 실패한 선택지만 조회한다. */
+  async function retryOptions(): Promise<void> {
+    const base = baseRef.current;
+    const keys = failedOptionsRef.current;
+    if (!base || !keys.length || loadingRef.current || savingRef.current || optionsRetryRef.current || isBusy?.()) return;
+    if (screenIdRef.current != null && screenIdRef.current !== base.id) return;
+    optionsRetryRef.current = true;
+    setOptionsRetrying(true);
+    const task = loadOptions(base, keys, false);
+    const seq = optionSeqRef.current;
+    try {
+      await task;
+    } finally {
+      if (mountedRef.current && seq === optionSeqRef.current) {
+        optionsRetryRef.current = false;
+        setOptionsRetrying(false);
+      }
+    }
+  }
 
   /** 서버 상세를 기준으로 편집값·선택지를 준비한다. 화면이 ID로 읽은 상세를 전달하며 원문·태그 확인 불가는 편집을 차단한다. */
   async function initialize(base: KeepItem): Promise<void> {
     if (loadingRef.current || savingRef.current || isBusy?.()) return;
     loadingRef.current = true;
+    clearOptionRetry();
+    failedOptionsRef.current = [];
+    setOptionError(null);
     manualExpireRef.current = false;
     baseRef.current = null;
     setDraft(null); setInitial(null); baseRef.current = null; setError(null);
@@ -58,17 +131,8 @@ export function useKeepEdit({ onSaved, onConflict, isBusy, logTag }: {
         setError("현재 태그를 확인하지 못해 수정할 수 없습니다. 새로 고친 뒤 다시 시도하거나 웹에서 수정하세요.");
         return;
       }
-      const [projectRes, prefixRes, tagRes] = await Promise.allSettled([getKeepProjects(), getKeepPrefixOptions(), getKeepTagCategoryMap()]);
-      if (!mountedRef.current) return;
-      for (const [name, res] of [["project", projectRes], ["prefix", prefixRes], ["tag", tagRes]] as const) {
-        if (res.status === "rejected" && !isUnauthorizedError(res.reason)) console.warn(`[${logTag}] edit ${name} options failed`, res.reason);
-      }
-      const failedOptions = [projectRes, prefixRes, tagRes].some((res) => res.status === "rejected" && !isUnauthorizedError(res.reason));
-      setOptionError(failedOptions ? "일부 선택지를 불러오지 못했습니다. 저장된 값은 유지합니다. 새로 고친 뒤 다시 확인하세요." : null);
+      if (!await loadOptions(base, EDIT_OPTION_KEYS, true)) return;
       baseRef.current = base;
-      setProjects(keepEditProjectOptions(projectRes.status === "fulfilled" ? projectRes.value : [], base));
-      setPrefixes(keepEditPrefixOptions(prefixRes.status === "fulfilled" ? prefixRes.value : [], base));
-      setTagMap(tagRes.status === "fulfilled" ? tagRes.value : {});
       try {
         const next = keepEditDraft(base);
         setInitial(copyKeepEditDraft(next));
@@ -165,6 +229,7 @@ export function useKeepEdit({ onSaved, onConflict, isBusy, logTag }: {
   /** 취소는 기준값으로 복원한다. 서버 저장은 수행하지 않는다. */
   function reset() {
     if (savingRef.current || !initial) return;
+    if (optionsRetryRef.current) clearOptionRetry();
     manualExpireRef.current = false;
     setDraft(copyKeepEditDraft(initial));
     setError(null);
@@ -178,7 +243,7 @@ export function useKeepEdit({ onSaved, onConflict, isBusy, logTag }: {
   }
 
   return {
-    initialize, patch, reset, save, draft, initial, projects, prefixes, tagMap, error, optionError,
+    initialize, patch, reset, save, draft, initial, projects, prefixes, tagMap, error, optionError, retryOptions, optionsRetrying,
     loading, loadingRef, saving, savingRef, dirty: initial != null && draft != null && keepEditDraftChanged(initial, draft)
   };
 }

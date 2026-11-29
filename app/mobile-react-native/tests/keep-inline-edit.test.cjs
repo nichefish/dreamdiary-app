@@ -116,6 +116,71 @@ async function controller(overrides) {
   return { h, view, saved };
 }
 
+test("선택지 재시도는 실패 종류만 읽고 활성 입력 및 정상 후보를 그대로 둔다", async () => {
+  const pending = deferred();
+  let projectAttempts = 0, prefixAttempts = 0;
+  const h = harness({
+    getKeepProjects: async () => { if (++projectAttempts === 1) throw new Error("FIXTURE_PROJECT_FAILURE"); return FIXTURE_PROJECTS; },
+    getKeepPrefixOptions: async () => {
+      if (++prefixAttempts === 2) return pending.promise;
+      if (prefixAttempts < 3) throw new Error("FIXTURE_PREFIX_FAILURE");
+      return FIXTURE_PREFIXES;
+    },
+  });
+  const fn = h.load("screens/KeepDetailScreen.tsx").KeepDetailScreen;
+  const props = { route: { params: { id: FIXTURE_ID, item: FIXTURE_DETAIL } }, navigation: { goBack() {}, dispatch() {} } };
+  const nodes = () => [...walk(h.render(fn, props))];
+  const editor = () => nodes().find((n) => n.type?.name === "KeepInlineEditor").props;
+  const retry = () => nodes().find((n) => n.props?.accessibilityLabel === "Keep 선택지 다시 시도");
+  nodes(); h.effect(); await flush();
+  editor().onOpen("title"); await flush();
+  editor().onChange({ title: "FIXTURE_DRAFT_TITLE" });
+  const initialTagMap = editor().tagMap;
+  assert.ok(retry());
+  const press = retry().props.onPress;
+  press(); press(); await flush();
+  assert.equal(projectAttempts, 2);
+  assert.equal(prefixAttempts, 2);
+  assert.equal(retry().props.disabled, true);
+  pending.resolve(Promise.reject(new Error("FIXTURE_PREFIX_RETRY_FAILURE"))); await flush();
+  assert.equal(editor().active, "title");
+  assert.equal(editor().draft.title, "FIXTURE_DRAFT_TITLE");
+  assert.equal(editor().projects[0].id, FIXTURE_PROJECTS[0].id);
+  assert.equal(editor().tagMap, initialTagMap);
+  retry().props.onPress(); await flush();
+  assert.equal(projectAttempts, 2);
+  assert.equal(prefixAttempts, 3);
+  assert.equal(retry(), undefined);
+  assert.equal(editor().prefixes[0].id, FIXTURE_PREFIXES[0].id);
+  assert.equal(editor().draft.title, "FIXTURE_DRAFT_TITLE");
+  assert.deepEqual(h.calls.map((c) => c.name).sort(), [
+    "getKeepDetail","getKeepPrefixOptions","getKeepPrefixOptions","getKeepPrefixOptions",
+    "getKeepProjects","getKeepProjects","getKeepTagCategoryMap"
+  ].sort());
+});
+
+test("선택지 재시도 응답은 새 상세의 후보와 인증 오류에 영향을 주지 않는다", async () => {
+  const old = deferred();
+  let attempts = 0;
+  const { view, h } = await controller({
+    getKeepPrefixOptions: async () => {
+      if (++attempts === 1) throw new Error("FIXTURE_PREFIX_FAILURE");
+      if (attempts === 2) return old.promise;
+      if (attempts === 3) return FIXTURE_PREFIXES;
+      throw Object.assign(new Error("FIXTURE_AUTH"), { status: 401 });
+    },
+  });
+  const stale = view().retryOptions();
+  await view().initialize({ ...FIXTURE_DETAIL, id: FIXTURE_ID + 1 });
+  old.resolve([{ id: 999, name: "FIXTURE_STALE_PREFIX" }]); await stale;
+  assert.deepEqual(Array.from(view().prefixes, (row) => row.id), [FIXTURE_PREFIXES[0].id]);
+  await view().initialize({ ...FIXTURE_DETAIL, id: FIXTURE_ID + 2 });
+  assert.equal(view().optionError, null);
+  const before = h.calls.length;
+  await view().retryOptions();
+  assert.equal(h.calls.length, before);
+});
+
 const FIXTURE_CONFIRM_TITLE = "FIXTURE_CONFIRM_TITLE";
 const FIXTURE_CONFIRM_MESSAGE = "FIXTURE_CONFIRM_MESSAGE";
 
@@ -336,6 +401,71 @@ test("통합 화면은 변경 중 나가기 확인·저장/취소·새로고침 
   assert.equal(alert[0], "변경 내용 버리기");
   alert[2][1].onPress();
   assert.equal(dispatched[0], action);
+});
+
+for (const pendingBody of [false, true]) {
+  test(`실패한 Keep 조회의 재시도는 미저장 편집을 지우지 않는다 (본문 대기=${pendingBody})`, async () => {
+    let attempts = 0;
+    const h = harness({ getKeepDetail: async () => {
+      if (++attempts === 2) throw new Error("가상 새로고침 실패");
+      return FIXTURE_DETAIL;
+    } });
+    const fn = h.load("screens/KeepDetailScreen.tsx").KeepDetailScreen;
+    const props = { route: { params: { id: FIXTURE_ID, item: FIXTURE_DETAIL } }, navigation: { goBack() {}, dispatch() {} } };
+    const nodes = () => [...walk(h.render(fn, props))];
+    const editor = () => nodes().find((n) => n.type?.name === "KeepInlineEditor");
+    const button = (label) => nodes().find((n) => n.type === "Pressable" && n.props.children?.props?.children === label);
+    nodes(); h.effect(); await flush();
+    nodes().find((n) => n.type === "ScrollView").props.refreshControl.props.onRefresh();
+    await flush();
+    assert.ok(button("다시 시도"));
+    editor().props.onOpen(pendingBody ? "content" : "title");
+    await flush();
+    const FIXTURE_UNSAVED_TITLE = "가상 미저장 제목";
+    if (pendingBody) editor().props.onBodyPending(true);
+    else editor().props.onChange({ title: FIXTURE_UNSAVED_TITLE });
+    button("다시 시도").props.onPress();
+    await flush();
+    assert.equal(attempts, 2);
+    assert.equal(h.alerts.at(-1)[0], "변경 내용 유지");
+    assert.equal(editor().props.active, pendingBody ? "content" : "title");
+    assert.equal(editor().props.draft.title, pendingBody ? FIXTURE_TITLE : FIXTURE_UNSAVED_TITLE);
+    if (pendingBody) {
+      const snapshot = deferred();
+      const FIXTURE_UNSAVED_BODY = "<p>가상 미저장 본문</p>";
+      editor().props.bodyReader.current = () => snapshot.promise;
+      editor().props.onOpen("title");
+      const alertCount = h.alerts.length;
+      button("다시 시도").props.onPress();
+      assert.equal(attempts, 2);
+      assert.equal(h.alerts.length, alertCount);
+      assert.equal(editor().props.active, "content");
+      snapshot.resolve(FIXTURE_UNSAVED_BODY);
+      await flush();
+      assert.equal(editor().props.draft.content, FIXTURE_UNSAVED_BODY);
+    }
+    button("취소").props.onPress(); await flush();
+    assert.equal(attempts, 3);
+    assert.equal(editor().props.active, null);
+    assert.equal(editor().props.draft.title, FIXTURE_TITLE);
+  });
+}
+
+test("첫 Keep 조회가 실패해도 편집하지 않은 재시도는 최신 상세를 연다", async () => {
+  let attempts = 0;
+  const h = harness({ getKeepDetail: async () => {
+    if (++attempts === 1) throw new Error("가상 처음 조회 실패");
+    return FIXTURE_DETAIL;
+  } });
+  const fn = h.load("screens/KeepDetailScreen.tsx").KeepDetailScreen;
+  const props = { route: { params: { id: FIXTURE_ID } }, navigation: { goBack() {}, dispatch() {} } };
+  const nodes = () => [...walk(h.render(fn, props))];
+  nodes(); h.effect(); await flush();
+  const retry = nodes().find((n) => n.type === "Pressable" && n.props.children?.props?.children === "다시 시도");
+  retry.props.onPress(); await flush();
+  assert.equal(attempts, 2);
+  assert.equal(nodes().find((n) => n.type?.name === "KeepInlineEditor").props.draft.title, FIXTURE_TITLE);
+  assert.equal(h.alerts.length, 0);
 });
 
 test("목록 수정은 같은 통합 화면의 제목으로 들어가고 빠른 추가는 등록만 제공", () => {
