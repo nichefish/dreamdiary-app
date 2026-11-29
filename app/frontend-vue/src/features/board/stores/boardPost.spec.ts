@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import axios from "axios";
 import { useBoardPostStore } from "./boardPost";
+import { assertAuthenticatedBeforeModal } from "@/shared/auth/sessionPing";
+import { swalRequestError } from "@/shared/utils/swal";
 
 vi.mock("axios", () => ({
   default: {
@@ -85,6 +87,8 @@ describe("boardPost store 상세 표면", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
+    mockedGet.mockReset();
+    vi.mocked(assertAuthenticatedBeforeModal).mockReset().mockResolvedValue(true);
   });
 
   it("상세 조회는 경로 변수 URL을 쓰고 요청한 표면으로 연다", async () => {
@@ -108,6 +112,90 @@ describe("boardPost store 상세 표면", () => {
     expect(store.detailOpen).toBe(false);
     expect(store.detailSurface).toBeNull();
     expect(store.detailLoading).toBe(false);
+  });
+
+  it("최근 상세 열기만 인증을 통과해 활성 본문을 바꾼다", async () => {
+    const FIXTURE_OLD_ID = 17;
+    const FIXTURE_NEXT_ID = 22;
+    let finishOldAuth!: (allowed: boolean) => void;
+    const auth = vi.mocked(assertAuthenticatedBeforeModal);
+    auth.mockImplementationOnce(() => new Promise<boolean>((resolve) => { finishOldAuth = resolve; }));
+    mockedGet.mockResolvedValueOnce({ data: { rsltObj: { id: FIXTURE_NEXT_ID } } });
+    const store = useBoardPostStore();
+
+    const old = store.openDetailPage(FIXTURE_OLD_ID);
+    const latest = store.openDetailPage(FIXTURE_NEXT_ID);
+    expect(await latest).toBe(true);
+    finishOldAuth(true);
+    expect(await old).toBe(false);
+    expect(mockedGet.mock.calls.map(([url]) => url)).toEqual([`/api/board/posts/${FIXTURE_NEXT_ID}`]);
+    expect(store.detailModel?.id).toBe(FIXTURE_NEXT_ID);
+  });
+
+  it("페이지 닫기는 대기 중인 페이지를 무효화하고 빠른 보기를 유지한다", async () => {
+    const FIXTURE_PAGE_ID = 31;
+    const FIXTURE_MODAL_ID = 32;
+    let finishPageAuth!: (allowed: boolean) => void;
+    let finishModalAuth!: (allowed: boolean) => void;
+    const auth = vi.mocked(assertAuthenticatedBeforeModal);
+    auth.mockImplementationOnce(() => new Promise<boolean>((resolve) => { finishPageAuth = resolve; }))
+      .mockImplementationOnce(() => new Promise<boolean>((resolve) => { finishModalAuth = resolve; }));
+    mockedGet.mockResolvedValueOnce({ data: { rsltObj: { id: FIXTURE_MODAL_ID } } });
+    const store = useBoardPostStore();
+
+    const page = store.openDetailPage(FIXTURE_PAGE_ID);
+    store.closeDetailModal();
+    store.closeDetailPage();
+    const modal = store.openDetail(FIXTURE_MODAL_ID);
+    store.closeDetailPage();
+    finishPageAuth(true);
+    expect(await page).toBe(false);
+    finishModalAuth(true);
+    expect(await modal).toBe(true);
+    store.closeDetailPage();
+    expect(store.detailSurface).toBe("modal");
+    expect(store.detailModel?.id).toBe(FIXTURE_MODAL_ID);
+  });
+
+  it("이전 요청의 오류는 현재 상세나 오류 안내를 바꾸지 않는다", async () => {
+    const FIXTURE_OLD_ID = 41;
+    const FIXTURE_NEW_ID = 42;
+    let failOldGet!: (reason: Error) => void;
+    let markOldGetStarted!: () => void;
+    const oldGetStarted = new Promise<void>((resolve) => { markOldGetStarted = resolve; });
+    mockedGet.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      failOldGet = reject;
+      markOldGetStarted();
+    })).mockResolvedValueOnce({ data: { rsltObj: { id: FIXTURE_NEW_ID } } });
+    const store = useBoardPostStore();
+
+    const old = store.openDetail(FIXTURE_OLD_ID);
+    await oldGetStarted;
+    const latest = store.openDetail(FIXTURE_NEW_ID);
+    expect(await latest).toBe(true);
+    failOldGet(new Error("가상 이전 요청 오류"));
+    expect(await old).toBe(false);
+    expect(store.detailModel?.id).toBe(FIXTURE_NEW_ID);
+    expect(swalRequestError).not.toHaveBeenCalled();
+  });
+
+  it("다음 게시물의 권한 확인 동안 이전 본문과 동작 대상을 비운다", async () => {
+    const FIXTURE_OLD_ID = 51;
+    const FIXTURE_NEW_ID = 52;
+    mockedGet.mockResolvedValueOnce({ data: { rsltObj: { id: FIXTURE_OLD_ID } } })
+      .mockResolvedValueOnce({ data: { rsltObj: { id: FIXTURE_NEW_ID } } });
+    const store = useBoardPostStore();
+    expect(await store.openDetailPage(FIXTURE_OLD_ID)).toBe(true);
+    let finishAuth!: (allowed: boolean) => void;
+    vi.mocked(assertAuthenticatedBeforeModal)
+      .mockImplementationOnce(() => new Promise<boolean>((resolve) => { finishAuth = resolve; }));
+
+    const next = store.openDetailPage(FIXTURE_NEW_ID);
+    expect(store.detailModel).toBeNull();
+    expect(await store.refreshOpenDetail()).toBe(false);
+    finishAuth(true);
+    expect(await next).toBe(true);
+    expect(store.detailModel?.id).toBe(FIXTURE_NEW_ID);
   });
 
   it("같은 게시판에 재진입하면 보존된 페이지를 다시 조회한다", async () => {

@@ -62,7 +62,7 @@ onMounted(() => {
   bsModal = new Modal(modalEl.value);
   modalEl.value.addEventListener("hidden.bs.modal", () => {
     /* 사용자가 모달 자체를 숨긴 경우(ESC·backdrop 포함)에만 상세 상태를 정리한다. */
-    if (store.detailSurface === "modal") store.closeDetail();
+    if (store.detailSurface === "modal") store.closeDetailModal();
   });
   modalEl.value.addEventListener("shown.bs.modal", () => {
     /*
@@ -84,7 +84,7 @@ watch(isModalSurface, (isOpen) => {
  * store 가 이미 닫힌 상태(watch 미발화)여도 화면의 모달이 남지 않게 hide() 를 직접 호출한다.
  */
 function close(): void {
-  if (store.detailSurface === "modal" || !store.detailOpen) store.closeDetail();
+  store.closeDetailModal();
   bsModal?.hide();
 }
 </script>

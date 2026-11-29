@@ -148,6 +148,8 @@ export const useBoardPostStore = defineStore("boardPost", () => {
   const detailModel = ref<BoardPostDto | null>(null);
   /** 늦게 도착한 이전 상세 응답을 버리기 위한 요청 토큰 */
   let detailRequestToken = 0;
+  /** 인증 확인 중에도 페이지와 빠른 보기의 열기 의도를 구별한다. */
+  let pendingDetailSurface: BoardPostDetailSurface | null = null;
 
   // ---- 목록 액션 ----
 
@@ -435,15 +437,24 @@ export const useBoardPostStore = defineStore("boardPost", () => {
    * @return 현재 요청이 유효한 상세를 적용했으면 true
    */
   async function loadDetail(id: number, surface: BoardPostDetailSurface): Promise<boolean> {
-    if (!await assertAuthenticatedBeforeModal()) return false;
     const requestToken = ++detailRequestToken;
-    detailOpen.value = true;
-    detailSurface.value = surface;
-    detailLoading.value = true;
-    detailModel.value = null;
+    const isCurrent = () => requestToken === detailRequestToken;
+    pendingDetailSurface = surface;
+    // 새 게시물의 인증 확인 중에는 이전 게시물의 본문과 액션을 사용하지 않는다.
+    if (detailSurface.value !== surface && detailOpen.value) {
+      detailOpen.value = false;
+      detailSurface.value = null;
+      detailLoading.value = false;
+    }
+    if (detailModel.value?.id !== id || detailSurface.value !== surface) detailModel.value = null;
     try {
+      if (!await assertAuthenticatedBeforeModal() || !isCurrent()) return false;
+      detailOpen.value = true;
+      detailSurface.value = surface;
+      detailLoading.value = true;
+      detailModel.value = null;
       const res = await axios.get(`/api/board/posts/${id}`);
-      if (requestToken !== detailRequestToken) return false;
+      if (!isCurrent()) return false;
       const loaded: BoardPostDto | null = res.data?.rslt === false ? null : (res.data?.rsltObj ?? null);
       if (!loaded) {
         console.warn("[boardPost] loadDetail rejected empty detail", { id, surface });
@@ -454,12 +465,16 @@ export const useBoardPostStore = defineStore("boardPost", () => {
       detailModel.value = loaded;
       return true;
     } catch (e: unknown) {
+      if (!isCurrent()) return false;
       console.error("[boardPost] loadDetail failed", { id, surface }, e);
-      if (requestToken === detailRequestToken) closeDetail();
+      closeDetail();
       void swalRequestError(e, t("board.post.detail.load.failure"));
       return false;
     } finally {
-      if (requestToken === detailRequestToken) detailLoading.value = false;
+      if (isCurrent()) {
+        pendingDetailSurface = null;
+        detailLoading.value = false;
+      }
     }
   }
 
@@ -483,7 +498,7 @@ export const useBoardPostStore = defineStore("boardPost", () => {
   async function refreshOpenDetail(): Promise<boolean> {
     const id = detailModel.value?.id;
     const surface = detailSurface.value;
-    if (!detailOpen.value || id == null || !surface) return false;
+    if (pendingDetailSurface || !detailOpen.value || id == null || !surface) return false;
     return loadDetail(id, surface);
   }
 
@@ -503,9 +518,20 @@ export const useBoardPostStore = defineStore("boardPost", () => {
     await Promise.all(refreshes);
   }
 
+  /** 목록 진입에서는 활성 또는 대기 중인 페이지 상세만 닫는다. */
+  function closeDetailPage(): void {
+    if ((pendingDetailSurface ?? detailSurface.value) === "page") closeDetail();
+  }
+
+  /** 빠른 보기 닫기는 새 페이지 상세의 대기 중인 열기를 취소하지 않는다. */
+  function closeDetailModal(): void {
+    if ((pendingDetailSurface ?? detailSurface.value) === "modal") closeDetail();
+  }
+
   /** 활성 상세 표면을 닫고 진행 중인 이전 요청을 무효화한다. */
   function closeDetail() {
     detailRequestToken += 1;
+    pendingDetailSurface = null;
     detailOpen.value = false;
     detailSurface.value = null;
     detailLoading.value = false;
@@ -555,6 +581,8 @@ export const useBoardPostStore = defineStore("boardPost", () => {
     openDetailPage,
     refreshOpenDetail,
     refreshAfterComment,
+    closeDetailPage,
+    closeDetailModal,
     closeDetail,
   };
 });

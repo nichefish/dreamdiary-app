@@ -61,7 +61,7 @@ async function syncBoardRoute(): Promise<void> {
     return;
   }
 
-  if (store.detailOpen && store.detailSurface === "page") store.closeDetail();
+  store.closeDetailPage();
 }
 
 watch(
@@ -74,7 +74,8 @@ watch(
 
 /** 게시판 영역을 벗어나면 열린 상세·편집 상태가 다음 route 위에 남지 않도록 정리한다. */
 onBeforeUnmount(() => {
+  syncToken += 1;
   if (store.registOpen) store.closeRegist();
-  if (store.detailOpen) store.closeDetail();
+  store.closeDetail();
 });
 </script>
