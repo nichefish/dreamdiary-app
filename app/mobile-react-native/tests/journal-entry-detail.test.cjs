@@ -19,18 +19,30 @@ const FIXTURE_REFLECTIONS = [
 ];
 
 /** JSX 실제 출력과 복사 경로를 읽되 React Native·클립보드·요청 경계만 대체한다. */
-function renderDetail(entry) {
+function renderDetail(entry, getThreads) {
+  const states = [];
+  let index = 0;
+  let cleanup;
+  let mounted = false;
+  const refs = [];
+  let refIndex = 0;
+  const warnings = [];
   const cache = new Map();
   let copied;
   let shared;
   const jsx = (type, props) => ({ type, props });
   const stubs = new Map([
-    ["react", { useState: (value) => [value, () => {}], useEffect: (effect) => effect() }],
+    ["react", { useState(value) {
+      const i = index++;
+      if (!(i in states)) states[i] = value;
+      return [states[i], (next) => { states[i] = next; }];
+    }, useRef(value) { const i = refIndex++; return refs[i] ??= { current: value }; },
+    useEffect(effect) { if (!mounted) cleanup = effect(); } }],
     ["react/jsx-runtime", { jsx, jsxs: jsx }],
     ["react-native", { Pressable: "button", ScrollView: "scroll", StyleSheet: { create: (value) => value }, Text: "text", View: "view" }],
     ["react-native-safe-area-context", { SafeAreaView: "safe" }],
-    ["../api/journalThreadApi", { getJournalEntryThreads: () => { throw new Error("Unexpected request"); } }],
-    ["../api/client", {}],
+    ["../api/journalThreadApi", { getJournalEntryThreads: getThreads ?? (() => { throw new Error("Unexpected request"); }) }],
+    ["../api/client", { isUnauthorizedError: (error) => error.status === 401 }],
     ["../components/journal/JournalTagChips", { JournalTagChips: "tag-chips", JournalThreadChips: "thread-chips" }],
     ["../components/journal/JournalCopyShareBar", { copyTextToClipboard: (text) => { copied = text; }, shareText: (text) => { shared = text; } }]
   ]);
@@ -43,7 +55,7 @@ function renderDetail(entry) {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
     }).outputText;
     vm.runInNewContext(source, {
-      module, exports: module.exports,
+      module, exports: module.exports, console: { warn: (...args) => warnings.push(args) },
       require(name) {
         if (stubs.has(name)) return stubs.get(name);
         if (!name.startsWith(".")) throw new Error("Unexpected dependency: " + name);
@@ -53,14 +65,22 @@ function renderDetail(entry) {
     return module.exports;
   }
   const { EntryDetailScreen } = load(path.resolve(__dirname, "../src/screens/EntryDetailScreen.tsx"));
-  const result = EntryDetailScreen({ route: { params: { entry, isDream: true } }, navigation: {} });
+  function render() {
+    index = refIndex = 0;
+    const result = EntryDetailScreen({ route: { params: { entry, isDream: true, loadThreads: !!getThreads } }, navigation: {} });
+    mounted = true;
+    return flatten(result);
+  }
+  render();
   function flatten(node) {
     if (Array.isArray(node)) return node.flatMap(flatten);
     if (node && typeof node === "object" && node.props) return [node, ...flatten(node.props.children)];
     return [node];
   }
   return {
-    nodes: flatten(result),
+    get nodes() { return render(); },
+    warnings,
+    unmount() { cleanup?.(); },
     copyShare() {
       this.nodes.find((node) => node?.props?.accessibilityLabel === "엔트리 복사").props.onPress();
       this.nodes.find((node) => node?.props?.accessibilityLabel === "엔트리 공유·내보내기").props.onPress();
@@ -68,6 +88,37 @@ function renderDetail(entry) {
     }
   };
 }
+
+test("소속 스레드 실패는 진입 칩을 두고 실패한 조회만 다시 시도한다", async () => {
+  const replies = [];
+  const source = [{ threadId: 7, threadTitle: "FIXTURE_SOURCE_THREAD" }];
+  const rendered = renderDetail({ ...FIXTURE_ENTRY, threadList: source }, (id) =>
+    new Promise((resolve, reject) => replies.push({ id, resolve, reject })));
+  const chips = () => rendered.nodes.find((node) => node?.type === "thread-chips")?.props.threads;
+  const retry = () => rendered.nodes.find((node) => node?.props?.accessibilityLabel === "소속 스레드 다시 시도");
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  assert.equal(chips(), source);
+  replies[0].reject(new Error("FIXTURE_THREADS_FAILURE")); await flush();
+  assert.equal(chips(), source);
+  const button = retry();
+  assert.ok(button);
+  button.props.onPress(); button.props.onPress();
+  assert.deepEqual(replies.map(({ id }) => id), [101, 101]);
+  replies[1].resolve([]); await flush();
+  assert.equal(chips(), undefined);
+  assert.equal(retry(), undefined);
+  assert.ok(rendered.copyShare().copied.includes("샘플 엔트리 본문"));
+
+  for (const obsolete of [false, true]) {
+    const ignored = renderDetail({ ...FIXTURE_ENTRY, threadList: source }, () =>
+      new Promise((resolve, reject) => replies.push({ resolve, reject })));
+    if (obsolete) ignored.unmount();
+    replies.at(-1).reject(Object.assign(new Error("FIXTURE_IGNORED"), { status: obsolete ? 503 : 401 }));
+    await flush();
+    assert.equal(ignored.warnings.length, 0);
+    assert.equal(ignored.nodes.some((node) => node?.props?.accessibilityLabel === "소속 스레드 다시 시도"), false);
+  }
+});
 
 test("엔트리 본문과 태그 사이에 복수 해석을 응답 순서대로 읽기 전용 표시한다", () => {
   const { nodes } = renderDetail({ ...FIXTURE_ENTRY, reflectionList: FIXTURE_REFLECTIONS });

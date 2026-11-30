@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Pressable,
   ScrollView,
@@ -30,23 +30,48 @@ export function EntryDetailScreen({ route, navigation }: Props) {
   const entryTags = displayTagsOf(entry.tag);
   // 소속 스레드: 기본은 파라미터의 entry.threadList. 스레드 글 목록에서 들어오면(loadThreads) 서버에서 다시 읽는다
   // (스레드 소속 엔트리 API 응답에는 threadList 가 비어 오기 때문 — 그 전까지는 진입한 스레드만 보인다).
-  const [threadList, setThreadList] = useState<JournalThreadEntry[]>(entry.threadList ?? []);
+  const [membership, setMembership] = useState<{ id: number; list?: JournalThreadEntry[]; failed?: boolean } | null>(null);
+  const retryThreads = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!loadThreads || entry.id == null) return;
+    const id = entry.id;
     let alive = true;
-    getJournalEntryThreads(entry.id)
-      .then((list) => {
-        if (alive) setThreadList(list);
-      })
-      .catch((e) => {
-        if (!isUnauthorizedError(e)) console.warn("[EntryDetailScreen] entry threads load failed", { entryId: entry.id }, e);
-      });
+    let pending = false;
+    let failed = false;
+    setMembership(null);
+    async function readMembership() {
+      if (!alive || pending) return;
+      pending = true;
+      try {
+        const list = await getJournalEntryThreads(id);
+        if (!alive) return;
+        failed = false;
+        setMembership({ id, list });
+      } catch (e) {
+        if (!alive) return;
+        failed = !isUnauthorizedError(e);
+        if (!failed) {
+          setMembership(null);
+          return;
+        }
+        console.warn("[EntryDetailScreen] entry threads load failed", httpLogContext(e));
+        setMembership({ id, failed });
+      } finally {
+        pending = false;
+      }
+    }
+    retryThreads.current = () => { if (failed) void readMembership(); };
+    void readMembership();
     return () => {
       alive = false;
+      retryThreads.current = null;
     };
   }, [entry.id, loadThreads]);
+  const currentMembership = loadThreads && membership?.id === entry.id ? membership : null;
+  const threadList = currentMembership?.list ?? entry.threadList ?? [];
+  const threadsFailed = currentMembership?.failed === true;
   const hasThreads = threadList.some((t) => t != null && !!t.threadTitle?.trim());
-  const hasMeta = entryTags.length > 0 || hasThreads || dayTags.length > 0;
+  const hasMeta = entryTags.length > 0 || hasThreads || threadsFailed || dayTags.length > 0;
   const body = htmlToPlainText(entry.content);
   const reflections = (entry.reflectionList ?? []).filter((reflection) => reflection != null);
   const typeLabel = CONTENT_TYPE_LABELS[entry.contentType] ?? entry.contentType;
@@ -142,10 +167,15 @@ export function EntryDetailScreen({ route, navigation }: Props) {
                 <JournalTagChips tags={entryTags} variant={isDream ? "dream" : "diary"} />
               </View>
             )}
-            {hasThreads && (
+            {(hasThreads || threadsFailed) && (
               <View style={styles.metaRow}>
                 <Text style={[styles.metaLabel, isDream && styles.metaLabelDream]}>스레드</Text>
-                <JournalThreadChips threads={threadList} />
+                {hasThreads && <JournalThreadChips threads={threadList} />}
+                {threadsFailed && (
+                  <Pressable accessibilityRole="button" accessibilityLabel="소속 스레드 다시 시도" onPress={() => retryThreads.current?.()}>
+                    <Text style={[styles.metaLabel, isDream && styles.metaLabelDream]}>소속 스레드를 불러오지 못했습니다 · 다시 시도</Text>
+                  </Pressable>
+                )}
               </View>
             )}
             {dayTags.length > 0 && (
