@@ -136,17 +136,20 @@ export function queryRangeForMonth(anchor: Date): ScheduleQueryRange {
 }
 
 function readFilter(): ScheduleFilter {
-  const raw = window.localStorage.getItem(FILTER_STORAGE_KEY);
-  if (!raw) return { ...DEFAULT_FILTER };
   try {
-    return { ...DEFAULT_FILTER, ...JSON.parse(raw) };
+    const raw = window.localStorage.getItem(FILTER_STORAGE_KEY);
+    return raw ? { ...DEFAULT_FILTER, ...JSON.parse(raw) } : { ...DEFAULT_FILTER };
   } catch {
     return { ...DEFAULT_FILTER };
   }
 }
 
 function writeFilter(filter: ScheduleFilter) {
-  window.localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(filter));
+  try {
+    window.localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(filter));
+  } catch {
+    // 현재 선택은 저장소 쓰기와 독립적으로 동작한다.
+  }
 }
 
 export const useScheduleStore = defineStore("schedule", () => {

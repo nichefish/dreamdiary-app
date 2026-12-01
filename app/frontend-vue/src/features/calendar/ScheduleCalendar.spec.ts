@@ -6,6 +6,7 @@ import { createPinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ScheduleCalendar from "./ScheduleCalendar.vue";
 import { useScheduleStore } from "./stores/schedule";
+import { useScheduleAsideStore } from "./stores/scheduleAside";
 import { apiGet, apiPost, getObj, getPage, unwrapOk } from "@/shared/api/client";
 import { swalAlert, swalConfirm } from "@/shared/utils/swal";
 import { bindSingleDatePicker } from "@/shared/utils/flatpickrSingleDate";
@@ -34,6 +35,54 @@ vi.mock("@fullcalendar/interaction", () => ({ default: {} }));
 const fixtureRouter = vi.hoisted(() => ({ query: {} as Record<string, string>, replace: vi.fn() }));
 vi.mock("vue-router", () => ({ useRoute: () => fixtureRouter, useRouter: () => ({ replace: fixtureRouter.replace }) }));
 vi.mock("@/shared/i18n/stores/locale", () => ({ useLocaleStore: () => ({ t: (key: string) => key }) }));
+
+describe("일정 사이드바 저장소", () => {
+  it("저장소가 정상일 때는 기존 키의 접힘을 복원하고 서버 렌더는 기본 펼침이다", () => {
+    window.localStorage.setItem("schedule_aside_visible", "false");
+    const browser = useScheduleAsideStore(createPinia());
+    expect(browser.visible).toBe(false);
+    browser.show();
+    expect(window.localStorage.getItem("schedule_aside_visible")).toBe("true");
+    const savedWindow = window;
+    vi.stubGlobal("window", undefined);
+    try { expect(useScheduleAsideStore(createPinia()).visible).toBe(true); }
+    finally {
+      vi.unstubAllGlobals();
+      savedWindow.localStorage.removeItem("schedule_aside_visible");
+    }
+  });
+
+  it.each(["access", "getItem", "setItem"])("저장소 실패가 달력과 사이드바 조작을 막지 않는다: %s", async (mode) => {
+    const original = window.localStorage;
+    original.clear();
+    if (mode === "access") vi.spyOn(window, "localStorage", "get").mockImplementation(() => { throw new Error("FIXTURE_ACCESS"); });
+    else vi.spyOn(original, mode as "getItem" | "setItem").mockImplementation(() => { throw new Error("FIXTURE_STORAGE"); });
+    vi.mocked(apiGet).mockResolvedValue({ rslt: true });
+    const pinia = createPinia();
+    const app = createApp(ScheduleCalendar).use(pinia);
+    const view = document.createElement("div");
+    try {
+      app.mount(view);
+      expect(view.querySelector(".schedule-calendar-page__aside")).not.toBeNull();
+      const store = useScheduleStore(pinia);
+      expect(store.filter.myPaprChk).toBe(false);
+      const filter = view.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+      filter.checked = true;
+      filter.dispatchEvent(new Event("change", { bubbles: true }));
+      await nextTick();
+      expect(store.filter.myPaprChk).toBe(true);
+      view.querySelector<HTMLButtonElement>('button[title="schedule.aside.close"]')!.click();
+      await nextTick();
+      expect(view.querySelector(".schedule-calendar-page__aside")).toBeNull();
+      view.querySelector<HTMLButtonElement>('button[title="schedule.aside.open"]')!.click();
+      await nextTick();
+      expect(view.querySelector(".schedule-calendar-page__aside")).not.toBeNull();
+    } finally {
+      if (view.firstChild) app.unmount();
+      vi.restoreAllMocks();
+    }
+  });
+});
 
 function page(title: string, number: number, size: number, totalPages: number, totalElements: number) {
   return { content: [{ id: 1, scheduleCd: "INDT", title, bgnDt: "2026-06-05", privateYn: "N" as const }],
