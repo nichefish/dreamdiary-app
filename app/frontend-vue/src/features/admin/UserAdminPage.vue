@@ -107,9 +107,9 @@ onMounted(async () => {
   await Promise.all([store.fetchBootstrap(), store.fetchUsers(0)]);
   /*
    * 승인 대기 건수 배지는 어느 탭에 있든 보여야 하므로 진입 시 함께 조회한다.
-   * 승인 탭 자체는 UserSignupApprovalList 가 마운트될 때 다시 조회한다.
+   * 승인 탭은 마운트 시 이미 조회하므로 직접 진입에서도 조회를 중복하지 않는다.
    */
-  void signupStore.fetchApprovalList();
+  if (activeTab.value !== "signup") void signupStore.ensureApprovalList();
   const id = Number(route.query.id);
   if (!Number.isFinite(id) || id <= 0) return;
   if (route.query.mode === "edit") await openEdit(id);
@@ -118,7 +118,7 @@ onMounted(async () => {
 
 /** 계정 탭으로 돌아올 때 승인 처리 결과가 배지에 반영되도록 건수를 갱신한다. */
 watch(activeTab, (tab) => {
-  if (tab === "accounts") void signupStore.fetchApprovalList();
+  if (tab === "accounts") void signupStore.ensureApprovalList();
 });
 
 /**

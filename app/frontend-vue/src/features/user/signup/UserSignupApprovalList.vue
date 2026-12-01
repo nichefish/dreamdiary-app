@@ -95,7 +95,7 @@ const store = useUserSignupStore();
 const { t } = useLocaleStore();
 
 onMounted(() => {
-  void store.fetchApprovalList();
+  void store.ensureApprovalList();
 });
 
 /** 상태별 뱃지 CSS 클래스 */

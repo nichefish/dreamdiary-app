@@ -239,7 +239,7 @@
 **Vue view**: `app/frontend-vue/src/features/user/signup/UserSignupApprovalList.vue`  
 **스토어**: `features/user/stores/userSignup.ts`
 
-**계정 관리 탭으로 흡수**: 이 화면은 독립 메뉴/화면이 아니라 **계정 관리(`/admin/users`)의 `계정 신청 승인` 탭**으로 표시한다. 컴포넌트 자체는 그대로 두고 `UserAdminPage` 가 탭 본문으로 마운트한다.
+**계정 관리 탭으로 흡수**: 이 화면은 독립 메뉴/화면이 아니라 **계정 관리(`/admin/users`)의 `계정 신청 승인` 탭**으로 표시한다. 컴포넌트 자체는 그대로 두고 `UserAdminPage` 가 탭 본문으로 마운트한다. 배지와 탭의 동시 조회는 한 요청을 공유한다. 최신 유효 조회만 대기·최근 목록을 반영하며, 승인·반려 성공 시 처리 이전 조회로 돌아가지 않는다.
 - 탭 상태는 `AdminPage` 와 동일하게 `?tab=` query 로 유지한다(`accounts` 기본 / `signup`).
 - **스토어는 합치지 않는다.** 계정 관리(`/api/users`)와 신청 승인(신청 API)은 데이터 원천이 완전히 분리돼 있어, 화면만 탭으로 묶고 `userAdmin`·`userSignup` 스토어는 각자 유지한다.
 - 탭 라벨에 **승인 대기 건수 배지**를 표시한다. 메뉴가 분리돼 있을 때는 대기 건수가 눈에 띄었으나 탭 안으로 들어가면 묻히므로, 어느 탭에 있든 보이도록 화면 진입 시 신청 목록을 함께 조회하고 계정 탭으로 돌아올 때 갱신한다(승인·반려 결과 반영).
@@ -254,3 +254,4 @@
 - 승인관리 목록 조회 실패(`store.listError` / `user.signup.approval.list.load.failure`)는 정상 빈 목록과 구분하며, 실패 시 직전 성공 목록을 유지한다.
 - 신청 승인 → `POST /api/user/signup-requests/{id}/approval`
 - 신청 반려 → `POST /api/user/signup-requests/{id}/rejection`
+- 승인·반려의 통신 실패로 결과를 확인하지 못하면 직전 목록·상태를 그대로 표시하고 조회로 확인하도록 안내한다. 요청을 자동 재전송하지 않으며 인증 만료는 공통 처리한다.
