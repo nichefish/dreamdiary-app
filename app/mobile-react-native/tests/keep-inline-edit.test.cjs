@@ -533,6 +533,140 @@ test("직접 지정·빈 기한은 일시 변경에서 보존하고 취소·초�
   assert.equal(c.view().draft.expireDt, "2001-10-30");
 });
 const FIXTURE_HTML = '<p>가상 <strong>강조</strong></p><ul><li>샘플 항목</li></ul><p><a href="https://example.invalid">샘플 링크</a><img src="/sample.png"></p><table><tr><td>가상 표</td></tr></table>';
+
+for (const FIXTURE_CONTENT of ["", FIXTURE_HTML]) test("본문 초기화는 입력을 잠그되 HTML 응답 통신을 유지한다: " + (FIXTURE_CONTENT ? "HTML" : "빈 본문"), async () => {
+  const h = harness();
+  const fn = h.load("components/keep/KeepRichEditor.tsx").KeepRichEditor;
+  const reader = { current: null }, errors = [];
+  const props = { value: FIXTURE_CONTENT, reader, onChange() {}, onError: (message) => errors.push(message) };
+  const render = () => h.render(fn, props);
+  const tree = render();
+  const editor = [...walk(tree)].find((n) => n.type === "RichEditor");
+  // Pell 1.10.0의 postHtml 응답은 contentEditable=true인 동안만 전송된다.
+  let enabled = !editor.props.disabled;
+  editor.props.ref.current = {
+    getContentHtml: async () => { if (!enabled) throw new Error("FIXTURE_DISABLED_BRIDGE_TIMEOUT"); return FIXTURE_CONTENT; },
+    sendAction(type, action, data) { if (action === "setDisable") enabled = !data; }, blurContentEditor() {}
+  };
+  h.effect();
+  await editor.props.editorInitializedCallback(); await flush();
+  assert.deepEqual(errors, []);
+  assert.equal(tree.props.pointerEvents, "none");
+  assert.equal(render().props.pointerEvents, "auto");
+  assert.equal(await reader.current(), FIXTURE_CONTENT);
+  h.unmount();
+});
+
+test("최신 HTML 확인은 포커스를 해제하고 응답 통신을 유지하며 확인 동안 서식 조작을 잠근다", async () => {
+  const h = harness(), pending = deferred();
+  const fn = h.load("components/keep/KeepRichEditor.tsx").KeepRichEditor;
+  const reader = { current: null }, actions = [];
+  const props = { value: FIXTURE_HTML, reader, onChange() {}, onError() {} };
+  const render = () => h.render(fn, props);
+  const tree = render(), editor = [...walk(tree)].find((n) => n.type === "RichEditor");
+  let enabled = true, reads = 0;
+  editor.props.ref.current = {
+    getContentHtml: async () => { actions.push("read"); if (!enabled) throw new Error("FIXTURE_DISABLED_BRIDGE_TIMEOUT"); return ++reads === 1 ? FIXTURE_HTML : pending.promise; },
+    sendAction(type, action, data) { actions.push(action); if (action === "setDisable") enabled = !data; },
+    blurContentEditor() { actions.push("blur"); }
+  };
+  h.effect(); await editor.props.editorInitializedCallback(); await flush();
+  actions.length = 0;
+  const firstRead = reader.current(), secondRead = reader.current();
+  void firstRead.catch(() => {}); void secondRead.catch(() => {});
+  const locked = render();
+  assert.equal(locked.props.pointerEvents, "none");
+  const bold = [...walk(locked)].find((n) => n.props.accessibilityLabel === "본문 굵게");
+  assert.equal(bold.props.disabled, true); bold.props.onPress();
+  assert.deepEqual(actions, ["blur", "read"]);
+  pending.resolve(FIXTURE_HTML);
+  assert.equal(await firstRead, FIXTURE_HTML); assert.equal(await secondRead, FIXTURE_HTML);
+  assert.equal(reads, 2);
+  assert.equal(render().props.pointerEvents, "auto");
+  h.unmount();
+});
+
+test("저장 잠금은 열린 본문 에디터를 유지하고 입력과 접기만 잠근다", () => {
+  const h = harness();
+  const fn = h.load("components/keep/KeepInlineEditor.tsx").KeepInlineEditor;
+  const { keepEditDraft } = h.load("utils/keepEdit.ts");
+  const item = { ...FIXTURE_DETAIL, content: FIXTURE_HTML };
+  const props = { item, draft: keepEditDraft(item), projects: [], prefixes: [], tagMap: {},
+    active: "content", disabled: true, onOpen() {}, onChange() {} };
+  const tree = h.render(fn, props);
+  const row = [...walk(tree)].find((n) => n.props.field === "content");
+  const panel = h.render(row.type, row.props);
+  const rich = [...walk(panel)].find((n) => n.type?.name === "KeepRichEditor");
+  assert.ok(rich); assert.equal(rich.props.value, FIXTURE_HTML); assert.equal(rich.props.disabled, true);
+  assert.equal([...walk(panel)].find((n) => n.props.accessibilityLabel === "내용 편집 접기").props.disabled, true);
+});
+
+test("본문 확인 실패는 입력 잠금을 해제하고 원문을 유지한 채 같은 에디터에서 다시 확인한다", async () => {
+  const h = harness();
+  const fn = h.load("components/keep/KeepRichEditor.tsx").KeepRichEditor;
+  const reader = { current: null }, changed = [];
+  const props = { value: FIXTURE_HTML, reader, onChange: (html) => changed.push(html) };
+  const render = () => h.render(fn, props);
+  const editor = [...walk(render())].find((n) => n.type === "RichEditor");
+  let reads = 0;
+  editor.props.ref.current = { blurContentEditor() {}, getContentHtml: async () => {
+    if (++reads === 2) throw new Error("FIXTURE_SNAPSHOT_TIMEOUT");
+    return FIXTURE_HTML;
+  } };
+  h.effect(); await editor.props.editorInitializedCallback(); await flush();
+  await assert.rejects(reader.current(), /FIXTURE_SNAPSHOT_TIMEOUT/);
+  assert.equal(render().props.pointerEvents, "auto"); assert.deepEqual(changed, []);
+  assert.equal(await reader.current(), FIXTURE_HTML);
+  assert.deepEqual(changed, [FIXTURE_HTML]);
+  h.unmount();
+});
+
+test("부모의 저장·확인창 잠금 중에도 본문을 읽고 잠금 해제 뒤 같은 입력을 편집한다", async () => {
+  const h = harness();
+  const fn = h.load("components/keep/KeepRichEditor.tsx").KeepRichEditor;
+  const reader = { current: null }, actions = [];
+  const props = { value: FIXTURE_HTML, reader, disabled: false, onChange() {} };
+  const render = () => h.render(fn, props);
+  const editor = [...walk(render())].find((n) => n.type === "RichEditor");
+  editor.props.ref.current = { blurContentEditor() {}, getContentHtml: async () => FIXTURE_HTML,
+    sendAction(type, action) { actions.push(action); } };
+  h.effect(); await editor.props.editorInitializedCallback(); await flush();
+  props.disabled = true;
+  const locked = render();
+  assert.equal(locked.props.pointerEvents, "none");
+  assert.equal(locked.props.importantForAccessibility, "no-hide-descendants");
+  [...walk(locked)].find((n) => n.props.accessibilityLabel === "본문 굵게").props.onPress();
+  assert.deepEqual(actions, []); assert.equal(await reader.current(), FIXTURE_HTML);
+  assert.equal(render().props.pointerEvents, "none");
+  props.disabled = false;
+  const unlocked = render();
+  assert.equal(unlocked.props.pointerEvents, "auto");
+  [...walk(unlocked)].find((n) => n.props.accessibilityLabel === "본문 굵게").props.onPress();
+  assert.deepEqual(actions, ["result"]);
+  h.unmount();
+});
+
+test("본문 확인 중 WebView 오류는 늦은 HTML을 반영하지 않고 저장용 읽기를 차단한다", async () => {
+  const h = harness(), pending = deferred();
+  const fn = h.load("components/keep/KeepRichEditor.tsx").KeepRichEditor;
+  const reader = { current: null }, changed = [], errors = [];
+  const props = { value: FIXTURE_HTML, reader, onChange: (html) => changed.push(html), onError: (error) => errors.push(error) };
+  const render = () => h.render(fn, props);
+  const editor = [...walk(render())].find((n) => n.type === "RichEditor");
+  let reads = 0;
+  editor.props.ref.current = { blurContentEditor() {}, getContentHtml: async () => ++reads === 1 ? FIXTURE_HTML : pending.promise };
+  h.effect(); await editor.props.editorInitializedCallback(); await flush();
+  const read = reader.current();
+  editor.props.onError({ nativeEvent: { code: -1 } });
+  pending.resolve("<p>FIXTURE_LATE_HTML</p>");
+  await assert.rejects(read, /본문 편집이 종료/);
+  editor.props.onChange("<p>FIXTURE_STALE_CHANGE</p>");
+  assert.deepEqual(changed, []); assert.equal(errors.length, 1);
+  assert.equal(render().props.pointerEvents, "none");
+  await assert.rejects(reader.current(), /아직 준비되지/);
+  h.unmount();
+});
+
 test("본문 편집은 HTML을 리치 에디터로 전달하고 일반 입력창에 태그를 노출하지 않음", () => {
   const h = harness();
   const fn = h.load("components/keep/KeepInlineEditor.tsx").KeepInlineEditor;
@@ -557,7 +691,7 @@ test("본문 DOM 정규화는 미편집 원문을 보존하고 최신 편집 HTM
   const props = { value: FIXTURE_HTML, reader, onChange: (value) => changed.push(value), onPending() {}, onError() {} };
   const tree = h.render(fn, props);
   const editor = [...walk(tree)].find((n) => n.type === "RichEditor");
-  editor.props.ref.current = { getContentHtml: async () => html, sendAction() {} };
+  editor.props.ref.current = { getContentHtml: async () => html, sendAction() {}, blurContentEditor() {} };
   h.effect();
   await editor.props.editorInitializedCallback();
   await flush();
