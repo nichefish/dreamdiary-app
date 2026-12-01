@@ -580,14 +580,14 @@ function flattenTagCatalog(rawList: unknown): DayTagCatalogItem[] {
  * 일자 태그 categoryMap·태그 목록을 최초 1회 로드한다.
  * journalModalStore 의 dayTagCategoryMap(SSOT)과 /api/journal/day/tags 를 병합한다.
  */
-async function ensureTagSelectorData(): Promise<void> {
-  if (tagSelectorLoaded.value) return;
+async function ensureTagSelectorData(): Promise<boolean> {
+  if (tagSelectorLoaded.value) return true;
   try {
     await modalStore.preloadAllCategoryMaps();
     const res = await axios.get("/api/journal/day/tags");
     if (!res.data?.rslt) {
       console.warn("[JournalDayMetaModal] tag list rslt=false");
-      return;
+      return false;
     }
     const catalog = flattenTagCatalog(res.data?.rsltList ?? []);
     tagCatalog.value = catalog;
@@ -596,8 +596,10 @@ async function ensureTagSelectorData(): Promise<void> {
       catalog,
     );
     tagSelectorLoaded.value = true;
+    return true;
   } catch (e: unknown) {
     console.warn("[JournalDayMetaModal] tag selector data load failed.", e);
+    return false;
   }
 }
 
@@ -632,10 +634,13 @@ function selectTagSuggestion(tagName: string): void {
 
 /**
  * 입력한 태그명을 categoryMap·카탈로그에서 찾아 AND 필터에 추가한다.
- * 카탈로그에 없으면 인라인 안내(모달 유지), 동명 태그는 카테고리 선택으로 분기한다.
+ * 조회 실패와 정상 조회 후 미등록을 인라인으로 구분하며, 동명 태그는 카테고리를 선택한다.
  */
 async function addTagFromInput(): Promise<void> {
-  await ensureTagSelectorData();
+  if (!await ensureTagSelectorData()) {
+    tagInputHint.value = t("journal.entry.search.tag.catalog.load.failure");
+    return;
+  }
   tagInputHint.value = "";
   const tagName = findKnownTagName(tagInput.value);
   const categories = tagCategoryMap.value[tagName] ?? [];
