@@ -82,7 +82,7 @@
                 <label class="d-flex align-items-center mb-2">
                   <span class="text-gray-700 fs-6 fw-bolder">{{ t('common.body') }}</span>
                 </label>
-                <RichEditor :model-value="model.content" @update:model-value="model && (model.content = $event)" />
+                <RichEditor :upload-session="model" :model-value="model.content" @update:model-value="model && (model.content = $event)" />
               </div>
             </div>
             <!--end::본문-->

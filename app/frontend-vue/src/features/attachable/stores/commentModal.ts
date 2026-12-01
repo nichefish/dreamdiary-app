@@ -168,6 +168,7 @@ export const useCommentModalStore = defineStore("commentModal", () => {
     commentRefId,
     commentRefContentType,
     commentContent,
+    commentEditSession,
     openCommentRegist,
     openCommentModify,
     closeCommentRegist,

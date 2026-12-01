@@ -26,7 +26,7 @@
           <template v-else>
             <label class="mb-2 text-gray-700 fs-6 fw-bolder" for="comment_reg_content">{{ t("common.content") }}</label>
             <!--begin::본문-->
-            <RichEditor v-model="commentStore.commentContent" :height="300" />
+            <RichEditor :upload-session="commentStore.commentEditSession" v-model="commentStore.commentContent" :height="300" />
             <!--end::본문-->
           </template>
         </div>

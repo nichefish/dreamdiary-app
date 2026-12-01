@@ -102,7 +102,7 @@
                   </div>
                   <div class="tmplat-admin-form-row">
                     <label class="form-label required">{{ t('tmplat.form.content') }}</label>
-                    <RichEditor v-model="store.form.content" :height="320" />
+                    <RichEditor :upload-session="store.form" v-model="store.form.content" :height="320" />
                   </div>
                   <div class="tmplat-admin-form-row">
                     <label for="tmplatSortOrder" class="form-label">{{ t('tmplat.form.sort-order') }}</label>

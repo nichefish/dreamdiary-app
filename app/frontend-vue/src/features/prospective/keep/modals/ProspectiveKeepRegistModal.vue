@@ -171,7 +171,7 @@
                 </label>
               </div>
               <div class="col-12">
-                <RichEditor :model-value="model.content" @update:model-value="model && (model.content = $event)" :height="550" />
+                <RichEditor :upload-session="model" :model-value="model.content" @update:model-value="model && (model.content = $event)" :height="550" />
               </div>
             </div>
             <!--end::내용-->
