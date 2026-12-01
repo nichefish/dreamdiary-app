@@ -28,6 +28,12 @@
           </div>
 
         </div>
+        <div v-if="avatarRefreshFailure" class="alert alert-warning mt-3 mb-0" role="alert">
+          {{ t(`user.my.profile-image.${avatarRefreshFailure}.refresh.failure`) }}
+          <button type="button" class="btn btn-sm btn-light-primary ms-2" :disabled="avatarRefreshing" @click="retryAvatarRefresh">
+            {{ t("user.my.profile-image.refresh.retry") }}
+          </button>
+        </div>
       </div>
 
       <div class="separator"></div>
@@ -51,12 +57,17 @@ import { computed, onMounted, ref } from "vue";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { useAuthStore } from "@/shared/auth/stores/auth";
 import { useUserMyStore } from "@/features/user/stores/userMy";
+import { isAuthExpiredError } from "@/shared/utils/authError";
 import { swalAlert, swalConfirm } from "@/shared/utils/swal";
 
 const store = useUserMyStore();
 const authStore = useAuthStore();
 const { t } = useLocaleStore();
 const fileInput = ref<HTMLInputElement | null>(null);
+type AvatarChange = "change" | "delete";
+const avatarRefreshFailure = ref<AvatarChange | null>(null);
+const avatarRefreshing = ref(false);
+let avatarRefreshSequence = 0;
 const user = computed(() => store.user);
 const fallback = (value: string | null | undefined) => value?.trim() || "-";
 
@@ -66,6 +77,34 @@ function roleIcon(roleKey?: string): string {
   return "bi bi-person text-muted";
 }
 async function reload() { await store.fetchMyInfo(); }
+/** 쓰기 성공과 별개로 페이지와 계정 헤더의 표시만 갱신한다. */
+async function refreshAvatarDisplay(action: AvatarChange, announceSuccess: boolean) {
+  if (avatarRefreshing.value && !announceSuccess) return;
+  const sequence = ++avatarRefreshSequence;
+  avatarRefreshing.value = true;
+  try {
+    const results = await Promise.allSettled([reload(), authStore.verifyAuth({ force: true })]);
+    if (sequence !== avatarRefreshSequence) return;
+    if (results.some((result) => result.status === "rejected" && isAuthExpiredError(result.reason))
+      || !authStore.isAuthenticated) {
+      avatarRefreshFailure.value = null;
+      return;
+    }
+    if (results.some((result) => result.status === "rejected")) {
+      avatarRefreshFailure.value = action;
+      return;
+    }
+    avatarRefreshFailure.value = null;
+    if (announceSuccess) void swalAlert(t(`user.my.profile-image.${action}.success`));
+  } finally {
+    if (sequence === avatarRefreshSequence) avatarRefreshing.value = false;
+  }
+}
+
+function retryAvatarRefresh() {
+  if (avatarRefreshFailure.value) void refreshAvatarDisplay(avatarRefreshFailure.value, false);
+}
+
 function openFilePicker() { fileInput.value?.click(); }
 async function uploadProfileImage(event: Event) {
   const input = event.target as HTMLInputElement;
@@ -78,21 +117,21 @@ async function uploadProfileImage(event: Event) {
   try {
     if (!await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
     await store.uploadProfileImage(file);
-    await Promise.all([reload(), authStore.verifyAuth({ force: true })]);
-    void swalAlert(t("user.my.profile-image.change.success"));
   } catch (error) {
     void swalAlert(error instanceof Error ? error.message : t("user.my.profile-image.change.failure"));
+    return;
   }
+  await refreshAvatarDisplay("change", true);
 }
 async function removeProfileImage() {
   if (!await swalConfirm(t("user.my.profile-image.delete.confirm"), { action: "delete" })) return;
   try {
     await store.removeProfileImage();
-    await Promise.all([reload(), authStore.verifyAuth({ force: true })]);
-    void swalAlert(t("user.my.profile-image.delete.success"));
   } catch (error) {
     void swalAlert(error instanceof Error ? error.message : t("user.my.profile-image.delete.failure"));
+    return;
   }
+  await refreshAvatarDisplay("delete", true);
 }
 onMounted(reload);
 </script>
