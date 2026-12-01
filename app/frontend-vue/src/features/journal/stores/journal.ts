@@ -415,18 +415,23 @@ export const useJournalStore = defineStore("journal", () => {
   /** aside Keep 목록 조회 실패 메시지 */
   const keepError = ref<string | null>(null);
 
-  /** aside Keep 목록 조회 — 등록/삭제 후에도 호출해 카드를 갱신한다. */
+  let latestKeepListRequest = 0;
+
+  /** aside Keep 목록 조회 — 등록/삭제 후에도 호출하며 최신 조회만 카드를 갱신한다. */
   async function fetchKeeps() {
+    const requestId = ++latestKeepListRequest;
     keepError.value = null;
     try {
       // 활성 Keep은 월에 종속되지 않으므로 저널의 yy/mnth를 전달하지 않는다.
       const res = await axios.get("/api/prospective/keeps");
+      if (requestId !== latestKeepListRequest) return;
       if (!res.data?.rslt) {
         keepError.value = res.data?.message ?? t("prospective.keep.list.load.failure");
         return;
       }
       keepList.value = (res.data?.rsltList ?? []) as ProspectiveKeepItem[];
     } catch (e: unknown) {
+      if (requestId !== latestKeepListRequest) return;
       console.error("[journal] fetchKeeps failed", e);
       keepError.value = t("prospective.keep.list.load.failure");
     }
