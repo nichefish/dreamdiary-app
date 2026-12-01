@@ -7,7 +7,7 @@ import { Modal } from "bootstrap";
 import HistoryModal from "./HistoryModal.vue";
 import { useHistoryModalStore } from "./stores/historyModal";
 import { assertAuthenticatedBeforeModal } from "@/shared/auth/sessionPing";
-import { swalConfirm } from "@/shared/utils/swal";
+import { swalConfirm, swalFire } from "@/shared/utils/swal";
 
 vi.mock("axios", () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
 vi.mock("@/shared/auth/sessionPing", () => ({ assertAuthenticatedBeforeModal: vi.fn(async () => true) }));
@@ -146,6 +146,33 @@ describe("이력 모달 최신 선택", () => {
     expect(el.querySelector('[title="history.restore.tooltip"]')).toBeNull();
     expect(el.querySelector('[title="history.delete.tooltip"]')).toBeNull();
     expect(el.querySelector('[title="history.delete-all.tooltip"]')).toBeNull();
+  });
+
+  it.each([
+    ["<p>**Fixture** &euro;</p><p>&nbsp;</p><p>note &#169;</p>", "<p><strong>Fixture</strong> &euro;</p>", "**Fixture** €\n\n\nnote ©"],
+    ["<p>FIXTURE_RAW_ONLY</p>", undefined, "FIXTURE_RAW_ONLY"],
+    ["", "<p>FIXTURE_RENDERED_ONLY</p>", ""],
+    [undefined, "<p>FIXTURE_COMPAT</p>", "FIXTURE_COMPAT"],
+  ])("이력 복사는 미리보기 대신 저장 원문을 우선한다", async (content, markdownContent, expected) => {
+    const copied = vi.fn().mockResolvedValue(undefined);
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: copied } });
+    try {
+      const data = response(10, 110);
+      Object.assign(data.data.rsltObj.historyList[0], { content, markdownContent });
+      vi.mocked(axios.get).mockResolvedValueOnce(data);
+      await open(10);
+      await nextTick();
+      click("history.copy.tooltip");
+      await vi.waitFor(() => expect(swalFire).toHaveBeenCalledWith(expect.objectContaining({text: "history.copy.success"})));
+      expect(copied).toHaveBeenCalledWith(expected);
+      copied.mockRejectedValueOnce(new Error("FIXTURE_CLIPBOARD_FAILURE"));
+      click("history.copy.tooltip");
+      await vi.waitFor(() => expect(swalFire).toHaveBeenCalledWith(expect.objectContaining({text: "history.copy.failure"})));
+    } finally {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
   });
 
   it("이미 전송한 삭제의 완료는 새 화면의 목록을 바꾸지 않는다", async () => {

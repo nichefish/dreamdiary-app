@@ -319,7 +319,7 @@ import { useRoute } from "vue-router";
 import axios from "axios";
 import type { JournalEntryDto } from "@/features/journal/stores/journal";
 import { getWeekDayStr } from "@/features/journal/utils/journalDate";
-import { htmlToPlainText } from "@/features/journal/utils/htmlToPlainText";
+import { htmlToPlainText } from "@/shared/utils/htmlToPlainText";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { isPrimaryContentTargetedReflection } from "@/features/journal/utils/journalReflectionThread";
 import { useJournalModalStore } from "@/features/journal/stores/journalModal";

@@ -12,6 +12,7 @@ export interface HistoryItem {
   createdAt: string;
   createdByNm: string;
   previewContent: string;
+  content?: string | null;
   markdownContent?: string;
 }
 

@@ -313,7 +313,7 @@ Vue SPA는 빌드가 성공했더라도 라우팅, 동적 import, 렌더링, 전
 |-----------------|----------|
 | 댓글 등록/수정 | `useCommentModalStore.openCommentRegist/openCommentModify` + `CommentRegistModal.vue` |
 | 댓글 목록 | `openCommentList` + `CommentListModal.vue` |
-| 이력 | `openHistory` + `HistoryModal.vue`. 조회 실패는 정상 빈 목록과 구분해 표시하고, 같은 대상의 이력 조회만 다시 시도할 수 있다. 각 이력 카드에 텍스트 복사 버튼 구현 완료 |
+| 이력 | `openHistory` + `HistoryModal.vue`. 조회 실패는 정상 빈 목록과 구분해 표시하고, 같은 대상의 이력 조회만 다시 시도할 수 있다. 각 이력 카드는 저장된 원문을 기존 소스 변환기로 복사한다. 원문을 제공하지 않는 이전 응답만 렌더·미리보기 복사 방식을 유지한다. |
 | 관련글 추가 | `openRelated` + `RelatedContentAddModal.vue` — RELATED 직접 연결 ✓ |
 | 태그 목록 | `openTagList` + `JournalTagListModal.vue` |
 | 태그 프로필 | `openTagProfile` + `features/attachable/TagProfileModal.vue` (저널·Keep·게시판 공용. 저장 성공은 `@success(contentType)` 로만 알리고 화면 갱신은 마운트한 화면이 한다) |

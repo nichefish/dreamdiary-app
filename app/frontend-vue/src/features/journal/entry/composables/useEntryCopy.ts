@@ -11,7 +11,7 @@ import { showManualCopy, tryWriteClipboard } from "@/features/journal/utils/manu
 import { useAuthStore } from "@/shared/auth/stores/auth";
 import type { JournalEntryDto } from "@/features/journal/stores/journal";
 import { getWeekDayStr } from "@/features/journal/utils/journalDate";
-import { htmlToPlainText } from "@/features/journal/utils/htmlToPlainText";
+import { htmlToPlainText } from "@/shared/utils/htmlToPlainText";
 import {
   appendReflectionsToCopyText,
   type CopyReflectionMode,

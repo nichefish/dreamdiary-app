@@ -279,7 +279,7 @@ import type { JournalEntryDto } from "@/features/journal/stores/journal";
 import { joinAppBasePath } from "@/shared/utils/appPath";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import TagChip from "@/shared/ui/tag/TagChip.vue";
-import { htmlToPlainText } from "@/features/journal/utils/htmlToPlainText";
+import { htmlToPlainText } from "@/shared/utils/htmlToPlainText";
 import { isJournalDayOff } from "@/features/journal/utils/journalVacation";
 import JournalDayVacationIndicator from "./JournalDayVacationIndicator.vue";
 import {

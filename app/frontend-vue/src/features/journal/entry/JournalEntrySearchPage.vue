@@ -507,7 +507,7 @@ import { useJournalThreadStore } from "@/features/journal/stores/journalThread";
 import type { JournalEntryDto } from "@/features/journal/stores/journal";
 import { registerJournalEntrySearchHost } from "@/features/journal/utils/journalEntryHostRefresh";
 import { getWeekDayStr } from "@/features/journal/utils/journalDate";
-import { htmlToPlainText } from "@/features/journal/utils/htmlToPlainText";
+import { htmlToPlainText } from "@/shared/utils/htmlToPlainText";
 import {
   appendReflectionsToCopyText,
   type CopyReflectionMode,

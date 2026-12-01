@@ -5,7 +5,7 @@ import {
   copySuccessKey,
 } from "@/features/journal/utils/journalCopyReflection";
 import { getWeekDayStr } from "@/features/journal/utils/journalDate";
-import { htmlToPlainText } from "@/features/journal/utils/htmlToPlainText";
+import { htmlToPlainText } from "@/shared/utils/htmlToPlainText";
 import { swalFire } from "@/shared/utils/swal";
 
 /** 복사/다운로드가 참조하는 최소 스레드 계약 (제목·식별자만 필요). */

@@ -169,7 +169,8 @@ import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { swalConfirm, swalAlert, swalFire } from "@/shared/utils/swal";
 import { ref, watch, onMounted, onBeforeUnmount } from "vue";
 import { Modal } from "bootstrap";
-import { useHistoryModalStore } from "@/features/attachable/stores/historyModal";
+import { useHistoryModalStore, type HistoryItem } from "@/features/attachable/stores/historyModal";
+import { htmlToPlainText } from "@/shared/utils/htmlToPlainText";
 
 /** 성공 시 상위 컴포넌트에 알린다 (목록 갱신 등 후속 처리 위임). */
 const { t } = useLocaleStore();
@@ -243,8 +244,8 @@ async function onDelete(historyId: number | string) {
   if (!ok && action === historyStore.currentHistoryAction(historyId)) void swalFire({ icon: "error", text: t("history.delete.failure") });
 }
 
-/** HTML 마크업을 제거하고 평문으로 변환한다 (복사 시 사용). */
-function htmlToPlainText(html: string): string {
+/** 원문 없는 이전 이력 응답의 렌더·미리보기 복사 방식. */
+function legacyHistoryText(html: string): string {
   return html
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/p>/gi, "\n")
@@ -259,8 +260,10 @@ function htmlToPlainText(html: string): string {
 }
 
 /** 히스토리 내용을 클립보드에 복사한다. */
-async function copyHistory(item: { markdownContent?: string; previewContent?: string }): Promise<void> {
-  const plain = htmlToPlainText(item.markdownContent ?? item.previewContent ?? "");
+async function copyHistory(item: HistoryItem): Promise<void> {
+  const plain = typeof item.content === "string"
+    ? htmlToPlainText(item.content)
+    : legacyHistoryText(item.markdownContent ?? item.previewContent ?? "");
   try {
     await navigator.clipboard.writeText(plain);
     void swalFire({ icon: "success", text: t("history.copy.success") });
