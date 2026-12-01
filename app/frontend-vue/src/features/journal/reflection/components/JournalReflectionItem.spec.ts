@@ -6,6 +6,7 @@ import { provideJournalReflectionDefaultCollapsed } from "@/features/journal/uti
 import JournalReflectionItem from "./JournalReflectionItem.vue";
 import { createJournalModalReflection } from "../../stores/journalModalReflection";
 import { AuthExpiredError } from "@/shared/utils/authError";
+import { swalConfirm } from "@/shared/utils/swal";
 
 const { get, post, put, refresh, requestError, resultError, journal, edit } = vi.hoisted(() => ({
   get: vi.fn(), post: vi.fn(), put: vi.fn(), refresh: vi.fn(), requestError: vi.fn(), resultError: vi.fn(), edit: { action: vi.fn() },
@@ -53,6 +54,7 @@ describe("Reflection 저장된 표시 선호와 완료 전환", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(swalConfirm).mockReset();
     get.mockReset(); post.mockReset(); put.mockReset(); refresh.mockReset();
     editor = createJournalModalReflection((key) => key);
     edit.action.mockImplementation(editor.openReflectionRegist);
@@ -82,6 +84,11 @@ describe("Reflection 저장된 표시 선호와 완료 전환", () => {
   async function clickEdit() {
     const action = Array.from(el.querySelectorAll<HTMLElement>(".menu-link"))
       .find((item) => item.textContent?.trim() === "common.edit")!;
+    action.click(); await flushUi();
+  }
+  async function clickWrap() {
+    const action = Array.from(el.querySelectorAll<HTMLElement>(".menu-link"))
+      .find((item) => item.textContent?.trim() === "journal.reflection.wrap-noti")!;
     action.click(); await flushUi();
   }
 
@@ -140,6 +147,49 @@ describe("Reflection 저장된 표시 선호와 완료 전환", () => {
     } finally {
       if (previous) Object.defineProperty(navigator, "clipboard", previous);
       else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  it("알림 감싸기는 같은 상세의 원문을 읽고 승인한 한 번만 저장한다", async () => {
+    await mount();
+    vi.mocked(swalConfirm).mockResolvedValueOnce(true);
+    get.mockResolvedValueOnce({data: {rslt: true, rsltObj: { id: FIXTURE_REFLECTION_ID, content: FIXTURE_BODY }}});
+    post.mockResolvedValueOnce({data: {rslt: true}});
+    await clickWrap();
+    expect(vi.mocked(swalConfirm)).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls).toHaveLength(1);
+    expect(post.mock.calls[0][0]).toBe("/api/journal/reflection/201");
+    expect((post.mock.calls[0][1] as FormData).get("content")).toContain("((FIXTURE_REFLECTION_BODY))");
+  });
+
+  it.each(["empty", "wrong-id", "cancel", "replaced", "unmounted", "failure", "wrapped"])("알림 감싸기에서 쓰기 없이 종료: %s", async (mode) => {
+    await mount();
+    if (mode === "failure") get.mockRejectedValueOnce(new Error("FIXTURE_WRAP_FAILURE"));
+    else if (mode === "replaced" || mode === "unmounted") {
+      let resolve!: (value: unknown) => void;
+      get.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+      await clickWrap();
+      if (mode === "unmounted") { app?.unmount(); app = undefined; }
+      else { reflection.value = { ...fixture(), id: 202 }; await nextTick(); }
+      resolve({ data: { rslt: true, rsltObj: { id: FIXTURE_REFLECTION_ID, content: FIXTURE_BODY } } });
+      await flushUi();
+      expect(vi.mocked(swalConfirm)).not.toHaveBeenCalled();
+      expect(post).not.toHaveBeenCalled();
+      return;
+    } else {
+      get.mockResolvedValueOnce({data: {rslt: true, rsltObj: {
+        id: mode === "wrong-id" ? 202 : FIXTURE_REFLECTION_ID, content: mode === "empty" ? "" : mode === "wrapped" ? "<p>((FIXTURE_REFLECTION_BODY))</p>" : FIXTURE_BODY,
+      }}});
+    }
+    vi.mocked(swalConfirm).mockResolvedValueOnce(false);
+    await clickWrap();
+    expect(post).not.toHaveBeenCalled();
+    if (mode === "failure" || mode === "wrong-id") expect(requestError).toHaveBeenCalledTimes(1);
+    if (mode === "empty") expect(resultError).toHaveBeenCalledWith(expect.objectContaining({text: "journal.reflection.wrap-noti.empty"}));
+    if (mode === "cancel") expect(vi.mocked(swalConfirm)).toHaveBeenCalledTimes(1);
+    if (mode === "wrapped") {
+      expect(vi.mocked(swalConfirm)).not.toHaveBeenCalled();
+      expect(resultError).toHaveBeenCalledWith(expect.objectContaining({text: "journal.reflection.wrap-noti.already"}));
     }
   });
 

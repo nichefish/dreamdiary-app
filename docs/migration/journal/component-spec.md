@@ -552,6 +552,8 @@ interface KeepRow {
 
 ### 23-2a. `JournalReflectionItem` (저널 리플렉션 슬림 임베드)
 
+알림 감싸기는 목록에 원문이 없으면 같은 리플렉션의 성공한 상세에서 원문을 읽고 확인 뒤 저장한다. 정상 빈 본문·실패는 구분한다. 선택이 바뀌거나 임베드가 닫히면 이전 조회·확인을 적용하지 않는다.
+
 **Vue 구현**: `app/frontend-vue/src/features/journal/reflection/components/JournalReflectionItem.vue`
 
 **저장 오류 연결**: `JournalReflectionRegistModal`의 등록·수정 실패는 공통 오류창에 서버 코드·실제 HTTP 상태·추적 ID와 복사 버튼을 표시한다. HTTP 200의 `rslt=false`도 Axios 응답을 전달한다. 작성 중인 제목·본문과 모달을 유지하고 저장 중 표시를 해제한다. 성공 후 부분 교체·스크롤 계약은 유지한다. [오류 코드표](../../spec/ERROR_CODES.md)를 따른다.

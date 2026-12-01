@@ -712,6 +712,8 @@ async function deleteReflection(): Promise<void> {
 }
 
 
+let wrapNotiIntent = 0;
+
 /**
  * 본문 전체에 Markdown `((...))`(md-text-noti) 를 멱등 적용한다.
  * 변경이 없으면 API 를 호출하지 않는다. 목록에 content 가 없으면 상세를 조회한다.
@@ -719,15 +721,27 @@ async function deleteReflection(): Promise<void> {
  */
 async function wrapEntireNoti(): Promise<void> {
   if (!guardWrite()) return;
-  if (!props.reflection.id) return;
+  const target = props.reflection;
+  const id = target.id;
+  if (!id) return;
+  const request = ++wrapNotiIntent;
+  const isCurrent = () => request === wrapNotiIntent && target === props.reflection && canWrite.value;
+  const { refId, refContentType, title, stdrdDt } = target;
+  const targetType = contentType.value;
 
-  let raw = props.reflection.content ?? "";
+  let raw = target.content ?? "";
   if (!raw.trim()) {
     try {
-      const detail = await axios.get(`/api/journal/reflection/${props.reflection.id}`);
-      raw = detail.data?.obj?.content ?? "";
+      const detail = await axios.get(`/api/journal/reflection/${id}`);
+      if (!isCurrent()) return;
+      const body = detail.data?.rsltObj;
+      if (detail.data?.rslt !== true || !body || String(body.id) !== String(id)) {
+        void swalRequestError(new Error(t("journal.reflection.wrap-noti.failure")));
+        return;
+      }
+      raw = body.content ?? "";
     } catch (e: unknown) {
-      void swalRequestError(e);
+      if (isCurrent()) void swalRequestError(e);
       return;
     }
   }
@@ -743,27 +757,28 @@ async function wrapEntireNoti(): Promise<void> {
   }
 
   const confirmed = await swalConfirm(t("journal.reflection.wrap-noti.confirm"), { action: "modify" });
-  if (!confirmed) return;
+  if (!confirmed || !isCurrent()) return;
 
   try {
     const formData = new FormData();
-    formData.append("id", String(props.reflection.id));
-    formData.append("contentType", contentType.value);
-    if (props.reflection.refId != null) formData.append("refId", String(props.reflection.refId));
-    if (props.reflection.refContentType) formData.append("refContentType", props.reflection.refContentType);
-    formData.append("title", props.reflection.title ?? "");
+    formData.append("id", String(id));
+    formData.append("contentType", targetType);
+    if (refId != null) formData.append("refId", String(refId));
+    if (refContentType) formData.append("refContentType", refContentType);
+    formData.append("title", title ?? "");
     formData.append("content", html);
 
-    const res = await axios.post(`/api/journal/reflection/${props.reflection.id}`, formData, {
+    const res = await axios.post(`/api/journal/reflection/${id}`, formData, {
       headers: { "Content-Type": "multipart/form-data" },
     });
+    if (!isCurrent()) return;
     if (res.data?.rslt) {
       await swalAjaxResult({
         rslt: true,
         message: res.data?.message,
         successFallback: t("journal.reflection.wrap-noti.done"),
       });
-      refreshHost();
+      if (isCurrent()) void refreshHost(stdrdDt);
     } else {
       void swalAjaxResult({
         rslt: false,
@@ -772,7 +787,7 @@ async function wrapEntireNoti(): Promise<void> {
       });
     }
   } catch (e: unknown) {
-    void swalRequestError(e);
+    if (isCurrent()) void swalRequestError(e);
   }
 }
 
@@ -803,6 +818,7 @@ function openInNewWindow(): void {
 
 onBeforeUnmount(() => {
   createIntent++;
+  wrapNotiIntent++;
   copyIntent++;
   if (threadCandidateSearchTimer) clearTimeout(threadCandidateSearchTimer);
 });
