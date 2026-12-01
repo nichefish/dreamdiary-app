@@ -14,7 +14,12 @@
           <span class="badge badge-light-primary">{{ userMenuRows.length }}</span>
         </div>
 
-        <div v-if="store.error" class="alert alert-warning py-2">{{ store.error }}</div>
+        <div v-if="store.error" class="alert alert-warning py-2">
+          {{ store.error }}
+          <button type="button" class="btn btn-sm btn-light ms-2" :disabled="store.loading" @click="store.fetchTree">
+            {{ t('admin.menu.list.retry') }}
+          </button>
+        </div>
         <div v-if="store.loading" class="menu-admin-loading">
           <span class="spinner-border spinner-border-sm me-2"></span>
           {{ t('common.loading') }}
