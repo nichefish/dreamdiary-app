@@ -26,7 +26,7 @@
 
 | 화면 | Vue route | Vue view | 구현 |
 |------|-----------|----------|------|
-| 저널 일자 공통 진입 | `/journal/day/home` | `JournalDayHome.vue` | ✓ 활성 프론트엔드 연결 후 사용자 기본 보기 해석 |
+| 저널 일자 공통 진입 | `/journal/day/home` | `JournalDayHome.vue` | ✓ 서버가 확정한 기본 보기로 이동. 설정 조회 실패는 진입 화면에서 설정만 다시 조회하고, 라우터 예외는 기존 전역 오류로 알린다. |
 | 저널 월간 | `/journal/monthly` | `JournalDayMonthly.vue` | ✓ |
 | 저널 주간 | `/journal/weekly` | `JournalDayWeekly.vue` | ✓ |
 | 저널 일간 (탭) | `/journal/daily` | `JournalDayDaily.vue` | ✓ 정식 탭(맨앞), JournalDayLayout, aside 포함, 이전/다음 네비 |
