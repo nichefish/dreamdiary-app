@@ -5,6 +5,7 @@ import type { AjaxResponse } from "@/shared/api/types";
 
 export const MEMORY_LIMIT_OPTIONS = [25, 50, 100, 200] as const;
 export const DEFAULT_MEMORY_LIMIT = 50;
+export const RESPONSE_INTERRUPTED_KEY = "chat.error.response-interrupted";
 
 export interface ChatSetting {
   id?: number;
@@ -242,26 +243,36 @@ export const useChatStore = defineStore("chat", () => {
   function connectWebSocket(): void {
     if (socket && socket.readyState <= WebSocket.OPEN) return;
 
-    socket = new WebSocket(websocketUrl());
-    socket.onopen = () => {
+    const activeSocket = new WebSocket(websocketUrl());
+    socket = activeSocket;
+    activeSocket.onopen = () => {
+      if (socket !== activeSocket) return;
       sendFrame("CONNECT", {
         "accept-version": "1.2",
         "heart-beat": "10000,10000",
       });
     };
-    socket.onmessage = (event: MessageEvent<string>) => {
+    activeSocket.onmessage = (event: MessageEvent<string>) => {
+      if (socket !== activeSocket) return;
       event.data.split("\0").forEach(handleFrame);
     };
-    socket.onerror = () => {
+    activeSocket.onerror = () => {
+      if (socket !== activeSocket) return;
       lastError.value = "Unable to connect to chat server.";
       isWaitingResponse.value = false;
       responsePhase.value = null;
       streamingContent.value = "";
     };
-    socket.onclose = () => {
+    activeSocket.onclose = () => {
+      if (socket !== activeSocket) return;
+      socket = null;
       isConnected.value = false;
       activeSubscriptionId = "";
       invalidSubscriptionId = "";
+      if (isWaitingResponse.value) lastError.value = RESPONSE_INTERRUPTED_KEY;
+      isWaitingResponse.value = false;
+      responsePhase.value = null;
+      streamingContent.value = "";
     };
   }
 
@@ -270,8 +281,9 @@ export const useChatStore = defineStore("chat", () => {
     if (invalidSubscriptionId) unsubscribe(invalidSubscriptionId);
     sendFrame("DISCONNECT");
 
-    socket?.close();
+    const closingSocket = socket;
     socket = null;
+    closingSocket?.close();
     isConnected.value = false;
     activeSubscriptionId = "";
     invalidSubscriptionId = "";
@@ -463,31 +475,35 @@ function isDefaultSessionTitle(title: string | undefined | null): boolean {
     ];
   }
 
-  async function sendMessage(content: string): Promise<void> {
+  /** 열린 소켓에 질문 프레임을 넘겼을 때만 true를 반환한다. */
+  async function sendMessage(content: string): Promise<boolean> {
     const trimmed = content.trim();
-    if (!trimmed || isWaitingResponse.value) return;
+    if (!trimmed || isWaitingResponse.value) return false;
 
     await ensureActiveSession();
-    if (!activeSessionId.value) return;
+    if (!activeSessionId.value || isWaitingResponse.value) return false;
 
     isWaitingResponse.value = true;
     responsePhase.value = null;
     streamingContent.value = "";
-    const sent = sendFrame(
-      "SEND",
-      {
-        destination: `/app/chat/session/${activeSessionId.value}/send`,
-        "content-type": "text/plain;charset=UTF-8",
-      },
-      trimmed
-    );
-
-    if (!sent) {
-      isWaitingResponse.value = false;
-      responsePhase.value = null;
-      streamingContent.value = "";
-      lastError.value = "Chat connection is not ready yet.";
+    try {
+      if (sendFrame(
+        "SEND",
+        {
+          destination: `/app/chat/session/${activeSessionId.value}/send`,
+          "content-type": "text/plain;charset=UTF-8",
+        },
+        trimmed
+      )) return true;
+    } catch {
+      // 연결 상태 확인 후 소켓 쓰기 자체가 실패해도 전송 실패로 처리한다.
     }
+
+    isWaitingResponse.value = false;
+    responsePhase.value = null;
+    streamingContent.value = "";
+    lastError.value = "Chat connection is not ready yet.";
+    return false;
   }
 
   function cancelMessage(): void {

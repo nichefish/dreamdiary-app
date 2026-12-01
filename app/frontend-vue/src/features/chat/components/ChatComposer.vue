@@ -26,7 +26,7 @@
           </select>
         </label>
         <span v-if="chat.lastError" class="chat-error">
-          {{ chat.lastError }}
+          {{ chat.lastError === RESPONSE_INTERRUPTED_KEY ? t(RESPONSE_INTERRUPTED_KEY) : chat.lastError }}
         </span>
       </div>
     </div>
@@ -50,14 +50,14 @@
 
 <script lang="ts" setup>
 import { computed } from "vue";
-import { MEMORY_LIMIT_OPTIONS, useChatStore } from "@/features/chat/stores/chat";
+import { MEMORY_LIMIT_OPTIONS, RESPONSE_INTERRUPTED_KEY, useChatStore } from "@/features/chat/stores/chat";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { tf as tfOf } from "@/features/chat/chatMessageFormat";
 
 /**
  * 입력 컴포저: 메시지 입력·최근 메모리 개수 설정·전송/중단 버튼을 담당한다.
  * 입력 텍스트는 v-model(modelValue)로 상위(AppChat)가 소유하고 전송은 send 이벤트로 위임한다
- * (상위가 message.value 를 읽어 전송·초기화; 빈 세션 시드 전송의 입력 초기화 계약을 보존).
+ * (상위는 소켓에 넘긴 입력만 비우고, 빈 세션 시드 전송은 별도의 초기화 계약을 따른다).
  * 대기 중에는 같은 버튼이 중단(chat.cancelMessage)으로 동작한다.
  */
 const props = defineProps<{ modelValue: string }>();
@@ -80,7 +80,7 @@ const message = computed({
   set: (value: string) => emit("update:modelValue", value),
 });
 
-/** 전송/엔터: 상위에 위임(상위가 message.value 로 전송·초기화). */
+/** 전송/엔터는 입력값의 소유자인 상위에 위임한다. */
 function submit(): void {
   emit("send");
 }
