@@ -3,6 +3,7 @@
     "name": "DreamDiary",
     "slug": "dreamdiary-mobile",
     "version": "0.1.0",
+    "icon": "./assets/images/app-icon-pixel.png",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "scheme": "dreamdiary",

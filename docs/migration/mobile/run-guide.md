@@ -400,6 +400,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build-android-apk.ps1 -Ins
 
 > **CNG(Continuous Native Generation):** `android/`·`ios/`는 `app.json` 기준으로 prebuild가 생성하는 산출물이라 `app/mobile-react-native/.gitignore`에 넣었습니다(`/android/`, `/ios/`). 네이티브 설정은 `app.json`·config plugin으로만 바꿉니다. APK는 저장소 루트 `build/libs/`(루트 `.gitignore`의 build 대상)에 떨어지며, `gradlew clean`을 하면 jar와 함께 지워집니다.
 
+앱 아이콘은 `app.json`의 `expo.icon`이 가리키는 `assets/images/app-icon-pixel.png`를 사용합니다. 기존 라쿤 사진(`app/backend/src/main/resources/static/media/img/logo/logo_racoon.jpg`)에 약한 도트 질감과 런처 마스크용 여백을 적용한 PNG입니다. 아이콘 설정·이미지 변경 후에는 `build-android-apk.ps1 -CleanPrebuild`로 플랫폼 아이콘을 다시 생성하고 APK를 빌드한 뒤 업데이트 설치합니다.
+
 > **서명:** Expo prebuild 템플릿의 `release` 빌드는 `android/app/debug.keystore`(공용 Android Debug 인증서, `CN=Android Debug`)로 서명됩니다. 개인 사이드로드에는 충분하지만 스토어 배포용이 아니며, 같은 공용 키라 보안상 배포용으로 쓰지 않습니다. 템플릿 키가 같으므로 다시 prebuild해도 서명은 같아 `install -r` 업데이트가 됩니다. 다른 키로 서명된 같은 패키지(`com.dreamdiary.mobile`)가 폰에 있으면 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`이 나므로 기존 앱을 삭제하고 설치합니다(로그인 정보도 지워짐).
 
 > **Windows 경로 길이:** RN 새 아키텍처는 `app` 모듈에서 자동 연결 라이브러리(react-native-screens·safe-area-context)의 C++를 CMake/ninja로 빌드합니다. 오브젝트 경로가 `…/CMakeFiles/react_codegen_safeareacontext.dir/C_/Dev/projects/dreamdiary/workspace/app/mobile-react-native/node_modules/…/X.cpp.o`처럼 260자를 넘는데, AGP 기본 CMake 3.22.1에 든 ninja 1.10.2는 `LongPathsEnabled=1`이어도 긴 경로를 거부합니다(`ninja: error: Stat(…): Filename longer than 260 characters`). ninja 1.12+는 긴 경로를 쓰므로 SDK CMake 3.31.6(ninja 1.12.1)을 `cmake.dir`로 지정해 해결했습니다. `local.properties`는 `android/` 안이라 prebuild `--clean` 뒤에도 스크립트가 다시 씁니다.
@@ -528,6 +530,8 @@ npm.cmd run android
 | `gradle/mobile.gradle` | Gradle `mobile` 태스크 (`mobileAndroid`·`mobileApk`·`mobileApkInstall`·`mobileInstall`·`mobileTypeCheck`) |
 | `app/mobile-react-native/README.md` | 패키지 개요 |
 | `app/mobile-react-native/eas.json` | EAS 프로필 |
+| `app/mobile-react-native/app.json` | Expo 설정과 앱 아이콘 경로 |
+| `app/mobile-react-native/assets/images/app-icon-pixel.png` | 라쿤 사진 기반 도트 질감 앱 아이콘 |
 | `docs/migration/mobile/screen-spec.md` | 모바일 v0.1 제품·화면 계약과 구현 현황 |
 | `docs/migration/mobile/sdk-upgrade.md` | Expo SDK 업그레이드 분석과 실행 기록 |
 | `docs/migration/mobile/tagcloud-thread-port-plan.md` | 태그 클라우드·스레드 포팅 계획과 진행 현황 |

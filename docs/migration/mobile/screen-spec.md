@@ -94,6 +94,10 @@ Keep(`prospective`) 쓰기는 2단계의 첫 대상으로 따로 계획한다(§
 
 저널 데이터의 쓰기 경계는 §8을 따른다. 일별 보기의 미등록 날짜 일자 등록은 §5.2.1을 따른다. 로그인, 인증 상태 확인, 토큰 갱신, 로그아웃은 앱 접근을 위한 인증 흐름이므로 저널 쓰기로 취급하지 않는다.
 
+### 2.1 앱 아이콘
+
+앱 아이콘은 `app/backend/src/main/resources/static/media/img/logo/logo_racoon.jpg`의 360×360 사진을 바탕으로 약한 도트 질감을 준 `app/mobile-react-native/assets/images/app-icon-pixel.png`를 사용한다. 원본의 자세·색·흰 배경을 유지하고 런처 마스크를 위한 여백을 둔다. 이 PNG가 모바일 아이콘의 편집 원본이며, `app.json`의 `expo.icon`을 통해 플랫폼별 아이콘을 생성한다. 생성·재빌드 절차는 `run-guide.md` §5.5를 따른다.
+
 ---
 
 ## 3. v0.1 구현 현황
