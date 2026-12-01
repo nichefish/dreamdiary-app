@@ -5,6 +5,7 @@ import { createPinia } from "pinia";
 import axios from "axios";
 import { assertAuthenticatedBeforeModal } from "@/shared/auth/sessionPing";
 import BoardGroupAdminPage from "./BoardGroupAdminPage.vue";
+import { useBoardGroupStore } from "./stores/boardGroup";
 
 const FIXTURE_A = { id: 11, boardKey: "FIXTURE_A", boardName: "FIXTURE_BOARD_A", useYn: "Y" };
 const FIXTURE_B = { id: 12, boardKey: "FIXTURE_B", boardName: "FIXTURE_BOARD_B", useYn: "Y" };
@@ -22,9 +23,11 @@ vi.mock("@/shared/utils/metronicReinit", () => ({ reinitMetronicAfterDom: vi.fn(
 vi.mock("@/features/attachable/stores/tagProfileModal", () => ({
   useTagProfileModalStore: () => ({ tagProfileTextClassOptions: [], loadTagProfileTextClassOptions: vi.fn() }),
 }));
-vi.mock("@/shared/api/client", () => ({
-  getPage: async () => ({ content: [FIXTURE_A, FIXTURE_B], totalElements: 2, totalPages: 1, number: 0, size: 10 }),
-}));
+const { getPage } = vi.hoisted(() => ({ getPage: vi.fn() }));
+vi.mock("@/shared/api/client", () => ({ getPage }));
+function boardPage(content = [FIXTURE_A, FIXTURE_B], size = 10) {
+  return { content, totalElements: content.length, totalPages: 1, number: 0, size };
+}
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -64,6 +67,7 @@ describe("게시판 관리 행 메뉴의 말머리 창", () => {
 
   beforeEach(async () => {
     requests.length = 0;
+    getPage.mockReset().mockResolvedValue(boardPage());
     vi.clearAllMocks();
     vi.mocked(assertAuthenticatedBeforeModal).mockResolvedValue(true);
     vi.mocked(axios.get).mockImplementation(async (url) => {
@@ -79,6 +83,41 @@ describe("게시판 관리 행 메뉴의 말머리 창", () => {
     await render();
   });
   afterEach(() => { app.unmount(); el.remove(); });
+
+  it.each(["old-success", "old-failure", "old-finally"])("검색과 페이지 변경은 최신 목록에만 반영한다 (%s)", async scenario => {
+    const earlier = deferred<ReturnType<typeof boardPage>>();
+    const newer = deferred<ReturnType<typeof boardPage>>();
+    getPage.mockReturnValueOnce(earlier.promise).mockReturnValueOnce(newer.promise);
+    const input = el.querySelector<HTMLInputElement>('input[type="search"]')!;
+    input.value = "FIXTURE_OLD_QUERY";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true }));
+    input.value = "FIXTURE_NEW_QUERY";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    const select = el.querySelector<HTMLSelectElement>(".board-group-list-actions select")!;
+    select.value = "25";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await render();
+    expect(getPage.mock.calls.slice(-2).map(([, config]) => config.config.params)).toEqual([
+      { page: 0, size: 10, searchKeyword: "FIXTURE_OLD_QUERY" },
+      { page: 0, size: 25, searchKeyword: "FIXTURE_NEW_QUERY" },
+    ]);
+    const sort = el.querySelector<HTMLButtonElement>(".board-group-list-actions button")!;
+    if (scenario === "old-finally") {
+      earlier.resolve(boardPage([FIXTURE_A])); await render();
+      expect(sort.disabled).toBe(true);
+      expect(el.querySelector(".board-group-loading")).not.toBeNull();
+    }
+    newer.resolve(boardPage([FIXTURE_B, { ...FIXTURE_B, id: 13 }], 25)); await render();
+    if (scenario === "old-failure") earlier.reject(new Error(FIXTURE_ERROR));
+    if (scenario === "old-success") earlier.resolve(boardPage([FIXTURE_A]));
+    await render();
+    expect(el.textContent).toContain(FIXTURE_B.boardName);
+    expect(el.textContent).not.toContain(FIXTURE_A.boardName);
+    expect(el.textContent).not.toContain(FIXTURE_ERROR);
+    expect(useBoardGroupStore().pageSize).toBe(25);
+    expect(sort.disabled).toBe(false);
+  });
 
   it("A를 닫고 연 B의 로딩·정상 결과에 늦은 A 오류를 표시하지 않는다", async () => {
     await open(FIXTURE_A); await close(); await open(FIXTURE_B);

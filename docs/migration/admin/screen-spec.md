@@ -103,7 +103,7 @@
 **기능**:
 - 등록은 저널 스레드·게시판·코드/계정 관리와 동형인 뷰 툴바(`board-group-view-toolbar`, `pe-5 mt-3 mb-1`)에 둔다. ASIDE·탭용 `mt-5` 빈 여백은 없다. 목록 카드는 `margin-top: 0`으로 툴바에 붙인다. 화면 설명은 `BOARD_ADMIN` 메뉴의 `menuDescription`으로 breadcrumb 하단에 표시한다. 본문 상단 전용 새로고침 버튼은 두지 않는다.
 - 목록 관리 열의 ⋯ 컨텍스트 메뉴는 저널 일자·게시판 목록과 동일하게 Metronic `data-kt-menu`를 쓴다. `.table-responsive` overflow 클리핑은 `data-kt-menu-overflow="true"`(body portal)로 해결하며, 목록 렌더 후 `reinitMetronicAfterDom()`으로 재바인딩한다. 트리거 `@click.stop` 금지(KTMenu body 위임); 행 클릭이 있으면 `isMetronicMenuEventTarget` 가드. **변경 전**: Bootstrap `strategy:fixed` 땜빵으로 메뉴가 여러 행에서 열린 채 겹쳤다. 메뉴 관리 트리(Bootstrap·비테이블)와는 다른 계약이다.
-- 게시판 그룹 목록/등록/수정/삭제
+- 게시판 그룹 목록/등록/수정/삭제. 가장 최근 목록 조회만 행·페이지·오류·로딩을 갱신하며, 조회 중에는 순서 저장을 잠근다.
 - 게시판 등록은 게시판 기본 정보만 저장하고 PrefixScope를 사전 생성하거나 다른 게시판 목록을 공유하지 않는다. 첫 Prefix 등록 시 서버가 `GLOBAL + boardKey` Scope를 lazy 생성한다. 기존 `categoryGroupCode` 자유 입력과 목록 열, `prefixSourceBoardId` 공유 선택 행은 제거됐고 Scope 식별자는 관리 폼에 노출하지 않는다.
 - `boardKey`는 게시글·attachable 연결·라우팅·GLOBAL PrefixScope가 공유하는 영속 content type이다. 수정 모달은 기존처럼 read-only로 표시하고, 서버도 생성 후 다른 값으로의 변경을 거부한다. 신규 등록은 고정 시스템 `ContentType`과 충돌하는 키를 거부한다.
 - 목록 행의 ⋯ 컨텍스트 메뉴에서 `말머리 관리`를 선택하면 게시판 전용 Prefix 관리 모달을 연다. 모달은 비활성 포함 평면 목록과 이름·색상·정렬 순서 등록/수정, 사용/미사용 전환을 제공하며 삭제 대신 비활성화로 기존 게시글 참조를 보존한다(✓).

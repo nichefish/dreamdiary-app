@@ -72,7 +72,9 @@ export const useBoardGroupStore = defineStore("boardGroup", () => {
 
   const isEdit = computed(() => form.value.id != null);
 
+  let listRequest = 0;
   async function fetchList(page?: number) {
+    const request = ++listRequest;
     loading.value = true;
     error.value = "";
     const targetPage = page ?? currentPage.value;
@@ -84,15 +86,16 @@ export const useBoardGroupStore = defineStore("boardGroup", () => {
       if (keyword.value.trim()) params.searchKeyword = keyword.value.trim();
 
       const pageResult = await getPage<BoardGroupRow>("/api/board/groups", { config: { params }, failureMessage: t("board.group.list.load.failure") });
+      if (request !== listRequest) return;
       rows.value = pageResult.content;
       totalElements.value = pageResult.totalElements;
       totalPages.value = pageResult.totalPages;
       currentPage.value = pageResult.number;
       pageSize.value = pageResult.size;
     } catch (e) {
-      error.value = e instanceof Error ? e.message : t("board.group.list.load.failure");
+      if (request === listRequest) error.value = e instanceof Error ? e.message : t("board.group.list.load.failure");
     } finally {
-      loading.value = false;
+      if (request === listRequest) loading.value = false;
     }
   }
 
