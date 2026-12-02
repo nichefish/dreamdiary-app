@@ -80,7 +80,7 @@ export interface KeepProject {
   lifecycle?: KeepLifecycle | null;
   /** 선택된 개인 말머리 ID (PROSPECTIVE_PROJECT 목록). 없으면 null */
   prefixId?: number | null;
-  /** 표시용 Project 말머리 (백엔드 PrefixDto). 웹 Project 관리 모달에서만 고른다. 비활성이어도 기존 선택이면 내려온다 */
+  /** 표시용 Project 말머리 (백엔드 PrefixDto). 웹·모바일 Project 관리에서 고르며 비활성 기존 선택도 내려온다 */
   prefix?: KeepPrefix | null;
 }
 

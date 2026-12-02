@@ -8,6 +8,7 @@ import { AnnualListScreen } from "../screens/AnnualListScreen";
 import { EntryDetailScreen } from "../screens/EntryDetailScreen";
 import { KeepDetailScreen } from "../screens/KeepDetailScreen";
 import { KeepHomeScreen } from "../screens/KeepHomeScreen";
+import { ProjectManageScreen } from "../screens/ProjectManageScreen";
 import { LoginScreen } from "../screens/LoginScreen";
 import { MenuPlaceholderScreen } from "../screens/MenuPlaceholderScreen";
 import { ProfileScreen } from "../screens/ProfileScreen";
@@ -47,6 +48,8 @@ export type RootStackParamList = {
   AnnualDetail: { yy: number; title?: string };
   /** 햄버거 메뉴 `Keep > Keep 전수관리` — Keep 조회·빠른 추가·상태 조작과 서버 알림 대상 목록 */
   KeepHome: { reminder?: import("../notifications/keepPushTap").KeepReminderWindow } | undefined;
+  /** Keep 목록에서 여는 사용자 Project 등록·수정·상태·순서·삭제 관리 화면. */
+  ProjectManage: undefined;
   /**
    * Keep 읽기·편집 통합 화면. id 로 GET /api/prospective/keep/{id} 를 다시 읽는다.
    * item = 목록 항목(상세 응답이 오기 전 임시 표시), projectTitle = 목록에서 해석한 Project 이름
@@ -202,6 +205,7 @@ export function AppNavigator() {
             component={KeepDetailScreen}
             options={{ animation: "slide_from_right" }}
           />
+          <Stack.Screen name="ProjectManage" component={ProjectManageScreen} options={{ animation: "slide_from_right" }} />
           <Stack.Screen
             name="MenuPlaceholder"
             component={MenuPlaceholderScreen}

@@ -383,6 +383,13 @@ export function KeepHomeScreen({ route }: { route?: { params?: { reminder?: Keep
                 <Text style={styles.retryText}>목록 다시 조회</Text>
               </Pressable> : null}
             </View> : null}
+            <View style={{ alignItems: "flex-end" }}>
+              <Pressable accessibilityRole="button" accessibilityLabel="프로젝트 관리" disabled={savingId != null}
+                onPress={() => { if (!savingRef.current && !awaitingListRef.current) navigation.navigate("ProjectManage"); }}
+                style={styles.filterButton}>
+                <Text style={styles.filterButtonText}>프로젝트 관리</Text>
+              </Pressable>
+            </View>
             {/* Project 범위 (웹 Project 탭: 전체 · 미지정 · OPEN Project) */}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scopeRow}>
               {scopeChips.map((chip) => {

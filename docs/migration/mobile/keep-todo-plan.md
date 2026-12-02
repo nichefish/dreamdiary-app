@@ -159,10 +159,10 @@ ProspectiveProject (prospective_project, soft delete)
 | W4 | `POST /api/prospective/keep/{id}` | W3과 같음 (**전체 객체**) | 같음 | 2-3 편집 |
 | W5 | `PATCH /api/prospective/keep/{id}/project` | JSON `{projectId}` (null = 미지정) | `rslt` | 2-4 |
 | W6 | `DELETE /api/prospective/keep/{id}` | — | soft delete. 복구 API 없음 | 2-4 |
-| W7 | `POST /api/prospective/projects` | multipart (ModelAttribute) | | 웹 전용 유지 |
-| W8 | `POST /api/prospective/project/{id}` | multipart | | 웹 전용 유지 |
-| W9 | `DELETE /api/prospective/project/{id}` | — | soft delete, 소속 Keep은 미지정이 됨 | 웹 전용 유지 |
-| W10 | `PUT /api/prospective/projects/sort-orders` | JSON `[id…]` (전체 순서) | | 웹 전용 유지 |
+| W7 | `POST /api/prospective/projects` | multipart (ModelAttribute) | | 모바일 프로젝트 관리 (§4.16) |
+| W8 | `POST /api/prospective/project/{id}` | multipart | | 모바일 프로젝트 관리 (§4.16) |
+| W9 | `DELETE /api/prospective/project/{id}` | — | soft delete, 소속 Keep은 미지정이 됨 | 모바일 프로젝트 관리 (§4.16) |
+| W10 | `PUT /api/prospective/projects/sort-orders` | JSON `[id…]` (전체 순서) | | 모바일 프로젝트 관리 (§4.16) |
 
 ### 3.3 등록·수정 폼 필드 (W3·W4)
 
@@ -321,7 +321,8 @@ ProspectiveProject (prospective_project, soft delete)
 | **2-2. 빠른 추가** | `+` 버튼 → `KeepQuickAddSheet`. `parseExpireDt`·`scanLastDate`·`resolveNearestYear` 포팅 + `expireDt.spec.ts` 테스트 포팅. multipart 직렬화 함수 `toKeepFormData()`(단위 테스트). 이 시점에 하단 탭 승격 검토(§7 질문 1) | W3 (+ W2) | 제목 필수·100자 클라이언트 검증 |
 | **2-3. 편집** | 읽기·편집 통합 화면. 전체 재전송, updatedAt 비교, 말머리·태그 선택, 기한 달력·위치·본문 원문 편집 | R2, R3, R5, R7, W4 | 전체 필드·원문 보존 직렬화 검사 |
 | **2-4. Project 변경·삭제** | 통합 화면에서 Project 임시 값을 전체 저장에 포함, 삭제는 파괴적 확인 후 한 번 요청 | W4, W6 | 쓰기 잠금·자동 재전송 금지 |
-| **2-5. (선택) 확장** | 태그 편집(R5 카테고리 + 자동완성), 오늘 탭 연동(저널 옆 패널처럼 진행·기한 임박 Keep 요약), 하단 탭 배지, 서버 고정 리마인드 푸시 | R5, R6, W4 | 필요할 때 결정. Project 관리(W7~W10)는 웹 전용 유지 |
+| **2-5. (선택) 확장** | 태그 편집(R5 카테고리 + 자동완성), 오늘 탭 연동(저널 옆 패널처럼 진행·기한 임박 Keep 요약), 하단 탭 배지, 서버 고정 리마인드 푸시 | R5, R6, W4 | 필요할 때 결정. Project 관리(W7~W10)는 2-6에서 제공 |
+| **2-6. 프로젝트 관리** | Keep 목록에서 전용 화면. 전체 목록·말머리/상태 필터·이름/설명/말머리 등록·수정·네 라이프사이클·위아래 전체 정렬·연결 Keep을 보존하는 삭제 | R3, R4, W7~W10, W1(`PROSPECTIVE_PROJECT`), Project 개인 말머리 선택지 | 기존 API 재사용. 수정·삭제는 공통 3초 확인, 입력 보존·중복 전송 잠금·성공 후 GET 재시도. 말머리 자체 관리는 웹 |
 
 **가장 작은 가치 있는 첫 단계 = 2-0 + 2-1**: 읽기 API 5개와 쓰기 API 2개로, 폰에서 Keep 목록을 보고 바로 완료 처리할 수 있다. 쓰기 위험이 가장 낮은 두 API(멱등 설정 + 단순 토글)만 쓴다.
 
@@ -388,7 +389,7 @@ Keep 수정 저장·삭제의 확인창은 [모바일 화면 계약 §4.15](scre
 12. **모바일 삭제 허용** — 복구 API가 없다.
     → 권장: 허용(2-4)하되 확인 대화상자에 "복구할 수 없습니다. 끝난 항목이면 `내려놓음`을 권장합니다" 문구.
 13. **Project 관리** — 모바일에서 생성·수정·정렬·삭제할지.
-    → 권장: 웹 전용 유지. 모바일은 칩 표시와 Keep 이동(W5)만.
+    → 승인 범위: 모바일 프로젝트 관리에서 생성·수정·전체 순서·삭제·네 라이프사이클·기존 말머리 선택을 제공한다. 말머리 자체 관리는 웹에서 제공한다. 화면·실패 처리 계약은 `screen-spec.md` §4.16을 따른다.
 14. **오프라인** — 네트워크 없이 추가·완료를 쌓아 둘지.
     → 권장: 지원하지 않음. 실패하면 낙관적 갱신을 되돌리고 오류 토스트.
 15. **레거시 `COLLAPSED` 상태 16건** — 정리할지.

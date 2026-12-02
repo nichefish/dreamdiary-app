@@ -278,7 +278,7 @@ function authFlow(replies) {
     "@react-navigation/bottom-tabs": { createBottomTabNavigator: () => ({}) },
     "@react-navigation/native-stack": { createNativeStackNavigator: () => ({ Navigator: "Navigator", Screen: "Screen" }) },
     ...Object.fromEntries(["AnnualDetail", "AnnualList", "EntryDetail", "KeepDetail", "KeepHome", "Login", "MenuPlaceholder",
-      "Profile", "Search", "TagResult", "ThreadList", "ThreadResult", "Today"].map((name) => ["../screens/" + name + "Screen", {}]))
+      "Profile", "ProjectManage", "Search", "TagResult", "ThreadList", "ThreadResult", "Today"].map((name) => ["../screens/" + name + "Screen", {}]))
   });
   const nav = () => descendants(navigation.render());
   const form = () => descendants(screen.render());
@@ -326,6 +326,7 @@ test("모바일 로그인 직후 사용자를 확인하고 토큰을 갱신하�
   h.submit();
   await flush();
   assert.ok(h.nav().some((node) => node.props?.name === "Main"));
+  assert.ok(h.nav().some((node) => node.props?.name === "ProjectManage"));
   assert.equal(h.auth().user.username, FIXTURE_OWNER);
   assert.deepEqual(h.calls, ["hydrate", "get", "clear", "login", "hydrate", "get", "refresh"]);
 });
