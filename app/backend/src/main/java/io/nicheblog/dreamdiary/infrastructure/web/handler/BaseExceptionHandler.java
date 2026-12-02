@@ -31,6 +31,7 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import javax.persistence.EntityNotFoundException;
 import java.util.ArrayList;
@@ -79,6 +80,13 @@ public class BaseExceptionHandler {
      */
     private Object handleException(final Exception e, final WebRequest request, final HttpStatus status) {
         return handleException(e, request, status, "general");
+    }
+
+    /** multipart 파싱 단계의 요청 한도 초과도 안전한 안내와 413으로 반환한다. */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public Object handleUploadSize(final MaxUploadSizeExceededException e, final WebRequest request) {
+        return handleException(e, request, HttpStatus.PAYLOAD_TOO_LARGE, "general",
+                MessageUtils.getMessage("personal-files.size.exceeded"));
     }
 
     /**

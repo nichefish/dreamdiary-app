@@ -72,6 +72,18 @@ export function setUnauthorizedHandler(handler: () => void): () => void {
   return () => { if (_onUnauthorized === handler) _onUnauthorized = null; };
 }
 
+/** JSON 요청과 네이티브 파일 전송이 같은 인증 만료 처리를 사용한다. 호출 전에 요청 소유권을 확인한다. */
+export function handleUnauthorizedResponse(): void {
+  void clearAccessToken();
+  _onUnauthorized?.();
+}
+
+/** 네이티브 전송에도 현재 서버의 인증과 MOBILE 채널을 명시한다. */
+export function getAuthenticatedHeaders(): Record<string, string> {
+  const token = getAccessToken();
+  return { Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...CLIENT_CHANNEL_HEADERS };
+}
+
 function buildUrl(path: string, query?: RequestOptions["query"], baseUrl = API_BASE_URL) {
   const url = new URL(path, baseUrl);
 
@@ -109,10 +121,15 @@ function getResponseErrorMessage(responseBody: unknown, status: number): string 
 }
 
 /** 서버 전환은 전송을 중단하며, 이미 서버에 도달한 쓰기의 결과는 재전송하지 않는다. */
-const activeRequests = new Map<AbortController, () => void>();
+const activeRequests = new Set<() => void>();
+/** JSON·파일 전송을 서버 전환 시 같은 취소 경로에 등록한다. */
+export function registerRequestCancellation(cancel: () => void): () => void {
+  activeRequests.add(cancel);
+  return () => { activeRequests.delete(cancel); };
+}
 export function cancelServerRequests(): void {
   console.info("[API] server switch cancels requests", { count: activeRequests.size });
-  for (const cancel of activeRequests.values()) cancel();
+  for (const cancel of activeRequests) cancel();
 }
 
 /** 이전 서버의 응답은 인증·토큰·화면 상태에 적용하지 않는다. */
@@ -127,16 +144,22 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const token = getAccessToken();
   const generation = getApiGeneration();
   const baseUrl = API_BASE_URL;
-  const assertCurrent = () => {
+  const assertCurrent = (checkAborted = true) => {
     if (generation !== getApiGeneration()) {
       console.info("[API] previous server response discarded", { path });
       throw new ApiServerChangedError();
     }
+    if (checkAborted && signal?.aborted) {
+      const error = new Error("요청이 취소됐습니다.");
+      error.name = "AbortError";
+      throw error;
+    }
   };
 
   const controller = new AbortController();
+  let unregister: () => void = () => {};
   const cancelled = new Promise<never>((_, reject) => {
-    activeRequests.set(controller, () => {
+    unregister = registerRequestCancellation(() => {
       controller.abort();
       reject(new ApiServerChangedError());
     });
@@ -184,8 +207,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
       if (!response.ok) {
         if (response.status === 401) {
-          void clearAccessToken();
-          _onUnauthorized?.();
+          handleUnauthorizedResponse();
         }
         // 401 은 전역 핸들러(자동 로그아웃)가 처리하는 정상 흐름이므로 오류 토스트를 띄우지 않는다.
         if (response.status === 401 || expectedErrorStatuses?.includes(response.status)) {
@@ -200,7 +222,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     };
     return await Promise.race([operation(), deadline, cancelled]);
   } catch (error) {
-    assertCurrent();
+    assertCurrent(false);
     if (timedOut || error instanceof ApiConnectionError) {
       console.warn("[API] request timed out", { path, method: init.method ?? "GET" });
       throw error instanceof ApiConnectionError ? error : new ApiConnectionError("timeout", writeRequest);
@@ -211,7 +233,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     }
     throw error;
   } finally {
-    activeRequests.delete(controller);
+    unregister();
     clearTimeout(timer);
     signal?.removeEventListener("abort", cancel);
   }

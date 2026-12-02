@@ -12,6 +12,7 @@ import { ProjectManageScreen } from "../screens/ProjectManageScreen";
 import { LoginScreen } from "../screens/LoginScreen";
 import { MenuPlaceholderScreen } from "../screens/MenuPlaceholderScreen";
 import { ProfileScreen } from "../screens/ProfileScreen";
+import { PersonalFilesScreen } from "../screens/PersonalFilesScreen";
 import { SearchScreen } from "../screens/SearchScreen";
 import { TagResultScreen } from "../screens/TagResultScreen";
 import { ThreadListScreen } from "../screens/ThreadListScreen";
@@ -50,6 +51,7 @@ export type RootStackParamList = {
   KeepHome: { reminder?: import("../notifications/keepPushTap").KeepReminderWindow } | undefined;
   /** Keep 목록에서 여는 사용자 Project 등록·수정·상태·순서·삭제 관리 화면. */
   ProjectManage: undefined;
+  PersonalFiles: undefined;
   /**
    * Keep 읽기·편집 통합 화면. id 로 GET /api/prospective/keep/{id} 를 다시 읽는다.
    * item = 목록 항목(상세 응답이 오기 전 임시 표시), projectTitle = 목록에서 해석한 Project 이름
@@ -206,6 +208,7 @@ export function AppNavigator() {
             options={{ animation: "slide_from_right" }}
           />
           <Stack.Screen name="ProjectManage" component={ProjectManageScreen} options={{ animation: "slide_from_right" }} />
+          <Stack.Screen name="PersonalFiles" component={PersonalFilesScreen} options={{ animation: "slide_from_right" }} />
           <Stack.Screen
             name="MenuPlaceholder"
             component={MenuPlaceholderScreen}

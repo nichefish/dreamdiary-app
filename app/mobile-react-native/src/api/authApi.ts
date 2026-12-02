@@ -22,11 +22,12 @@ export function login(username: string, password: string) {
   });
 }
 
-/** access JWT 재발급 — POST /api/auth/refresh (쿠키 refresh 기반, WebSocket 토큰 갱신용) */
-export function refreshAccessToken() {
+/** access JWT 재발급 — POST /api/auth/refresh (쿠키 refresh 기반, WebSocket·네이티브 파일 전송 인증용) */
+export function refreshAccessToken(signal?: AbortSignal) {
   return request<AjaxResponse>("/api/auth/refresh", {
     method: "POST",
     body: JSON.stringify({}),
+    signal,
     captureAccessToken: true
   });
 }

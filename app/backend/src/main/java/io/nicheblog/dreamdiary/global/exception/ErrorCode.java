@@ -11,6 +11,7 @@ public enum ErrorCode {
     BAD_REQUEST,
     NOT_FOUND,
     CONFLICT,
+    PAYLOAD_TOO_LARGE,
     INTERNAL_ERROR,
     REFLECTION_TARGET_REQUIRED,
     REFLECTION_SAVE_FAILED,
@@ -30,6 +31,7 @@ public enum ErrorCode {
             case 403 -> ACCESS_DENIED;
             case 404 -> NOT_FOUND;
             case 409 -> CONFLICT;
+            case 413 -> PAYLOAD_TOO_LARGE;
             default -> INTERNAL_ERROR;
         };
     }

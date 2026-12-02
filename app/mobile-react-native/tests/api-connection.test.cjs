@@ -192,6 +192,17 @@ test("시간 초과 뒤 늦게 온 401은 인증을 지우거나 화면 상태�
   assert.equal(c.clearedTokens(), 0);
 });
 
+test("호출자 취소 뒤 늦은 401은 현재 인증을 지우지 않음", async () => {
+  let finish;
+  const controller = new AbortController();
+  const c = client(() => new Promise((resolve) => { finish = resolve; }));
+  const pending = c.api.request(FIXTURE_PATH, { signal: controller.signal });
+  controller.abort(); finish(response(401));
+  await assert.rejects(pending, (e) => e.name === "AbortError");
+  assert.equal(c.unauthorized(), 0);
+  assert.equal(c.clearedTokens(), 0);
+});
+
 /** 가상 푸시 해제 결과로 인증 정리의 순서와 실패 시 보존을 관측한다. */
 test("푸시 해제 실패는 서버 로그아웃·로컬 토큰 정리 없이 인증 보존", async () => {
   const calls = [];

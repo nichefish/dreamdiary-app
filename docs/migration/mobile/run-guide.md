@@ -213,6 +213,8 @@ npm run type-check
 - **네이티브 푸시 의존성**: `expo-notifications`(`~57.0.22`)와 `expo-crypto`(`~57.0.4`)는 Expo SDK 57 호환 버전을 사용한다. `app.json`의 notifications 플러그인은 알림 색을 제공하며 네이티브 매니페스트의 Android 알림 권한을 병합한다. 앱이 실행 중 `keep-reminder` 채널을 만든다. 플러그인·Firebase 클라이언트 구성 변경은 `build-android-apk.ps1 -CleanPrebuild`로 네이티브 구성을 반영한다. 실제 수신 구성은 아래 Keep 서버 푸시 설정과 검증 절을 따른다.
 - **Expo Go(SDK 57)**: 로컬 알림 예약·표시는 Expo Go에서도 동작한다(Expo Go에서 빠진 것은 Android 원격 푸시뿐). 다만 시작 시 `expo-notifications functionality is not fully supported in Expo Go` 경고가 콘솔에 한 번 뜨고, 알림 채널 이름·아이콘 색은 Expo Go 앱 기준이다. 확인은 APK(§5.5)를 권장한다.
 
+개인 보관함은 `expo-document-picker`(`~57.0.3`)와 `expo-file-system`(`~57.0.7`)을 사용한다. 패키지 변경을 받은 뒤 `npm install`과 새 APK 빌드·설치를 수행한다(§5.5). `나 → 개인 보관함`에서 시스템 파일 선택기로 업로드하고, 다운로드는 저장 폴더를 선택한다. 앱 저장소 전체 접근 권한은 요구하지 않는다. 전송 중 취소와 화면 이탈·계정/서버 전환 시 중단, 선택 폴더 권한·남은 공간·대용량 전송은 실기기에서 확인한다. [SDK 57 FileSystem](https://docs.expo.dev/versions/v57.0.0/sdk/filesystem/), [DocumentPicker](https://docs.expo.dev/versions/v57.0.0/sdk/document-picker/)의 네이티브 파일/캐시 사본 API를 사용하고 다운로드 본문은 `expo/fetch` 스트림으로 처리한다.
+
 ### 4.1 Gradle 태스크 (`gradle/mobile.gradle`)
 
 IntelliJ Gradle 창의 `mobile` 그룹에서 실행하거나 루트에서 `.\gradlew.bat <태스크>`로 실행합니다.

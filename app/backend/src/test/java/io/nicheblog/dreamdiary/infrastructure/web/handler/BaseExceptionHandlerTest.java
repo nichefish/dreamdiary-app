@@ -56,6 +56,21 @@ class BaseExceptionHandlerTest {
     }
 
     @Test
+    void multipartSizeFailureReturns413WithTraceAndSafeMessage() {
+        final var exception = new org.springframework.web.multipart.MaxUploadSizeExceededException(1024);
+        try (final MockedStatic<MessageUtils> messages = mockStatic(MessageUtils.class)) {
+            messages.when(() -> MessageUtils.getExceptionMsg(exception)).thenReturn("FIXTURE_SIZE_FAILURE");
+            messages.when(() -> MessageUtils.getMessage("personal-files.size.exceeded")).thenReturn("FIXTURE_SIZE_LIMIT");
+            final var response = (ResponseEntity<?>) handler.handleUploadSize(exception, request);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+            final AjaxResponse body = (AjaxResponse) response.getBody();
+            assertThat(body.getErrorCode()).isEqualTo(ErrorCode.PAYLOAD_TOO_LARGE);
+            assertThat(body.getMessage()).isEqualTo("FIXTURE_SIZE_LIMIT");
+            assertThat(body.getTraceId()).isEqualTo(FIXTURE_TRACE_ID);
+        }
+    }
+
+    @Test
     void entityNotFoundReturnsNotFound() {
         final EntityNotFoundException exception = new EntityNotFoundException("not found");
         assertResponse(() -> handler.handleEntityNotFoundException(exception, request), exception, HttpStatus.NOT_FOUND, "not found", ErrorCode.NOT_FOUND);

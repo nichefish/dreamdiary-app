@@ -44,6 +44,7 @@
           <li class="nav-item"><router-link :to="{ name: 'user-my-security' }" class="nav-link">{{ t("user.my.tab.security") }}</router-link></li>
           <li class="nav-item"><router-link :to="{ name: 'user-my-journal' }" class="nav-link">{{ t("user.my.tab.journal") }}</router-link></li>
           <li class="nav-item"><router-link :to="{ name: 'user-my-prefixes' }" class="nav-link">{{ t("user.my.tab.prefixes") }}</router-link></li>
+          <li class="nav-item"><router-link :to="{ name: 'user-my-files' }" class="nav-link">{{ t("user.my.tab.files") }}</router-link></li>
         </ul>
       </div>
 

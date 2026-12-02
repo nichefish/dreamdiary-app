@@ -237,6 +237,10 @@ public interface ApiUrl {
     /** 로그인 사용자의 저널 설정 */
     String JOURNAL_MY_SETTINGS = JOURNAL_SETTINGS + "/me";
 
+    /** 로그인 사용자 개인 파일 보관함 */
+    String USER_MY_FILES = Prefix.API + "/my/files";
+    String USER_MY_FILES_DOWNLOAD = USER_MY_FILES + "/download";
+
     /** (공통) 파일 */
     String FILE_DOWNLOAD_CHK_AJAX = Prefix.API + "/file/file-download-chk";
     String FILE_INFO_LIST_AJAX = Prefix.API + "/file/file-info-list";

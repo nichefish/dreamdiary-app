@@ -95,6 +95,7 @@
 | `NotAuthorizedException`, `AccessDeniedException` | 403 | 권한 오류 메시지 |
 | `EntityNotFoundException`, `NoHandlerFoundException` | 404 | 대상 데이터/경로 없음 메시지 |
 | `DuplicateException`, `DataIntegrityViolationException` | 409 | 중복 또는 데이터 무결성 충돌 메시지 |
+| `MaxUploadSizeExceededException` | 413 | 서버 업로드 용량 한도 초과 안내·`PAYLOAD_TOO_LARGE` |
 | 그 밖의 `Exception` | 500 | 상세 예외는 서버 로그에만 기록하고 응답에는 `msg.rslt.exception` 공통 메시지만 노출 |
 
 메시지가 영문 내부 조건문인 `BusinessException`은 예외 클래스 번들의 공통 요청 실패 문구로 치환하며, 메시지 키나 명시적 사용자 메시지는 그대로 해석한다.

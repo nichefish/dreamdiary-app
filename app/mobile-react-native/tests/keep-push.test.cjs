@@ -319,7 +319,7 @@ function channelFlow({ platform = "android", setting, granted = true, failRegist
     react: { useState: (value) => [value, () => {}], useEffect() {}, useCallback: (fn) => fn, useRef: (value) => ({ current: value }) },
     "react-native": { ...native, StyleSheet: { create: (styles) => styles } },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
-    "@react-navigation/native": { useFocusEffect() {} },
+    "@react-navigation/native": { useFocusEffect() {}, useNavigation: () => ({ navigate() {} }) },
     "../context/AuthContext": { useAuth: () => ({
       user: null, pushStatus: status, retryPush: () => { pendingRetry = keepPushRegistration.sync(); return pendingRetry; }
     }) },
@@ -409,7 +409,7 @@ function profileStatsFlow(now = Date.now()) {
       return { remove() { if (appStateChange === cb) appStateChange = undefined; } };
     } } },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
-    "@react-navigation/native": { useFocusEffect(fn) { focusEffect = fn; } },
+    "@react-navigation/native": { useFocusEffect(fn) { focusEffect = fn; }, useNavigation: () => ({ navigate() {} }) },
     "../context/AuthContext": { useAuth: () => ({ user: null, pushStatus: {} }) },
     "../api/journalDayApi": { getMonthlyJournalDays(month) {
       let resolve, reject;

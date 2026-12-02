@@ -278,7 +278,7 @@ function authFlow(replies) {
     "@react-navigation/bottom-tabs": { createBottomTabNavigator: () => ({}) },
     "@react-navigation/native-stack": { createNativeStackNavigator: () => ({ Navigator: "Navigator", Screen: "Screen" }) },
     ...Object.fromEntries(["AnnualDetail", "AnnualList", "EntryDetail", "KeepDetail", "KeepHome", "Login", "MenuPlaceholder",
-      "Profile", "ProjectManage", "Search", "TagResult", "ThreadList", "ThreadResult", "Today"].map((name) => ["../screens/" + name + "Screen", {}]))
+      "Profile", "ProjectManage", "PersonalFiles", "Search", "TagResult", "ThreadList", "ThreadResult", "Today"].map((name) => ["../screens/" + name + "Screen", {}]))
   });
   const nav = () => descendants(navigation.render());
   const form = () => descendants(screen.render());
@@ -309,6 +309,7 @@ for (const [label, reply, message, clear] of [
     await flush();
     assert.deepEqual(h.calls, ["hydrate", "get", "clear"]);
     assert.ok(h.nav().some((node) => node.props?.name === "Login"));
+    assert.equal(h.nav().some((node) => node.props?.name === "PersonalFiles"), false);
     h.submit();
     await flush();
     assert.ok(h.nav().some((node) => node.props?.name === "Login"));
@@ -327,6 +328,7 @@ test("모바일 로그인 직후 사용자를 확인하고 토큰을 갱신하�
   await flush();
   assert.ok(h.nav().some((node) => node.props?.name === "Main"));
   assert.ok(h.nav().some((node) => node.props?.name === "ProjectManage"));
+  assert.ok(h.nav().some((node) => node.props?.name === "PersonalFiles"));
   assert.equal(h.auth().user.username, FIXTURE_OWNER);
   assert.deepEqual(h.calls, ["hydrate", "get", "clear", "login", "hydrate", "get", "refresh"]);
 });

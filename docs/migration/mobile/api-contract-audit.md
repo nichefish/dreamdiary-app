@@ -132,3 +132,4 @@ API 호출자는 기능별 모듈을 직접 참조한다. `client.ts`가 인증 
 | `projectApi.ts` | Project 상세·등록·수정·삭제·전체 순서·네 라이프사이클·개인 말머리 선택지. 목록은 기존 `keepApi.getKeepProjects`를 공유 |
 | `menuApi.ts` | 사용자 메뉴 |
 | `keepReminderApi.ts` | 알림 기기 등록/해제·알림 대상 Keep 조회 |
+| `personalFilesApi.ts` | `GET /api/my/files`의 `rsltObj: {folder,maxRequestBytes,files:[{name,size,modifiedAt}]}`. `POST /api/my/files`의 multipart `file` 업로드는 `rslt`와 HTTP 상태를 함께 확인. `GET /api/my/files/download?name=`은 attachment/octet-stream을 검사해 스트림으로 수신한다. 현재 사용자 폴더만 서버에서 해석하며 MOBILE·Bearer 인증, XMLHttpRequest 헤더, 공통 401 처리·서버 전환 취소를 공유한다. |

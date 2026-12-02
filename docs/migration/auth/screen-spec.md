@@ -12,7 +12,7 @@
 | 로그인 | `/sign-in` | `SignIn.vue` | `SignInPage.tsx` | AuthLayout | ✓ | ✓ |
 | 계정 신청 | `/user/signup` | `UserSignupPage.vue` | — | AuthLayout | ✓ | ❌ |
 | 계정 인증 결과 | `/auth/verify-result` | `VerifyResultPage.vue` | — | AuthLayout | ✓ | ❌ |
-| 내 설정 | `/my/profile`, `/my/security`, `/my/journal`, `/my/prefixes` | `UserMyPage.vue` + `UserMy*Tab.vue` | — | DefaultLayout | ✓ | ❌ |
+| 내 설정 | `/my/profile`, `/my/security`, `/my/journal`, `/my/prefixes`, `/my/files` | `UserMyPage.vue` + `UserMy*Tab.vue` | — | DefaultLayout | ✓ | ❌ |
 
 > 계정 신청 승인 관리는 계정 관리 화면의 탭(`/admin/users?tab=signup`)으로 흡수됐다. 관리자 기능이므로 `admin/screen-spec.md` 참조.
 
@@ -76,7 +76,7 @@
 
 ## 내 설정 (`user-my`)
 
-- **Vue SPA**: `/my/profile`, `/my/security`, `/my/journal`, `/my/prefixes` (`/my`는 `/my/profile`로 redirect)
+- **Vue SPA**: `/my/profile`, `/my/security`, `/my/journal`, `/my/prefixes`, `/my/files` (`/my`는 `/my/profile`로 redirect)
 - **스토어**: `features/user/stores/userMy.ts`, `features/user/stores/userCategories.ts`
 - **본문 상단**: breadcrumb와 중복되는 제목·설명문 및 별도 새로고침 버튼은 렌더링하지 않는다. 프로필 이미지·닉네임·계정·역할 공통 정체성 헤더와 URL 기반 탭을 표시한다.
 - **메뉴 모드**: `/my` 진입은 사용자/관리자 메뉴 모드를 전환하지 않는다. 관리자 모드에서 프로필 메뉴로 들어오면 관리자 사이드바를 유지하고, 사용자 모드에서 들어오면 사용자 사이드바를 유지한다.
@@ -89,6 +89,17 @@
 | 보안 | `/my/security` | `UserMySecurityTab.vue` | 허용 IP를 표시하고 비밀번호 변경 모달을 연다. |
 | 저널 설정 | `/my/journal` | `UserMyJournalTab.vue` | 저널 일자 공통 진입점에서 사용할 일간·주간·월간 기본 보기를 조회·저장한다. |
 | 말머리 관리 | `/my/prefixes` | `UserMyPrefixesTab.vue` | 초기 화면의 작은 `저널` 도메인 헤더 아래 `일기 챕터 / 노트 챕터 / 일기 / 꿈 / 노트` 고정 대상 5행, 이어서 `Keep` 도메인 헤더 아래 `Keep 항목`(content_type `PROSPECTIVE_KEEP`) 1행을 표시하고, 행을 누르면 해당 개인 Prefix 목록의 생성·수정·정렬·색·활성 상태를 관리하는 공통 모달(`PersonalPrefixManageModal`)을 연다. 스레드 말머리(`JOURNAL_THREAD`)는 저널 스레드 목록의 말머리 탭 행과 등록·수정 공용 편집 폼에서 같은 모달로 관리한다. 색은 태그 프로필 모달과 같은 `TEXT_CLASS_CD` select 로 고르며 선택지·표시 규약을 그대로 공유한다. |
+| 개인 보관함 | `/my/files` | `UserMyFilesTab.vue` | 로그인 사용자 본인의 서버 폴더 파일을 조회·업로드·다운로드한다. |
+
+### 개인 보관함
+
+- `GET/POST /api/my/files`, `GET /api/my/files/download?name=`는 매 요청 인증을 요구한다. 서버 인증 정보의 사용자 영속 ID만 폴더 선택에 사용하며 요청으로 소유자를 지정하지 않는다. 관리자도 본인의 보관함을 사용한다.
+- 저장 위치는 `app.personal-files.root-dir`(기본 `files/personal`) 아래 `{사용자 영속 ID}/`다. 폴더 바로 아래에 복사한 일반 파일은 DB 등록 없이 다음 목록 조회에 표시된다. 하위 폴더·숨김 파일·임시 업로드 파일·심볼릭 링크는 제공하지 않는다. 파일은 공개 정적 경로 밖에 보관한다.
+- 파일명·크기·수정 시각과 다운로드를 표시하고 파일 하나를 선택해 업로드한다. 업로드 중 중복 전송을 막고 진행률을 표시한다. 업로드는 기존 서버의 500MB 요청 한도를 따르며 같은 이름은 409로 거부해 기존 파일을 보존한다. 쿠키 인증 업로드는 `X-Requested-With: XMLHttpRequest`를 요구해 외부 사이트의 단순 form POST를 차단한다. 실패한 업로드는 임시 파일을 정리하고 미완성 파일을 게시하지 않는다. 응답이 유실되면 목록으로 결과를 확인하며 자동 재전송하지 않는다.
+- 다운로드는 인증된 요청에서 첨부 파일로 스트리밍하며 파일 종류에 따라 실행·미리보기를 하지 않는다. 응답은 브라우저·공유 캐시에 저장하지 않는다. 경로 이탈·운영체제 특수 파일명·링크를 통한 다른 폴더 접근을 거부한다.
+- 목록 실패는 빈 상태와 구분하고 재시도를 제공한다. 업로드 성공 후 목록 갱신 실패는 업로드 성공과 조회 오류를 함께 표시하며 재시도는 조회만 수행한다. 업로드 결과를 확인하지 못했다는 안내는 목록 오류와 독립이며, 업로드 결과가 불명확해진 뒤 시작한 목록 조회가 성공하면 해제한다. 화면 해제·인증 사용자 변경 후 이전 응답을 반영하지 않는다. 실제 저장 경로와 복사 절차는 `docs/DEV_NOTES.md`의 개인 보관함 절을 따른다.
+
+### 공통 설정 동작
 
 - 탭은 로컬 상태가 아니라 Vue Router 하위 route로 유지하므로 새로고침·직접 URL 진입·브라우저 앞뒤 이동 시 같은 탭을 복원한다.
 - 공통 헤더의 보안 버튼은 `/my/security`로 이동하며 비밀번호 모달을 직접 열지 않는다.
@@ -107,7 +118,7 @@
 
 - 레이아웃: 앱 기본 레이아웃.
 - 툴바: 별도 툴바 없음. `/my` 화면 진입 시 사용자 정보를 조회하고, 프로필 이미지 변경/삭제 후에는 내부적으로 사용자 정보와 인증 상태를 갱신한다.
-- 메인 영역: `UserMyPage.vue` — 공통 정체성 헤더(프로필 이미지·닉네임·계정·역할) + URL 기반 탭(`UserMyProfileTab` / `UserMySecurityTab` / `UserMyJournalTab` / `UserMyPrefixesTab`).
+- 메인 영역: `UserMyPage.vue` — 공통 정체성 헤더(프로필 이미지·닉네임·계정·역할) + URL 기반 탭(`UserMyProfileTab` / `UserMySecurityTab` / `UserMyJournalTab` / `UserMyPrefixesTab` / `UserMyFilesTab`).
 - 모달: 비밀번호 변경 모달(보안 탭)
 
 ### Key UI Elements

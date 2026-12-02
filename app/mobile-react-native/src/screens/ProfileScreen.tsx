@@ -10,7 +10,9 @@ import {
   View
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { RootStackParamList } from "../navigation/AppNavigator";
 import { useAuth } from "../context/AuthContext";
 import { getMonthlyJournalDays } from "../api/journalDayApi";
 import { colors } from "../theme/colors";
@@ -64,6 +66,7 @@ function calcMonthStats(monthDays: JournalDay[]): MonthStats {
 // ─── 메인 화면 ──────────────────────────────────────────────
 
 export function ProfileScreen() {
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { user, logout, pushStatus, retryPush } = useAuth();
   const [loggingOut, setLoggingOut]     = useState(false);
   const [statsView, setStatsView] = useState<MonthStatsView>({ ym: currentYearMonth(), phase: "loading" });
@@ -163,6 +166,11 @@ export function ProfileScreen() {
             ) : null}
           </View>
         )}
+
+        <Pressable accessibilityRole="button" onPress={() => navigation.navigate("PersonalFiles")} style={styles.statsCard}>
+          <Text style={styles.statsTitle}>개인 보관함 ›</Text>
+          <Text style={styles.statLabel}>서버의 내 파일을 올리고 휴대폰에 저장합니다.</Text>
+        </Pressable>
 
         {/* 이번 달 통계 카드 */}
         <View style={styles.statsCard}>

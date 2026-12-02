@@ -224,6 +224,12 @@ const routes: Array<RouteRecordRaw> = [
             name: "user-my-prefixes",
             component: () => import("@/features/user/components/UserMyPrefixesTab.vue"),
           },
+          {
+            path: "files",
+            name: "user-my-files",
+            component: () => import("@/features/user/components/UserMyFilesTab.vue"),
+            meta: { pageTitleKey: "user.my.tab.files" },
+          },
         ],
       },
       {
