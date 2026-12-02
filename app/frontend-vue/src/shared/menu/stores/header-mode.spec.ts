@@ -11,7 +11,6 @@ vi.mock("@/shared/auth/stores/auth", () => ({ useAuthStore: () => ({ canUseMngrM
 vi.mock("@/shared/menu/stores/menu", () => ({ useMenuStore: () => ({ mode: "USER", setMenuMode }) }));
 vi.mock("@/shared/theme/stores/theme", () => ({ useThemeStore: () => ({ mode: "light" }) }));
 vi.mock("@/shared/i18n/stores/locale", () => ({ useLocaleStore: () => ({ locale: "ko", t: (key: string) => key }) }));
-vi.mock("@/app/layouts/default/components/menus/NotificationsMenu.vue", () => ({ default: { render: () => null } }));
 vi.mock("@/app/layouts/default/components/menus/UserAccountMenu.vue", () => ({ default: { render: () => null } }));
 
 const fixtureView = defineComponent({ render: () => null });
@@ -41,12 +40,29 @@ async function mountNavbar() {
   const root = document.createElement("div");
   app.mount(root);
   cleanup = () => { app.unmount(); push.mockRestore(); };
-  return { select: root.querySelector("select")!, push };
+  return { root, select: root.querySelector("select")!, push };
 }
 
 describe("헤더 모드 전환 경로", () => {
   beforeEach(() => { setMenuMode.mockReset(); });
   afterEach(() => { cleanup?.(); cleanup = undefined; });
+
+  it("does not render the demo notification bell", async () => {
+    const { root } = await mountNavbar();
+    expect(root.querySelector("#kt_menu_item_wow")).toBeNull();
+    expect(root.querySelector("#kt_header_user_menu_toggle")).not.toBeNull();
+    expect(root.querySelector("#kt_app_header_menu_toggle")).not.toBeNull();
+    expect(root.querySelector("select")).not.toBeNull();
+    expect(root.querySelector('[title="navbar.theme.switch-dark.tooltip"]')).not.toBeNull();
+    expect(root.querySelector('[title="navbar.locale.switch-english.tooltip"]')).not.toBeNull();
+  });
+
+  it("does not render disconnected activities or chat controls", async () => {
+    const { root } = await mountNavbar();
+    expect(root.querySelector("#kt_activities_toggle")).toBeNull();
+    expect(root.querySelector("#kt_drawer_chat_toggle")).toBeNull();
+    expect(root.querySelector(".animation-blink")).toBeNull();
+  });
 
   it.each([true, false])("선택이 겹치면 요청 완료 순서와 무관하게 마지막 경로만 연다 (%s)", async (latestFirst) => {
     const { select, push } = await mountNavbar();

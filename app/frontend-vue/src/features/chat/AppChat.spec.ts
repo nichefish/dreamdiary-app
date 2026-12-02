@@ -11,7 +11,6 @@ vi.mock("@/shared/auth/stores/auth", () => ({ useAuthStore: () => ({ isAuthentic
 vi.mock("@/shared/i18n/stores/locale", () => ({ useLocaleStore: () => ({
   t: (key: string) => key === "chat.empty.seed.1" ? "FIXTURE_SEED_QUESTION" : key,
 }) }));
-vi.mock("./components/ChatLauncher.vue", () => ({ default: { template: "<span />" } }));
 vi.mock("./components/ChatHeader.vue", () => ({ default: { template: "<span />" } }));
 vi.mock("./components/ChatSessionBar.vue", () => ({ default: { template: "<span />" } }));
 vi.mock("./components/ChatMessageRow.vue", () => ({ default: { template: "<span />" } }));
@@ -180,4 +179,20 @@ it("소켓 쓰기가 실패하면 준비 중 표시를 되돌리고 입력을 �
   expect(chat.isWaitingResponse).toBe(false);
   expect(root.textContent).toContain(FIXTURE_CONNECTION_ERROR);
   expect(frames()).toHaveLength(0);
+});
+
+it("keeps the real chat launcher and its connection state", async () => {
+  const launcher = root.querySelector<HTMLButtonElement>(".app-chat-engage-btn")!;
+  expect(launcher).not.toBeNull();
+  const bullet = launcher.querySelector(".bullet")!;
+  chat.isConnected = false;
+  await nextTick();
+  expect(bullet.classList.contains("bg-secondary")).toBe(true);
+  chat.isConnected = true;
+  await nextTick();
+  expect(bullet.classList.contains("bg-success")).toBe(true);
+  launcher.click();
+  await vi.waitFor(() => expect(root.querySelector(".app-chat-drawer")).toBeNull());
+  launcher.click();
+  await vi.waitFor(() => expect(root.querySelector(".app-chat-drawer")).not.toBeNull());
 });
