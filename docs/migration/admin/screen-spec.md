@@ -75,7 +75,7 @@
 - `sessionTimeoutMinutes`: 사용자 체감 로그인 유지 시간(분). `HttpSession#setMaxInactiveInterval`, JWT access token `exp`, JWT 쿠키 max-age, JWT 검증의 `issuedAt + policyTimeout` 기준에 함께 적용
 - `passwordHistoryCount`: 최근 비밀번호 재사용 제한 개수. 기본값은 `2`이며, `0`이면 현재 비밀번호/이전 비밀번호 이력 재사용 검사를 수행하지 않는다.
 - IP 허용 정책, 허용 IP 목록 CRUD
-- `GET /api/auth/policy` → 현재 정책 조회
+- `GET /api/auth/policy` → 현재 정책 조회. 이 화면에 들어온 뒤 확인된 조회에 성공해야 편집과 저장을 열며, 실패하면 정책 조회만 다시 시도한다.
 - `PUT /api/auth/policy` → 정책 수정
 
 ---

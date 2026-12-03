@@ -7,7 +7,13 @@
           {{ t('common.loading') }}
         </div>
 
-        <form class="auth-policy-form" @submit.prevent="save">
+        <div v-if="loadFailed" class="alert alert-warning" role="status">
+          <p class="mb-2">{{ t('auth.policy.load.failure') }}</p>
+          <button type="button" class="btn btn-sm btn-light-primary auth-policy-retry" @click="reload">
+            {{ t('auth.policy.load.retry') }}
+          </button>
+        </div>
+        <form v-if="readConfirmed" class="auth-policy-form" @submit.prevent="save">
           <div class="auth-policy-row">
             <div>
               <label for="duplicateLoginAllowedYn" class="form-label fw-bold">{{ t('auth.policy.dup-login.label') }}</label>
@@ -51,7 +57,7 @@
 
       <div class="card-footer">
         <div class="d-flex justify-content-end">
-          <button type="button" class="btn btn-sm btn-primary" :disabled="store.saving" @click="save">
+          <button type="button" class="btn btn-sm btn-primary" :disabled="!canSave" @click="save">
             <span v-if="store.saving" class="spinner-border spinner-border-sm me-1"></span>
             <i v-else class="bi bi-pencil-square"></i>
             {{ t('common.save') }}
@@ -63,9 +69,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { swalAlert, swalConfirm } from "@/shared/utils/swal";
+import { isAuthExpiredError } from "@/shared/utils/authError";
 import { useAuthPolicyStore, type AuthPolicy } from "@/features/admin/stores/authPolicy";
 
 type NumberPolicyKey = Exclude<keyof AuthPolicy, "id" | "duplicateLoginAllowedYn">;
@@ -81,6 +88,12 @@ interface FieldDef {
 
 const store = useAuthPolicyStore();
 const { t } = useLocaleStore();
+const readConfirmed = ref(false);
+const loadFailed = ref(false);
+const canSave = computed(() => readConfirmed.value && !store.loading && !store.saving);
+let active = true;
+let readPending = false;
+onBeforeUnmount(() => { active = false; });
 
 const form = reactive<AuthPolicy>({
   id: null,
@@ -165,6 +178,7 @@ const duplicateLoginAllowed = computed({
 watch(
   () => store.policy,
   (policy) => {
+    if (!readConfirmed.value) return;
     Object.assign(form, policy);
     form.duplicateLoginAllowedYn = policy.duplicateLoginAllowedYn === "Y" ? "Y" : "N";
   },
@@ -184,14 +198,30 @@ function validate(): boolean {
 }
 
 async function reload() {
-  await store.fetchPolicy();
-  Object.assign(form, store.policy);
-  form.duplicateLoginAllowedYn = store.policy.duplicateLoginAllowedYn === "Y" ? "Y" : "N";
+  if (!active || readPending) return;
+  readPending = true;
+  loadFailed.value = false;
+  readConfirmed.value = false;
+  try {
+    const loaded = await store.fetchPolicy();
+    if (!active) return;
+    if (!loaded) {
+      loadFailed.value = true;
+      return;
+    }
+    Object.assign(form, loaded);
+    form.duplicateLoginAllowedYn = loaded.duplicateLoginAllowedYn === "Y" ? "Y" : "N";
+    readConfirmed.value = true;
+  } catch (error) {
+    if (active && !isAuthExpiredError(error)) loadFailed.value = true;
+  } finally {
+    readPending = false;
+  }
 }
 
 async function save() {
-  if (!validate()) return;
-  if (!await swalConfirm(t("auth.policy.save.confirm"), { action: "modify" })) return;
+  if (!active || !canSave.value || !validate()) return;
+  if (!await swalConfirm(t("auth.policy.save.confirm"), { action: "modify" }) || !active || !canSave.value) return;
 
   try {
     const message = await store.savePolicy({ ...form });
