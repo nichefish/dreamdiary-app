@@ -44,6 +44,7 @@ export function LoginScreen() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitInFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const passwordInputRef = useRef<TextInput>(null);
@@ -59,9 +60,10 @@ export function LoginScreen() {
   }
 
   async function handleLogin() {
-    if (isSubmitting) return;
+    if (submitInFlight.current) return;
     setError(null);
     if (!validateLoginForm()) return;
+    submitInFlight.current = true;
     setIsSubmitting(true);
     try {
       await login(username.trim(), password);
@@ -69,6 +71,7 @@ export function LoginScreen() {
     } catch (e) {
       setError(e instanceof Error ? e.message : TEXT.failure);
     } finally {
+      submitInFlight.current = false;
       setIsSubmitting(false);
     }
   }

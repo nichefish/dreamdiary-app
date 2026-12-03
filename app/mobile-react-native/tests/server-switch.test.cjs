@@ -321,6 +321,27 @@ for (const [label, reply, message, clear] of [
   });
 }
 
+test("DD-177 같은 렌더의 버튼과 키보드 제출은 한 번만 로그인하고 실패 후 재시도한다", async () => {
+  const authRead = deferred();
+  const h = authFlow([fixtureAnonymous, () => authRead.promise, fixtureUser]);
+  await flush();
+  const inputs = h.form().filter((node) => node.type === "TextInput");
+  inputs[0].props.onChangeText(FIXTURE_OWNER);
+  inputs[1].props.onChangeText("fixture-password");
+  const sameRender = h.form();
+  const button = sameRender.find((node) => node.type === "Pressable");
+  const keyboard = sameRender.find((node) => node.type === "TextInput" && node.props.secureTextEntry);
+  button.props.onPress();
+  keyboard.props.onSubmitEditing();
+  assert.equal(h.calls.filter((call) => call === "login").length, 1);
+  assert.equal(h.form().find((node) => node.type === "Pressable").props.disabled, true);
+  authRead.reject(new Error("fixture verify failed")); await flush();
+  assert.equal(h.form().find((node) => node.type === "Pressable").props.disabled, false);
+  h.submit(); await flush();
+  assert.equal(h.calls.filter((call) => call === "login").length, 2);
+  assert.equal(h.auth().isAuthenticated, true);
+});
+
 test("모바일 로그인 직후 사용자를 확인하고 토큰을 갱신하면 Main을 연다", async () => {
   const h = authFlow([fixtureAnonymous, fixtureUser]);
   await flush();
