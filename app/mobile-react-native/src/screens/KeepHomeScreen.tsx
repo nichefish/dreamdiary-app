@@ -171,7 +171,7 @@ export function KeepHomeScreen({ route }: { route?: { params?: { reminder?: Keep
   const [sheetOpen, setSheetOpen] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [lifecycleItem, setLifecycleItem] = useState<KeepItem | null>(null);
-  const { clearActionError, list, projects, projectError, projectsKnown, serverTags, serverPrefixes, loading, refreshing, setRefreshing, error, loadedAt, tagMap, reloadTagMap, savingId, actionError, savingRef, awaitingListRef, load, changeLifecycle, changeState, retryActionRefresh, submitQuickAdd } = useKeepHomeData(reminder, setLifecycleItem, setQuickAddOpen);
+  const { clearActionError, list, projects, projectError, projectsKnown, serverTags, serverPrefixes, loading, refreshing, setRefreshing, error, loadedAt, tagMap, reloadTagMap, savingId, actionError, savingRef, awaitingListRef, load, changeLifecycle, changeState, retryActionRefresh, submitQuickAdd, quickAddUncertain, checkQuickAddList } = useKeepHomeData(reminder, setLifecycleItem, setQuickAddOpen);
 
 
   const today = loadedAt;
@@ -589,6 +589,8 @@ export function KeepHomeScreen({ route }: { route?: { params?: { reminder?: Keep
         tagMap={tagMap}
         defaultProjectId={quickAddDefaultProjectId(filters.scope)}
         onSubmit={submitQuickAdd}
+        submissionUncertain={quickAddUncertain}
+        onCheckList={checkQuickAddList}
         onClose={() => setQuickAddOpen(false)}
       />
     </SafeAreaView>

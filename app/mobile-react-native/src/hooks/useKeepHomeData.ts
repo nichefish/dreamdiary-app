@@ -68,6 +68,8 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
   const savingRef = useRef(false);
 
   const awaitingListRef = useRef(false);
+  const quickAddUncertainRef = useRef(false);
+  const [quickAddUncertain, setQuickAddUncertain] = useState(false);
 
   const mountedRef = useRef(true);
 
@@ -280,6 +282,7 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
    * 등록 실패는 시트에 메시지로 돌려주고(응답을 못 받은 전송 오류는 목록 확인 안내), 등록 후 단계의 실패는 notice로 알린다.
    */
   async function submitQuickAdd(input: KeepQuickAddSubmit): Promise<KeepQuickAddResult> {
+    if (quickAddUncertainRef.current) return { ok: false, message: "Keep 등록 결과를 확인하지 못했습니다. 먼저 목록을 다시 조회하세요." };
     if (savingRef.current || awaitingListRef.current) {
       console.info("[KeepHomeScreen] quick add skipped while another request is pending");
       return { ok: false, message: "다른 요청을 처리하는 중입니다. 잠시 후 다시 저장하세요." };
@@ -295,6 +298,12 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
         createdId = (await createKeep(input)).id;
       } catch (e) {
         if (!mountedRef.current || isUnauthorizedError(e)) return { ok: false, message: null };
+        const status = (e as { status?: unknown } | null)?.status;
+        if (status === 502 || status === 504) {
+          quickAddUncertainRef.current = true;
+          setQuickAddUncertain(true);
+          return { ok: false, message: "Keep 등록 결과를 확인하지 못했습니다. 먼저 목록을 다시 조회하세요." };
+        }
         console.error("[KeepHomeScreen] quick add create failed", e);
         const message = quickAddFailureMessage(e);
         // 응답을 받지 못했으면 실제로 등록됐을 수 있으므로 목록으로 서버 상태를 확인한다(실패해도 원래 오류만 보인다).
@@ -346,7 +355,22 @@ export function useKeepHomeData(reminder: KeepReminderWindow | undefined, setLif
       if (mountedRef.current) setSavingId(null);
     }
   }
+  async function checkQuickAddList(): Promise<boolean> {
+    if (!quickAddUncertainRef.current || savingRef.current) return false;
+    savingRef.current = true;
+    try {
+      await reloadKeepListOnly();
+      if (!mountedRef.current) return false;
+      quickAddUncertainRef.current = false;
+      setQuickAddUncertain(false);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      savingRef.current = false;
+    }
+  }
  /** 상태 메뉴를 열기 전 이전 액션 오류를 초기화한다. */
  function clearActionError(): void { setActionError(null); }
- return { clearActionError, list, projects, projectError, projectsKnown, serverTags, serverPrefixes, loading, refreshing, setRefreshing, error, loadedAt, tagMap, reloadTagMap, savingId, actionError, savingRef, awaitingListRef, load, changeLifecycle, changeState, retryActionRefresh, submitQuickAdd };
+ return { clearActionError, list, projects, projectError, projectsKnown, serverTags, serverPrefixes, loading, refreshing, setRefreshing, error, loadedAt, tagMap, reloadTagMap, savingId, actionError, savingRef, awaitingListRef, load, changeLifecycle, changeState, retryActionRefresh, submitQuickAdd, quickAddUncertain, checkQuickAddList };
 }

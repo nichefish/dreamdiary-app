@@ -49,6 +49,8 @@ export type KeepQuickAddSheetProps = {
   defaultProjectId: number | null;
   /** 저장. 등록·중요 표시·목록 조회는 화면이 맡고 결과만 돌려준다. */
   onSubmit: (input: KeepQuickAddSubmit) => Promise<KeepQuickAddResult>;
+  submissionUncertain?: boolean;
+  onCheckList?: () => Promise<boolean>;
   onClose: () => void;
   /** 기존 태그 후보 맵 (`GET /api/prospective/keep/tag/categories`, 웹 자동완성과 같음). 여기 있는 태그만 고른다 */
   tagMap?: Record<string, string[]>;
@@ -63,7 +65,7 @@ export type KeepQuickAddSheetProps = {
  * - 저장 중에는 버튼·닫기를 잠그고 자동 재전송하지 않는다. 연속 입력은 없다: 등록되면 화면(KeepHomeScreen)이 시트를 닫고
  *   목록에서 짧게 알린다. 서버가 응답한 실패만 시트에 남아 입력을 보존하고 메시지를 보인다.
  */
-export function KeepQuickAddSheet({ visible, projects, prefixes, defaultProjectId, onSubmit, onClose, tagMap }: KeepQuickAddSheetProps) {
+export function KeepQuickAddSheet({ visible, projects, prefixes, defaultProjectId, onSubmit, onClose, tagMap, submissionUncertain = false, onCheckList }: KeepQuickAddSheetProps) {
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState("");
   const [dateText, setDateText] = useState("");
@@ -137,8 +139,23 @@ export function KeepQuickAddSheet({ visible, projects, prefixes, defaultProjectI
     onClose();
   }
 
+  async function confirmList() {
+    if (savingRef.current || !submissionUncertain || !onCheckList) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const confirmed = await onCheckList();
+      setError(confirmed
+        ? "목록을 다시 불러왔습니다. 이미 등록됐는지 목록에서 확인한 뒤 필요한 경우에만 다시 저장하세요."
+        : "목록을 다시 불러오지 못했습니다. 목록 조회만 다시 시도하세요.");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
   async function save() {
-    if (savingRef.current) return;
+    if (savingRef.current || submissionUncertain) return;
     // 선택한 말머리가 그사이 선택지에서 빠졌으면(웹에서 비활성화 등) 말머리 없이 보내지 않고 다시 고르게 한다.
     if (prefixId != null && !prefixes.some((p) => p.id === prefixId)) {
       setPrefixId(null);
@@ -318,10 +335,17 @@ export function KeepQuickAddSheet({ visible, projects, prefixes, defaultProjectI
                 trackColor={{ false: colors.border, true: colors.accent }} thumbColor={colors.input} />
             </View>
 
-            {error ? <Text style={styles.errorText} accessibilityLiveRegion="polite">{error}</Text> : null}
+            {error || submissionUncertain ? <Text style={styles.errorText} accessibilityLiveRegion="polite">
+              {error ?? "Keep 등록 결과를 확인하지 못했습니다. 먼저 목록을 다시 조회하세요."}
+            </Text> : null}
+            {submissionUncertain && onCheckList ? (
+              <Pressable accessibilityRole="button" disabled={saving} onPress={() => { void confirmList(); }} style={styles.smallButton}>
+                <Text style={styles.errorText}>Keep 목록 다시 조회</Text>
+              </Pressable>
+            ) : null}
 
-            <Pressable accessibilityRole="button" accessibilityLabel="Keep 저장" accessibilityState={{ disabled: saving, busy: saving }}
-              disabled={saving} onPress={() => { void save(); }}
+            <Pressable accessibilityRole="button" accessibilityLabel="Keep 저장" accessibilityState={{ disabled: saving || submissionUncertain, busy: saving }}
+              disabled={saving || submissionUncertain} onPress={() => { void save(); }}
               style={({ pressed }) => [styles.saveButton, (pressed || saving) && styles.pressed]}>
               {saving ? <ActivityIndicator color={colors.onAccent} /> : <Text style={styles.saveText}>저장</Text>}
             </Pressable>

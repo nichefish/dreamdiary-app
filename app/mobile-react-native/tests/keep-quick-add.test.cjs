@@ -290,6 +290,37 @@ describe("KeepHomeScreen 빠른 추가", () => {
     assert.match(screen.briefs[0], /목록에서 확인/);
   });
 
+  for (const status of [502, 504]) {
+    test("DD-179 게이트웨이 " + status + "는 목록 성공 확인 전 POST를 막는다", async () => {
+      const calls = [];
+      let reads = 0;
+      const screen = await openedScreen({
+        createKeep: async () => { calls.push("POST"); throw Object.assign(new Error(FIXTURE_ERROR), { status }); },
+        toggleKeepState: async () => { calls.push("TOGGLE"); },
+        getKeepList: async () => {
+          calls.push("GET");
+          if (++reads === 2) throw new Error("fixture list unavailable");
+          return FIXTURE_LIST;
+        }
+      });
+      calls.length = 0;
+      const sheet = () => sheetOf(screen.render());
+      const result = await sheet().onSubmit({ ...INPUT, important: true });
+      assert.equal(result.ok, false);
+      assert.match(result.message, /등록 결과를 확인하지 못했습니다/);
+      assert.equal(sheet().visible, true);
+      assert.equal(sheet().submissionUncertain, true);
+      await sheet().onSubmit(INPUT);
+      assert.equal(await sheet().onCheckList(), false);
+      await sheet().onSubmit(INPUT);
+      sameValue(calls, ["POST", "GET"]);
+      assert.equal(await sheet().onCheckList(), true);
+      assert.equal(sheet().submissionUncertain, false);
+      assert.equal(sheet().visible, true);
+      sameValue(calls, ["POST", "GET", "GET"]);
+    });
+  }
+
   test("401은 시트 메시지 없이 공통 로그아웃 처리에 맡김", async () => {
     const screen = await loadedScreen({ createKeep: async () => { throw Object.assign(new Error(FIXTURE_ERROR), { status: 401 }); } });
     sameValue(await sheetOf(screen.render()).onSubmit(INPUT), { ok: false, message: null });
