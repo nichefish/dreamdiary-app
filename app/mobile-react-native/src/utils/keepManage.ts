@@ -11,9 +11,12 @@ export function keepDeleteConfirmText(item: Pick<KeepItem, "title">): { title: s
   return { title: "Keep 삭제", message: `'${name}'을(를) 삭제할까요?\n삭제하면 되돌릴 수 없습니다.` };
 }
 
-/** 삭제 실패 메시지 — 서버가 응답했으면 서버 메시지, 아니면 결과 확인 안내를 덧붙인다. */
+/** 업무 거절은 서버 메시지, 응답 없음이나 게이트웨이 오류는 결과 확인 안내. */
 export function keepManageFailureMessage(error: unknown, fallback: string): string {
   const message = error instanceof Error && error.message ? error.message : fallback;
   const status = (error as { status?: unknown } | null)?.status;
+  if (status === 502 || status === 504) {
+    return "Keep 삭제 결과를 확인하지 못했습니다. 목록을 새로고침해 삭제 여부를 확인하세요.";
+  }
   return typeof status === "number" ? message : `${message} 결과를 목록에서 확인하세요.`;
 }

@@ -67,6 +67,14 @@ test("실패 메시지: 서버 응답은 그대로, 응답 없음은 목록 확�
   assert.match(m.keepManageFailureMessage(new Error("Network request failed"), "x"), /결과를 목록에서 확인하세요/);
 });
 
+test("DD-184 게이트웨이 삭제 응답은 이미 처리됐을 수 있어 목록 새로고침만 안내한다", () => {
+  for (const status of [502, 504]) {
+    const { keepManageFailureMessage } = manage();
+    assert.equal(keepManageFailureMessage(new ApiError("FIXTURE_GATEWAY_BODY", status), "x"),
+      "Keep 삭제 결과를 확인하지 못했습니다. 목록을 새로고침해 삭제 여부를 확인하세요.");
+  }
+});
+
 test("수정은 목록·상세, 삭제는 상세에서 제공하고 Project 이동 경로는 두지 않는다", () => {
   const src = (f) => fs.readFileSync(path.resolve(__dirname, "../src", f), "utf8");
   const home = src("screens/KeepHomeScreen.tsx");
