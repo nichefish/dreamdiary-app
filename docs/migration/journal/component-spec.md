@@ -457,7 +457,7 @@ interface KeepRow {
 
 **액션 결과 i18n**: 일자 삭제 확인·성공·실패와 꿈 섹션 클립보드 복사 성공·실패 fallback 및 복사 날짜 헤더의 요일은 현재 locale의 클라이언트 카탈로그를 사용한다. 삭제 API 응답에 `message`가 있으면 서버 메시지를 우선 표시하고, 성공 알림 확인 후 현재 route 기준 목록 재조회와 일자 스크롤을 유지한다.
 
-**일간 뷰 새 창 열기**: ✓ 구현 완료 — 컨텍스트 메뉴 "새 창으로 열기 (일자 뷰)" → `window.open(BASE_URL + /journal/daily-popup?stdrdDt=..., "_blank", "width=...,height=...")` 새 창 강제 (features 지정)
+**일간 뷰 새 창 열기**: ✓ 구현 완료 — 컨텍스트 메뉴 "새 창으로 열기 (일자 뷰)" → `window.open(BASE_URL + /journal/daily-popup?stdrdDt=..., "_blank", "width=...,height=...")` 새 창 강제 (features 지정). 일자 카드·메타 검색·엔트리 검색의 `window.open`이 null을 반환하면 그 날짜의 인증된 일간 팝업 경로를 현재 탭에서 여는 링크를 제공한다. 링크를 누르기 전에는 이동하지 않는다.
 
 **사용자 휴가 표시**: ✓ 구현 완료 — `JournalDayVacationIndicator.vue`가 서버 확정 `vacationDayStatus`와 `vacationReasonList`를 월간·주간·일간 카드, 일자 상세, 메타 일자 목록에 동일하게 표시한다. `FULL_DAY`는 공휴일·주말과 같은 날짜 빨강 + 휴가 배지, `AM_HALF`·`PM_HALF`는 날짜 색 유지 + 구분 배지, `UNKNOWN`은 경고 배지다. 프론트는 제목이나 사유로 휴가 상태를 추정하지 않는다.
 

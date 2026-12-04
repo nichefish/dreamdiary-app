@@ -188,6 +188,10 @@
                       :title="t('journal.entry.search.open-daily.tooltip')"
                       @click="openDailyView(day.stdrdDt)"
                     ><i class="bi bi-box-arrow-up-right fs-8 p-0"></i></button>
+                    <span v-if="blockedDailyDate === day.stdrdDt" class="fs-8 fw-normal" role="status">
+                      {{ t("journal.day.popup-blocked") }}
+                      <a :href="blockedDailyHref" data-daily-popup-fallback>{{ t("journal.day.open-current-tab") }}</a>
+                    </span>
                     <span class="fs-7 ms-1 text-muted" v-html="day.weather"></span>
                   </div>
                   <!--end::날짜 행-->
@@ -303,7 +307,7 @@ import type { JournalDayDto, MetaContentItem, TagItem } from "@/features/journal
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import TagChip from "@/shared/ui/tag/TagChip.vue";
 import { getWeekDayStr } from "@/features/journal/utils/journalDate";
-import { joinAppBasePath } from "@/shared/utils/appPath";
+import { useJournalDailyPopup } from "@/features/journal/utils/useJournalDailyPopup";
 import { isJournalDayOff } from "@/features/journal/utils/journalVacation";
 import { summaryEntryCollapsedHtmlOf, summaryEntryHtmlOf } from "@/features/journal/utils/summaryEntryPreview";
 import JournalDayVacationIndicator from "../components/JournalDayVacationIndicator.vue";
@@ -445,6 +449,7 @@ watch(
       bsModal?.show();
       void ensureTagSelectorData();
     } else {
+      clearDailyFallback();
       bsModal?.hide();
     }
   }
@@ -718,10 +723,5 @@ function otherTagItems(day: JournalDayDto): TagItem[] {
 }
 
 /** 일자 뷰를 새 창으로 연다. */
-function openDailyView(stdrdDt: string | undefined): void {
-  if (!stdrdDt) return;
-  const w = Math.min(1600, window.screen.availWidth);
-  const h = Math.min(1080, window.screen.availHeight);
-  window.open(joinAppBasePath(`/journal/daily-popup?stdrdDt=${stdrdDt}`), "_blank", `width=${w},height=${h}`);
-}
+const { blockedDailyDate, blockedDailyHref, openDailyView, clearDailyFallback } = useJournalDailyPopup();
 </script>

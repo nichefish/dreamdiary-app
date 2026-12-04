@@ -95,6 +95,20 @@ describe("검색 결과와 응답 당시 근거", () => {
   }
   function shown() { return root.querySelector(".journal-search-match")?.textContent ?? ""; }
 
+  it("DD-182 검색에서는 팝업 실패 후 해당 날짜 링크만 제공한다", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValueOnce(null).mockReturnValueOnce({} as Window);
+    mocks.get.mockResolvedValue(response(FIXTURE_FIRST));
+    await mount();
+    const trigger = root.querySelector<HTMLButtonElement>('button[title="journal.entry.search.open-daily.tooltip"]')!;
+    trigger.click(); await nextTick();
+    expect(root.querySelector('a[data-daily-popup-fallback]')?.getAttribute("href")).toContain("/journal/daily-popup?stdrdDt=" + FIXTURE_DATE);
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(shown()).toContain(FIXTURE_FIRST);
+    trigger.click(); await nextTick();
+    expect(root.querySelector('a[data-daily-popup-fallback]')).toBeNull();
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
   it("꿈 태그 조회에 실패하면 일기 추천을 숨기고 이전 태그를 새 조건에 추가하지 않는다", async () => {
     const FIXTURE_DIARY_TAG = "FIXTURE_ONLY_DIARY";
     const FIXTURE_DREAM_TAG = "FIXTURE_ONLY_DREAM";

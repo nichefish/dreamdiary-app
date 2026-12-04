@@ -36,6 +36,21 @@ beforeEach(() => {
 });
 afterEach(() => { app.unmount(); root.remove(); });
 
+it("DD-182 메타 검색은 팝업 차단 안내로 필터를 닫거나 변경하지 않는다", async () => {
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
+  try {
+    mocks.store.filterModalPayload = {
+      ...mocks.store.filterModalPayload, list: [{ id: 9, stdrdDt: "2026-01-07", tag: { list: [{ tagId: 4, name: FIXTURE_SEED }] } }],
+    };
+    await nextTick();
+    const trigger = root.querySelector<HTMLButtonElement>('button[title="journal.entry.search.open-daily.tooltip"]')!;
+    expect(trigger).toBeTruthy();
+    trigger.click(); await nextTick();
+    expect(root.querySelector('a[data-daily-popup-fallback]')?.getAttribute("href")).toContain("/journal/daily-popup?stdrdDt=2026-01-07");
+    expect(root.textContent).toContain(FIXTURE_SEED);
+  } finally { open.mockRestore(); }
+});
+
 function input() { return root.querySelector<HTMLInputElement>('input[placeholder="journal.entry.search.tag.placeholder"]')!; }
 function type(name: string) { input().value = name; input().dispatchEvent(new Event("input", { bubbles: true })); }
 function submit(via: string) {

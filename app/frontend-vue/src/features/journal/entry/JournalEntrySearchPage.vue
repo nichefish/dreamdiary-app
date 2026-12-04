@@ -452,6 +452,10 @@
           >
             <i class="bi bi-box-arrow-up-right fs-8"></i>
           </button>
+          <span v-if="blockedDailyDate === entry.stdrdDt" class="fs-8 fw-normal" role="status">
+            {{ t("journal.day.popup-blocked") }}
+            <a :href="blockedDailyHref" data-daily-popup-fallback>{{ t("journal.day.open-current-tab") }}</a>
+          </span>
         </div>
         <!--end::날짜 헤더-->
         <div class="d-flex align-items-start gap-2">
@@ -512,7 +516,7 @@ import {
   appendReflectionsToCopyText,
   type CopyReflectionMode,
 } from "@/features/journal/utils/journalCopyReflection";
-import { joinAppBasePath } from "@/shared/utils/appPath";
+import { useJournalDailyPopup } from "@/features/journal/utils/useJournalDailyPopup";
 import { reinitMetronicAfterDom } from "@/shared/utils/metronicReinit";
 import {
   buildEntrySearchParams,
@@ -1073,12 +1077,7 @@ async function exportTxt(includeReflection = true, choice?: SearchTagChoice): Pr
 }
 
 /** 일자 뷰를 새 창으로 연다. */
-function openDailyView(stdrdDt: string | undefined): void {
-  if (!stdrdDt) return;
-  const w = Math.min(1600, window.screen.availWidth);
-  const h = Math.min(1080, window.screen.availHeight);
-  window.open(joinAppBasePath(`/journal/daily-popup?stdrdDt=${stdrdDt}`), "_blank", `width=${w},height=${h}`);
-}
+const { blockedDailyDate, blockedDailyHref, openDailyView } = useJournalDailyPopup();
 
 /**
  * 검색 팝업에서 엔트리 저장(등록·수정) 성공 시 검색 결과를 재조회한다.
