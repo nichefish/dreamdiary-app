@@ -7,10 +7,12 @@ import io.nicheblog.dreamdiary.feature.user.account.entity.UserEntity;
 import io.nicheblog.dreamdiary.feature.user.account.entity.UserStateEntity;
 import io.nicheblog.dreamdiary.feature.user.account.repository.jpa.UserRepository;
 import io.nicheblog.dreamdiary.feature.user.account.spec.UserSpec;
+import io.nicheblog.dreamdiary.global.util.date.DateUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -26,6 +28,7 @@ import static org.mockito.Mockito.*;
 class UserUnlockServiceTest {
     private static final Integer FIXTURE_USER_ID = 31;
     private static final String FIXTURE_PASSWORD = "FIXTURE_PASSWORD_HASH";
+    private static final LocalDateTime FIXTURE_UNLOCK_AT = LocalDateTime.of(2026, 1, 15, 12, 30);
     @Mock private UserRepository repository;
     @Mock private UserSpec spec;
     @Mock private AuthPolicyQueryService authPolicyQueryService;
@@ -46,16 +49,17 @@ class UserUnlockServiceTest {
                 .lastLoginAt(LocalDateTime.now().minusYears(1)).needsPasswordReset("Y").build();
         when(repository.findById(FIXTURE_USER_ID)).thenReturn(Optional.of(entity));
         when(repository.saveAndFlush(entity)).thenReturn(entity);
-        final LocalDateTime before = LocalDateTime.now();
-
-        assertTrue(service.userUnlock(FIXTURE_USER_ID).getRslt());
+        // Date 기반 밀리초 시계와 LocalDateTime.now()의 나노초 비교 대신 저장 시각을 고정한다.
+        try (MockedStatic<DateUtils> dates = mockStatic(DateUtils.class)) {
+            dates.when(DateUtils::getCurrLocalDateTime).thenReturn(FIXTURE_UNLOCK_AT);
+            assertTrue(service.userUnlock(FIXTURE_USER_ID).getRslt());
+        }
 
         assertEquals("N", entity.acntStus.getLockedYn());
         assertEquals(0, entity.acntStus.getLoginFailCnt());
         assertNull(entity.acntStus.getLoginFailWindowStartedAt());
         assertNull(entity.acntStus.getLockExpiresAt());
-        assertFalse(entity.acntStus.getLastLoginAt().isBefore(before));
-        assertFalse(entity.acntStus.getLastLoginAt().isAfter(LocalDateTime.now()));
+        assertEquals(FIXTURE_UNLOCK_AT, entity.acntStus.getLastLoginAt());
         assertEquals(FIXTURE_PASSWORD, entity.getPassword());
         assertEquals("Y", entity.acntStus.getNeedsPasswordReset());
         verify(repository).saveAndFlush(entity);

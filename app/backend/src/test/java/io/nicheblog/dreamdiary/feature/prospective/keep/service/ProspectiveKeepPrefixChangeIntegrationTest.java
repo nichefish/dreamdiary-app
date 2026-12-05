@@ -124,6 +124,8 @@ class ProspectiveKeepPrefixChangeIntegrationTest {
     /** Project 말머리(PROSPECTIVE_PROJECT Scope)는 Keep 말머리로 쓸 수 없다. */
     @Test
     void projectPrefixCannotBeUsedForKeep() throws Exception {
+        // Keep Scope를 준비해 Scope 누락이 아닌 다른 Scope의 말머리 접근 거부를 검증한다.
+        createKeepPrefix("가상 Keep 말머리", 1);
         final PrefixDto projectPrefix = prefixService.create(ContentType.PROSPECTIVE_PROJECT.key, PrefixDto.builder()
                 .name("Project용")
                 .textClassCd("MUTED")

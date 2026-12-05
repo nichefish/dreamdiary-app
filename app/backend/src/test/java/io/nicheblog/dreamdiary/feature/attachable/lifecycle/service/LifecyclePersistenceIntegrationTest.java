@@ -47,7 +47,8 @@ class LifecyclePersistenceIntegrationTest {
     private static final Integer FIXTURE_RESOLVED_REF_ID = -926103;
     private static final Integer FIXTURE_PENDING_AFTER_RESOLVED_REF_ID = -926104;
     private static final Integer FIXTURE_REPEATED_RESOLVED_REF_ID = -926105;
-    private static final Integer FIXTURE_RECONCILIATION_PARENT_ID = -926106;
+    /** 검색 outbox가 관측하는 primary 대상은 양수 ID 계약을 따른다. */
+    private static final Integer FIXTURE_RECONCILIATION_PARENT_ID = 926106;
 
     @Resource
     private LifecycleService lifecycleService;

@@ -24,7 +24,7 @@ plugins {
  * 프로젝트 정보
  */
 group = 'dreamdiary.io'
-version = '0.31.0'
+version = '0.32.0'
 
 /**
  * Java, Spring Boot 및 추가 설정
@@ -42,7 +42,10 @@ tasks.named('updateDaemonJvm') {
     toolchainPlatforms = []
 }
 springBoot {
-    buildInfo()
+    buildInfo {
+        // 설정 캐시 복원 후에도 빌드 정보를 실제 resources 출력 경로에 생성한다.
+        destinationDir = new File(sourceSets.main.output.resourcesDir, 'META-INF')
+    }
 }
 jacoco {
     toolVersion = "0.8.11"

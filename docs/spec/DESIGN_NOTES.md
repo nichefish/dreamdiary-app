@@ -68,7 +68,7 @@
 - 색인은 `dreamdiary-journal-entry-v1`, 접근 alias는 `dreamdiary-journal-entry`다. 매핑 정본은 `search/journal-entry-v1.json`이며 자동 생성된 임의 매핑으로 대체하지 않는다. 쓰기는 alias를 필수로 하고 outbox 요청 버전을 `external_gte`로 전달하며 `refresh=wait_for` 성공 후에만 반영 완료로 처리한다. 같은 버전의 재처리는 같은 원본 상태를 다시 투영하는 멱등 작업이다.
 - 삭제되거나 검색 대상에서 빠진 엔트리는 본문·작성자를 비운 `deleted=true` 문서로 덮어쓴다. 이 버전 표식은 오래된 재시도가 삭제 전 내용을 복구하지 못하게 보존한다. 검색은 반드시 작성자·콘텐츠 타입·`deleted=false`를 필터한다. outbox 버전 행과 Elasticsearch 버전 표식을 임의로 삭제하거나 초기화하지 않는다.
 - 키워드 검색은 Nori 형태소 검색이며 복수 키워드 AND·원문/직접 Reflection 본문 OR·소유권·태그/기간/상태·정렬·내보내기 계약을 유지한다. 제목 전용 부분 문자열 조건은 MariaDB에서 유지한다.
-- DB 변경 정본은 `V0.30.18__create_journal_search_outbox.sql`과 마스터 스키마다. 실제 DB 적용은 사용자 승인 후 수동 실행하며 Flyway 자동 실행·target을 변경하지 않는다. 이 SQL을 적용하기 전에는 새 코드로 원본 저널 쓰기·워커를 실행하지 않는다. 로컬 적용·초기 색인 검증 기록은 `docs/DEV_NOTES.md`에서 관리한다.
+- DB 변경 정본은 `V0.30.18__create_journal_search_outbox.sql`과 마스터 스키마다. 실제 DB 적용은 사용자 승인 후 수동 실행하며 Flyway 자동 실행은 비활성화 상태로 유지한다. 릴리스의 DB target 메타데이터는 제품 버전과 별도로 관리하며 target 갱신으로 SQL을 적용하지 않는다. 이 SQL을 적용하기 전에는 새 코드로 원본 저널 쓰기·워커를 실행하지 않는다. 로컬 적용·초기 색인 검증 기록은 `docs/DEV_NOTES.md`에서 관리한다.
 
 **선행 방식과 적용 범위**: [Hibernate Search outbox-polling](https://docs.hibernate.org/search/6.2/reference/en-US/html_single/#coordination-outbox-polling)의 동일 트랜잭션 이벤트 저장 → 백그라운드 원본 재조회 → 색인 절차를 따른다. Hibernate Search 라이브러리를 추가하는 대신 현재 Hibernate 5.6의 [Integrator/EventListenerRegistry](https://docs.hibernate.org/orm/5.6/integrationguide/html_single/) 확장점과 프로젝트의 JDBC/스케줄러를 사용한다. 이 프로젝트의 투영 단위는 Primary 엔트리이고 큐는 엔트리별 최신 요청으로 합친다. ES 쓰기의 버전·alias·refresh 계약은 [Index API](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/docs-index_.html)를 따른다. 가상 데이터로 rollback·중복 처리·변경/삭제·장애 재시도·동시 enqueue·버전 역전 방지를 검증하며 실제 MariaDB 적용과 실데이터 초기 색인은 구분한다.
 
