@@ -3,6 +3,8 @@ package io.nicheblog.dreamdiary.feature.journal.thread.repository.jpa;
 import io.nicheblog.dreamdiary.global.type.TextClass;
 import io.nicheblog.dreamdiary.auth.security.config.TestAuditConfig;
 import io.nicheblog.dreamdiary.feature.attachable._shared.entity.BaseAttachableKey;
+import io.nicheblog.dreamdiary.feature.attachable.tag.entity.TagContentEntity;
+import io.nicheblog.dreamdiary.feature.attachable.tag.entity.TagEntity;
 import io.nicheblog.dreamdiary.feature.attachable.prefix.entity.PrefixContentEntity;
 import io.nicheblog.dreamdiary.feature.attachable.prefix.entity.PrefixEntity;
 import io.nicheblog.dreamdiary.feature.attachable.prefix.entity.PrefixScopeEntity;
@@ -24,6 +26,8 @@ import io.nicheblog.dreamdiary.global.TestConstant;
 import io.nicheblog.dreamdiary.global.config.DataSourceConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -35,6 +39,7 @@ import org.springframework.test.context.ActiveProfiles;
 import javax.annotation.Resource;
 import javax.persistence.EntityManager;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -43,6 +48,8 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
 /**
@@ -59,6 +66,12 @@ class JournalThreadPeriodSummaryRepositoryTest {
 
     private static final String FIXTURE_USERNAME = "period_summary_user";
     private static final String OTHER_USERNAME = "period_summary_other";
+    private static final String FIXTURE_DELETION_THREAD_TITLE = "FIXTURE_DELETION_THREAD";
+    private static final String FIXTURE_DELETION_TAG_NAME = "FIXTURE_DELETION_TAG";
+    private static final LocalDate FIXTURE_DELETION_DATE = LocalDate.of(2026, 7, 6);
+    private static final LocalDateTime FIXTURE_DELETED_AT = LocalDateTime.of(2026, 7, 7, 12, 0);
+
+    private enum DeletedSource { ENTRY, CHAPTER, DAY, MEMBERSHIP }
 
     @Resource
     private JournalDayRepository journalDayRepository;
@@ -171,6 +184,87 @@ class JournalThreadPeriodSummaryRepositoryTest {
         assertEquals(thread.getId(), result.get(0).getThreadId());
         assertEquals(2L, result.get(0).getEntryCount().longValue());
         assertEquals(targetDate, result.get(0).getFirstEntryDate());
+    }
+
+    /** 삭제된 원본은 목록 건수·기간·태그와 모든 기간 요약에서 같은 범위로 제외한다. */
+    @ParameterizedTest
+    @EnumSource(DeletedSource.class)
+    void deletedSourcesAreExcludedFromMembershipAndPeriodSummaries(final DeletedSource deletedSource) {
+        final JournalThreadEntity thread = saveThread(FIXTURE_DELETION_THREAD_TITLE, FIXTURE_USERNAME);
+        final JournalEntryEntity entry = saveEntry(FIXTURE_DELETION_DATE, FIXTURE_DELETION_DATE, FIXTURE_USERNAME);
+        saveMembership(thread.getId(), entry.getId(), FIXTURE_USERNAME);
+        final TagEntity tag = new TagEntity(FIXTURE_DELETION_TAG_NAME);
+        entityManager.persist(tag);
+        entityManager.persist(TagContentEntity.builder()
+                .tagId(tag.getId()).refId(entry.getId()).refContentType(entry.getContentType())
+                .createdBy(FIXTURE_USERNAME).build());
+        entityManager.flush();
+        entityManager.clear();
+
+        final List<Integer> threadIds = List.of(thread.getId());
+        final var before = journalThreadEntryRepository.findMembershipStatsByThreadIds(threadIds, FIXTURE_USERNAME);
+        assertEquals(1, before.size());
+        assertEquals(1L, before.get(0).getMembershipCount().longValue());
+        assertEquals(FIXTURE_DELETION_DATE, before.get(0).getFirstEntryDate());
+        assertEquals(FIXTURE_DELETION_DATE, before.get(0).getLastEntryDate());
+        assertEquals(1, journalThreadEntryRepository.findMembershipTagsByThreadIds(threadIds, FIXTURE_USERNAME).size());
+        assertEquals(1, journalThreadRepository.findLatestMemberEntryDates(threadIds).size());
+        assertTrue(journalThreadEntryRepository.findPeriodSummaryByYear(FIXTURE_USERNAME, 2026).stream()
+                .anyMatch(row -> thread.getId().equals(row.getThreadId()) && row.getEntryCount().longValue() == 1L));
+
+        markSourceDeleted(deletedSource, entry.getId(), thread.getId());
+        entityManager.flush();
+        entityManager.clear();
+
+        assertAll(
+                () -> assertTrue(journalThreadEntryRepository.findMembershipStatsByThreadIds(threadIds, FIXTURE_USERNAME).isEmpty()),
+                () -> assertTrue(journalThreadEntryRepository.findMembershipTagsByThreadIds(threadIds, FIXTURE_USERNAME).isEmpty()),
+                () -> assertTrue(journalThreadRepository.findLatestMemberEntryDates(threadIds).isEmpty()),
+                () -> assertNoPeriodSummary(thread.getId())
+        );
+    }
+
+    /** 삭제한 스레드는 일·주·월·연간 기간 요약에 남지 않는다. */
+    @Test
+    void deletedThreadIsExcludedFromEveryPeriodSummary() {
+        final JournalThreadEntity thread = saveThread(FIXTURE_DELETION_THREAD_TITLE, FIXTURE_USERNAME);
+        final JournalEntryEntity entry = saveEntry(FIXTURE_DELETION_DATE, FIXTURE_DELETION_DATE, FIXTURE_USERNAME);
+        saveMembership(thread.getId(), entry.getId(), FIXTURE_USERNAME);
+        thread.setDeletedAt(FIXTURE_DELETED_AT);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertNoPeriodSummary(thread.getId());
+    }
+
+    /** 서비스 삭제 후의 각 원본 상태를 가상 행에서 독립적으로 재현한다. */
+    private void markSourceDeleted(final DeletedSource source, final Integer entryId, final Integer threadId) {
+        final JournalEntryEntity entry = journalEntryRepository.findById(entryId).orElseThrow();
+        switch (source) {
+            case ENTRY -> entry.setDeletedAt(FIXTURE_DELETED_AT);
+            case CHAPTER -> journalChapterRepository.findById(entry.getJournalChapterId()).orElseThrow()
+                    .setDeletedAt(FIXTURE_DELETED_AT);
+            case DAY -> {
+                final JournalChapterEntity chapter = journalChapterRepository.findById(entry.getJournalChapterId()).orElseThrow();
+                journalDayRepository.findById(chapter.getJournalDayId()).orElseThrow().setDeletedAt(FIXTURE_DELETED_AT);
+            }
+            case MEMBERSHIP -> journalThreadEntryRepository.findAnyByPair(threadId, entryId, FIXTURE_USERNAME)
+                    .orElseThrow().setDeletedAt(FIXTURE_DELETED_AT);
+        }
+    }
+
+    /** 각 기간의 조회는 다른 가상 스레드와 구분해 대상 스레드를 제외해야 한다. */
+    private void assertNoPeriodSummary(final Integer threadId) {
+        assertAll(
+                () -> assertTrue(journalThreadEntryRepository.findPeriodSummaryByStdrdDt(FIXTURE_USERNAME, FIXTURE_DELETION_DATE)
+                        .stream().noneMatch(row -> threadId.equals(row.getThreadId()))),
+                () -> assertTrue(journalThreadEntryRepository.findPeriodSummaryByWeekStartDt(FIXTURE_USERNAME, FIXTURE_DELETION_DATE)
+                        .stream().noneMatch(row -> threadId.equals(row.getThreadId()))),
+                () -> assertTrue(journalThreadEntryRepository.findPeriodSummaryByMonth(FIXTURE_USERNAME, 2026, 7)
+                        .stream().noneMatch(row -> threadId.equals(row.getThreadId()))),
+                () -> assertTrue(journalThreadEntryRepository.findPeriodSummaryByYear(FIXTURE_USERNAME, 2026)
+                        .stream().noneMatch(row -> threadId.equals(row.getThreadId())))
+        );
     }
 
     /** 기간 집계 테스트용 가상 스레드를 저장한다. */
