@@ -50,6 +50,7 @@
 <script setup lang="ts">
 import { onMounted, watch } from "vue";
 import { useRoute } from "vue-router";
+import { refreshJournalDaysForRoute } from "@/features/journal/utils/journalDayRefresh";
 import { useJournalStore } from "@/features/journal/stores/journal";
 import { useJournalModalStore } from "@/features/journal/stores/journalModal";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
@@ -63,24 +64,13 @@ const { t } = useLocaleStore();
 const route = useRoute();
 
 function loadMonthlyView(): void {
-  store.setViewType("LIST");
-  const yy = parsePositiveInt(route.query.yy);
-  const mnth = parsePositiveInt(route.query.mnth);
-  if (yy) store.yy = yy;
-  if (mnth && mnth >= 1 && mnth <= 12) store.mnth = mnth;
-  void store.fetchDays({ viewType: "LIST", yy: store.yy, mnth: store.mnth });
+
+  void refreshJournalDaysForRoute(store, route);
   if (store.showTagCloud) {
     void store.fetchTagCloud();
   }
 }
 
-/** URL query 의 월간 기간 상태를 숫자로 복원한다. */
-function parsePositiveInt(value: unknown): number | null {
-  const raw = Array.isArray(value) ? value[0] : value;
-  if (typeof raw !== "string" || !/^\d+$/.test(raw)) return null;
-  const parsed = Number(raw);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
-}
 
 onMounted(() => {
   /* 챕터 개인 Prefix를 화면 로드 시점에 미리 캐시해 모달 오픈 시 로딩 없이 사용한다. */

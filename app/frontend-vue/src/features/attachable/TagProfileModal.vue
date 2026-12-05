@@ -23,11 +23,17 @@
         <!--begin::Modal Body-->
         <div class="modal-body modal-mbl-body my-5">
           <!--begin::로딩-->
-          <div v-if="attachableStore.tagProfileLoading" class="d-flex justify-content-center py-10">
+          <div v-if="tagProfileStore.tagProfileLoading" class="d-flex justify-content-center py-10">
             <span class="spinner-border text-primary" role="status"></span>
           </div>
           <!--end::로딩-->
 
+          <div v-else-if="tagProfileStore.tagProfileLookupFailed" class="alert alert-warning" role="alert">
+            <p class="mb-2">#{{ model.name }} · {{ t("attachable.tag.profile.lookup.failure") }}</p>
+            <button type="button" class="btn btn-sm btn-light-primary" @click="tagProfileStore.retryTagProfileLookup">
+              {{ t("attachable.tag.profile.lookup.retry") }}
+            </button>
+          </div>
           <div v-else class="row" id="tag_profile_div">
             <form id="tagProfileForm" method="post">
               <input type="hidden" name="id" :value="model.id">
@@ -64,7 +70,7 @@
                     :disabled="!hasTagCategory"
                   >
                     <option
-                      v-for="option in attachableStore.tagProfileTextClassOptions"
+                      v-for="option in tagProfileStore.tagProfileTextClassOptions"
                       :key="option.code"
                       :value="option.code"
                       :class="option.description"
@@ -92,7 +98,7 @@
                   >
                     <option value="">{{ tagDefaultLabel }}</option>
                     <option
-                      v-for="option in attachableStore.tagProfileTextClassOptions"
+                      v-for="option in tagProfileStore.tagProfileTextClassOptions"
                       :key="option.code"
                       :value="option.code"
                       :class="option.description"
@@ -176,7 +182,7 @@
         <div class="modal-footer">
           <div class="d-flex justify-content-between w-100">
             <button
-              v-if="model.id"
+              v-if="model.id && !formReadBlocked"
               type="button"
               class="btn btn-sm btn-light-danger"
               data-bs-toggle="tooltip"
@@ -192,7 +198,7 @@
               <button
                 type="button"
                 class="btn btn-sm btn-primary"
-                :disabled="submitting"
+                :disabled="submitting || formReadBlocked"
                 @click="onSave"
               >
                 <span v-if="submitting" class="spinner-border spinner-border-sm me-1" role="status"></span>
@@ -214,9 +220,9 @@
 
 <script setup lang="ts">
 import { swalConfirm, swalRequestError, swalAjaxResult } from "@/shared/utils/swal";
-import { ref, computed, watch, onMounted } from "vue";
+import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { Modal } from "bootstrap";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { useTagProfileModalStore } from "@/features/attachable/stores/tagProfileModal";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 
 /**
@@ -226,14 +232,18 @@ import { useLocaleStore } from "@/shared/i18n/stores/locale";
  */
 const emit = defineEmits<{ success: [contentType: string] }>();
 
-const attachableStore = useAttachableModalStore();
+const tagProfileStore = useTagProfileModalStore();
 const { t } = useLocaleStore();
 
 const modalEl = ref<HTMLElement | null>(null);
-const submitting = ref(false);
+const writingIntent = ref<number | null>(null);
+const submitting = computed(() => writingIntent.value === tagProfileStore.tagProfileIntent);
+let disposed = false;
+onBeforeUnmount(() => { disposed = true; });
 let bsModal: InstanceType<typeof Modal> | null = null;
 
-const model = computed(() => attachableStore.tagProfileModel);
+const model = computed(() => tagProfileStore.tagProfileModel);
+const formReadBlocked = computed(() => tagProfileStore.tagProfileLoading || tagProfileStore.tagProfileLookupFailed);
 
 
 const hasTagCategory = computed(() => {
@@ -242,7 +252,7 @@ const hasTagCategory = computed(() => {
 });
 
 function findTextClass(code: string): string {
-  return attachableStore.tagProfileTextClassOptions.find((o) => o.code === code)?.description ?? "";
+  return tagProfileStore.tagProfileTextClassOptions.find((o) => o.code === code)?.description ?? "";
 }
 
 const categoryTextClass = computed(() => findTextClass(model.value.categoryTextClassCd));
@@ -292,27 +302,33 @@ const profilePlaceholder = computed(() =>
 onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value);
+    modalEl.value.addEventListener("hide.bs.modal", () => {
+      if (tagProfileStore.tagProfileOpen) tagProfileStore.closeTagProfile();
+    });
+    modalEl.value.addEventListener("shown.bs.modal", () => {
+      if (!tagProfileStore.tagProfileOpen) bsModal?.hide();
+    });
     modalEl.value.addEventListener("hidden.bs.modal", () => {
-      attachableStore.closeTagProfile();
+      if (tagProfileStore.tagProfileOpen) bsModal?.show();
     });
   }
 
   /* TEXT_CLASS_CD 코드 목록 초기 로드 */
-  void attachableStore.loadTagProfileTextClassOptions();
+  void tagProfileStore.loadTagProfileTextClassOptions();
 
   /* window.JournalDayTagProfileVueApp 브리지 등록 */
   const queued = (window as any).JournalDayTagProfileVueApp as { pendingPayload?: unknown } | undefined;
   (window as any).JournalDayTagProfileVueApp = {
     mounted: true,
-    open: (payload: Record<string, unknown>) => attachableStore.openTagProfile(payload),
+    open: (payload: Record<string, unknown>) => tagProfileStore.openTagProfile(payload),
   };
   if (queued?.pendingPayload) {
-    attachableStore.openTagProfile(queued.pendingPayload as Record<string, unknown>);
+    tagProfileStore.openTagProfile(queued.pendingPayload as Record<string, unknown>);
   }
 });
 
 watch(
-  () => attachableStore.tagProfileOpen,
+  () => tagProfileStore.tagProfileOpen,
   (isOpen) => {
     if (isOpen) bsModal?.show();
     else bsModal?.hide();
@@ -320,25 +336,41 @@ watch(
 );
 
 function close() {
-  attachableStore.closeTagProfile();
+  tagProfileStore.closeTagProfile();
 }
 
-/** 태그 프로필 저장 */
-async function onSave() {
-  const confirmed = await swalConfirm(t("common.confirm.save"));
-  if (!confirmed) return;
-  submitting.value = true;
+/** 현재 편집창에서 저장을 확인하고 변경 완료를 처리한다. */
+function onSave() {
+  return writeProfile("modify");
+}
+
+/** 현재 편집창에서 삭제를 확인하고 변경 완료를 처리한다. */
+function onDelete() {
+  return writeProfile("delete");
+}
+
+async function writeProfile(action: "modify" | "delete") {
+  if (!tagProfileStore.tagProfileOpen || submitting.value || formReadBlocked.value) return;
+  const intent = tagProfileStore.tagProfileIntent;
+  const contentType = model.value.contentType;
+  const ownsForm = () => !disposed && tagProfileStore.tagProfileOpen && tagProfileStore.tagProfileIntent === intent;
+  const isDelete = action === "delete";
+  writingIntent.value = intent;
   try {
-    const result = await attachableStore.saveTagProfile();
+    const confirmed = await swalConfirm(t(isDelete ? "common.confirm.del" : "common.confirm.save"), { action });
+    if (!confirmed || !ownsForm() || formReadBlocked.value) return;
+    const result = await (isDelete ? tagProfileStore.deleteTagProfile() : tagProfileStore.saveTagProfile());
     if (result.rslt) {
-      close();
-      await swalAjaxResult({
-        rslt: true,
-        message: result.message,
-        successFallback: t("common.result.saved"),
-      });
-      emit("success", model.value.contentType);
-    } else {
+      if (ownsForm()) {
+        close();
+        await swalAjaxResult({
+          rslt: true,
+          message: result.message,
+          successFallback: t(isDelete ? "common.result.deleted" : "common.result.saved"),
+        });
+      }
+      emit("success", contentType);
+    } else if (ownsForm()) {
       void swalAjaxResult({
         rslt: false,
         message: result.message,
@@ -346,38 +378,9 @@ async function onSave() {
       });
     }
   } catch (e: unknown) {
-    void swalRequestError(e);
+    if (ownsForm()) void swalRequestError(e);
   } finally {
-    submitting.value = false;
-  }
-}
-
-/** 태그 프로필 삭제 */
-async function onDelete() {
-  const confirmed = await swalConfirm(t("common.confirm.del"));
-  if (!confirmed) return;
-  submitting.value = true;
-  try {
-    const result = await attachableStore.deleteTagProfile();
-    if (result.rslt) {
-      close();
-      await swalAjaxResult({
-        rslt: true,
-        message: result.message,
-        successFallback: t("common.result.deleted"),
-      });
-      emit("success", model.value.contentType);
-    } else {
-      void swalAjaxResult({
-        rslt: false,
-        message: result.message,
-        failureFallback: t("common.result.failure"),
-      });
-    }
-  } catch (e: unknown) {
-    void swalRequestError(e);
-  } finally {
-    submitting.value = false;
+    if (writingIntent.value === intent) writingIntent.value = null;
   }
 }
 </script>

@@ -192,8 +192,15 @@ const canEdit = computed(() => {
 onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value, { backdrop: "static", keyboard: false });
+    modalEl.value.addEventListener("hide.bs.modal", () => {
+      if (modalStore.entryViewOpen) modalStore.closeEntryView();
+    });
+    /** 전환 중 무시된 show/hide는 전환 종료 시 현재 상태에 맞춘다. */
+    modalEl.value.addEventListener("shown.bs.modal", () => {
+      if (!modalStore.entryViewOpen) bsModal?.hide();
+    });
     modalEl.value.addEventListener("hidden.bs.modal", () => {
-      modalStore.closeEntryView();
+      if (modalStore.entryViewOpen) bsModal?.show();
     });
   }
 });

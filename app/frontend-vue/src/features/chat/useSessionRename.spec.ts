@@ -3,6 +3,9 @@ import { nextTick } from "vue";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatSession } from "@/features/chat/stores/chat";
 import { useSessionRename } from "@/features/chat/useSessionRename";
+import { swalConfirm } from "@/shared/utils/swal";
+
+vi.mock("@/shared/utils/swal", () => ({ swalConfirm: vi.fn().mockResolvedValue(true) }));
 
 interface FakeChat {
   lastError: string;
@@ -27,6 +30,21 @@ const session = (over: Partial<ChatSession> = {}): ChatSession =>
   ({ id: 1, title: "기존", ...over }) as ChatSession;
 
 describe("useSessionRename", () => {
+  it("수정 확인을 취소하면 요청 없이 편집값을 보존한다", async () => {
+    const FIXTURE_OLD_TITLE = "FIXTURE_OLD_TITLE";
+    const FIXTURE_NEW_TITLE = "FIXTURE_NEW_TITLE";
+    const { chat, rename } = setup();
+    const target = session({ title: FIXTURE_OLD_TITLE });
+    rename.startRename(target);
+    rename.renameDraft.value = FIXTURE_NEW_TITLE;
+    vi.mocked(swalConfirm).mockResolvedValueOnce(false);
+    await rename.commitRename(target);
+    expect(swalConfirm).toHaveBeenCalledWith("common.confirm.mdf", { action: "modify" });
+    expect(chat.renameSession).not.toHaveBeenCalled();
+    expect(rename.renameDraft.value).toBe(FIXTURE_NEW_TITLE);
+    expect(rename.renamingSessionId.value).toBe(target.id);
+    expect(rename.isRenamingSaving.value).toBe(false);
+  });
   it("startRename 은 편집 상태를 세팅한다", () => {
     const { rename } = setup();
     rename.startRename(session({ id: 7, title: "T" }));

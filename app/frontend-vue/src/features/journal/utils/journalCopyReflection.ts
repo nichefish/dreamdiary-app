@@ -1,4 +1,4 @@
-import { htmlToPlainText } from "@/features/journal/utils/htmlToPlainText";
+import { htmlToPlainText } from "@/shared/utils/htmlToPlainText";
 
 /**
  * 저널 복사(엔트리·챕터·검색·스레드)가 리플렉션(해석)을 어느 범위까지 담을지 정하는 단일 계약.

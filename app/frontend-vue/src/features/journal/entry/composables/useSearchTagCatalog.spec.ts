@@ -52,6 +52,27 @@ describe("useSearchTagCatalog :: 카탈로그 로드", () => {
     expect(cat.tagCategoryLabelMap.value["12"]).toBe("");
   });
 
+  it("이전 유형의 늦은 결과가 현재 추천을 바꾸지 않는다", async () => {
+    const type = ref("DIARY");
+    const tagIds = ref(["95"]);
+    const cat = useSearchTagCatalog({ type, tagIds });
+    let finishOld!: (value: { data: { rsltList: Array<{ id: number; name: string; ctgr: string }> } }) => void;
+    const old = new Promise<{ data: { rsltList: Array<{ id: number; name: string; ctgr: string }> } }>(resolve => { finishOld = resolve; });
+    vi.mocked(axios.get).mockImplementation((url, config) => {
+      if (url.endsWith("/categories")) return Promise.resolve({ data: { rsltMap: {} } });
+      return config?.params.type === "DIARY" ? old : Promise.resolve({
+        data: { rsltList: [{ id: 39, name: "FIXTURE_DREAM", ctgr: "" }] },
+      });
+    });
+    const first = cat.ensureTagSelectorData();
+    type.value = "DREAM";
+    expect(await cat.ensureTagSelectorData()).toBe(true);
+    finishOld({ data: { rsltList: [{ id: 95, name: "FIXTURE_DIARY", ctgr: "" }] } });
+    expect(await first).toBe(false);
+    expect(cat.tagNameOptions.value).toEqual(["FIXTURE_DREAM"]);
+    expect(tagIds.value).toEqual(["95"]);
+  });
+
   it("같은 type 재호출은 재조회하지 않는다(로드 가드)", async () => {
     catalogResponses();
     const cat = make();

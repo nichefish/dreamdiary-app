@@ -59,6 +59,25 @@ class PersonSynthesisHybridServiceCharacterizationTest {
     /** 인물 질문이 아닌 질의. */
     private static final String NON_PERSON_QUERY = "오늘 일정 정리해줘";
 
+    /**
+     * 규칙 응답 조립을 실제 스냅샷·인물 표시 협력자와 함께 검증한다.
+     */
+    private static PersonSynthesisResponseBuilder newResponseBuilder() {
+        final RagSearchFacade facade = new RagSearchFacade(null, null);
+        final PersonFocusResolver resolver = new PersonFocusResolver(null, null, facade);
+        return new PersonSynthesisResponseBuilder(new PersonSnapshotService(resolver), resolver);
+    }
+
+    /**
+     * 시스템·재시도 프롬프트를 실제 스냅샷·응답 조립 협력자와 함께 검증한다.
+     */
+    private static PersonSynthesisPromptBuilder newPromptBuilder() {
+        final RagSearchFacade facade = new RagSearchFacade(null, null);
+        final PersonFocusResolver resolver = new PersonFocusResolver(null, null, facade);
+        final PersonSnapshotService snapshots = new PersonSnapshotService(resolver);
+        return new PersonSynthesisPromptBuilder(snapshots, resolver, new PersonSynthesisResponseBuilder(snapshots, resolver));
+    }
+
     @BeforeAll
     static void bindMessageSourceForChatCatalog() throws Exception {
         final ReloadableResourceBundleMessageSource messageSource = new ReloadableResourceBundleMessageSource();
@@ -77,7 +96,9 @@ class PersonSynthesisHybridServiceCharacterizationTest {
         final RagSearchFacade ragSearchFacade = new RagSearchFacade(null, null);
         final PersonFocusResolver personFocusResolver = new PersonFocusResolver(null, null, ragSearchFacade);
         final PersonSnapshotService personSnapshotService = new PersonSnapshotService(personFocusResolver);
-        return new PersonSynthesisHybridService(ollamaClient, personSnapshotService, personFocusResolver);
+        final PersonSynthesisResponseBuilder responseBuilder = new PersonSynthesisResponseBuilder(personSnapshotService, personFocusResolver);
+        return new PersonSynthesisHybridService(ollamaClient, responseBuilder,
+                new PersonSynthesisPromptBuilder(personSnapshotService, personFocusResolver, responseBuilder));
     }
 
     /**
@@ -322,7 +343,7 @@ class PersonSynthesisHybridServiceCharacterizationTest {
     void buildHybridSystemPrompt_shouldSelectStanceBlocks_forAttitudeQuery() throws Exception {
         final RagContext ragContext = (RagContext) AiRagTestSupport.buildTestRagContextWithTaggedResults(
                 AiPersonTestFixtures.PERSON_A);
-        final PersonSynthesisHybridService service = newHybridService(mock(OllamaClient.class));
+        final PersonSynthesisPromptBuilder service = newPromptBuilder();
 
         final String prompt = service.buildHybridSystemPrompt(
                 ragContext.personFocus(), ragContext.results(), ATTITUDE_QUERY);
@@ -340,7 +361,7 @@ class PersonSynthesisHybridServiceCharacterizationTest {
     void buildHybridSystemPrompt_shouldSelectAppearanceBlocks_forAppearanceQuery() throws Exception {
         final RagContext ragContext = (RagContext) AiRagTestSupport.buildTestRagContextWithTaggedResults(
                 AiPersonTestFixtures.PERSON_B);
-        final PersonSynthesisHybridService service = newHybridService(mock(OllamaClient.class));
+        final PersonSynthesisPromptBuilder service = newPromptBuilder();
 
         final String prompt = service.buildHybridSystemPrompt(
                 ragContext.personFocus(), ragContext.results(), APPEARANCE_QUERY);
@@ -358,7 +379,7 @@ class PersonSynthesisHybridServiceCharacterizationTest {
     void buildHybridSystemPrompt_shouldSelectMeaningBlocks_forMeaningQuery() throws Exception {
         final RagContext ragContext = (RagContext) AiRagTestSupport.buildTestRagContextWithTaggedResults(
                 AiPersonTestFixtures.PERSON_A);
-        final PersonSynthesisHybridService service = newHybridService(mock(OllamaClient.class));
+        final PersonSynthesisPromptBuilder service = newPromptBuilder();
 
         final String prompt = service.buildHybridSystemPrompt(
                 ragContext.personFocus(), ragContext.results(), MEANING_QUERY);
@@ -374,7 +395,7 @@ class PersonSynthesisHybridServiceCharacterizationTest {
      */
     @Test
     void buildHybridSystemPrompt_shouldOmitSnapshotBody_whenPersonFocusMissing() {
-        final PersonSynthesisHybridService service = newHybridService(mock(OllamaClient.class));
+        final PersonSynthesisPromptBuilder service = newPromptBuilder();
 
         final String prompt = service.buildHybridSystemPrompt(null, List.of(), MEANING_QUERY);
 
@@ -389,7 +410,7 @@ class PersonSynthesisHybridServiceCharacterizationTest {
     void buildHybridSystemPrompt_shouldCarryDisplayTagsAndInterpretiveSeed() throws Exception {
         final RagContext ragContext = (RagContext) AiRagTestSupport.buildTestRagContextWithTaggedResults(
                 AiPersonTestFixtures.PERSON_A);
-        final PersonSynthesisHybridService service = newHybridService(mock(OllamaClient.class));
+        final PersonSynthesisPromptBuilder service = newPromptBuilder();
 
         final String prompt = service.buildHybridSystemPrompt(
                 ragContext.personFocus(), ragContext.results(), MEANING_QUERY);
@@ -407,7 +428,7 @@ class PersonSynthesisHybridServiceCharacterizationTest {
     void buildPersonMeaningRetryPrompt_shouldRouteToStanceRetry_forAttitudeQuery() throws Exception {
         final RagContext ragContext = (RagContext) AiRagTestSupport.buildTestRagContextWithTaggedResults(
                 AiPersonTestFixtures.PERSON_A);
-        final PersonSynthesisHybridService service = newHybridService(mock(OllamaClient.class));
+        final PersonSynthesisPromptBuilder service = newPromptBuilder();
 
         final String prompt = service.buildPersonMeaningRetryPrompt(
                 ragContext.personFocus(), ragContext.results(), ATTITUDE_QUERY, "person_stance_too_short");
@@ -423,7 +444,7 @@ class PersonSynthesisHybridServiceCharacterizationTest {
     void buildPersonMeaningRetryPrompt_shouldCarryGuardHintAndSnapshotLabels_forMeaningQuery() throws Exception {
         final RagContext ragContext = (RagContext) AiRagTestSupport.buildTestRagContextWithTaggedResults(
                 AiPersonTestFixtures.PERSON_A);
-        final PersonSynthesisHybridService service = newHybridService(mock(OllamaClient.class));
+        final PersonSynthesisPromptBuilder service = newPromptBuilder();
 
         final String prompt = service.buildPersonMeaningRetryPrompt(
                 ragContext.personFocus(), ragContext.results(), MEANING_QUERY, "person_meaning_hollow");
@@ -441,7 +462,7 @@ class PersonSynthesisHybridServiceCharacterizationTest {
     void buildPersonMeaningRetryPrompt_shouldOmitGuardHint_whenGuardDetailBlank() throws Exception {
         final RagContext ragContext = (RagContext) AiRagTestSupport.buildTestRagContextWithTaggedResults(
                 AiPersonTestFixtures.PERSON_A);
-        final PersonSynthesisHybridService service = newHybridService(mock(OllamaClient.class));
+        final PersonSynthesisPromptBuilder service = newPromptBuilder();
 
         final String prompt = service.buildPersonMeaningRetryPrompt(
                 ragContext.personFocus(), ragContext.results(), MEANING_QUERY, "  ");
@@ -455,7 +476,7 @@ class PersonSynthesisHybridServiceCharacterizationTest {
      */
     @Test
     void buildPersonMeaningDeterministicFallback_shouldDistinguishMissingFocusAndEmptyResults() throws Exception {
-        final PersonSynthesisHybridService service = newHybridService(mock(OllamaClient.class));
+        final PersonSynthesisResponseBuilder service = newResponseBuilder();
         final PersonFocus personFocus =
                 (PersonFocus) AiRagTestSupport.buildTestPersonFocus(AiPersonTestFixtures.PERSON_A);
 
@@ -478,7 +499,7 @@ class PersonSynthesisHybridServiceCharacterizationTest {
     void buildPersonMeaningDeterministicFallback_shouldComposeSectionsFromSnapshot() throws Exception {
         final RagContext ragContext = (RagContext) AiRagTestSupport.buildTestRagContextWithTaggedResults(
                 AiPersonTestFixtures.PERSON_A);
-        final PersonSynthesisHybridService service = newHybridService(mock(OllamaClient.class));
+        final PersonSynthesisResponseBuilder service = newResponseBuilder();
 
         final String fallback = service.buildPersonMeaningDeterministicFallback(
                 ragContext.personFocus(), ragContext.results());
@@ -499,7 +520,7 @@ class PersonSynthesisHybridServiceCharacterizationTest {
     void buildPersonMeaningDeterministicFallback_shouldCarryRawCategoryTagInRoleHint() throws Exception {
         final RagContext ragContext = (RagContext) AiRagTestSupport.buildTestRagContextWithTaggedResults(
                 AiPersonTestFixtures.PERSON_A);
-        final PersonSynthesisHybridService service = newHybridService(mock(OllamaClient.class));
+        final PersonSynthesisResponseBuilder service = newResponseBuilder();
 
         final String fallback = service.buildPersonMeaningDeterministicFallback(
                 ragContext.personFocus(), ragContext.results());
@@ -514,7 +535,7 @@ class PersonSynthesisHybridServiceCharacterizationTest {
      */
     @Test
     void buildPersonAppearanceDeterministicFallback_shouldDistinguishMissingFocusAndEmptyResults() throws Exception {
-        final PersonSynthesisHybridService service = newHybridService(mock(OllamaClient.class));
+        final PersonSynthesisResponseBuilder service = newResponseBuilder();
         final PersonFocus personFocus =
                 (PersonFocus) AiRagTestSupport.buildTestPersonFocus(AiPersonTestFixtures.PERSON_B);
 
@@ -534,7 +555,7 @@ class PersonSynthesisHybridServiceCharacterizationTest {
     void buildPersonAppearanceDeterministicFallback_shouldComposeAppearanceSections() throws Exception {
         final RagContext ragContext = (RagContext) AiRagTestSupport.buildTestRagContextWithTaggedResults(
                 AiPersonTestFixtures.PERSON_B);
-        final PersonSynthesisHybridService service = newHybridService(mock(OllamaClient.class));
+        final PersonSynthesisResponseBuilder service = newResponseBuilder();
 
         final String fallback = service.buildPersonAppearanceDeterministicFallback(
                 ragContext.personFocus(), ragContext.results());

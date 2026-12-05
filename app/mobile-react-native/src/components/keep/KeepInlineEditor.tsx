@@ -30,10 +30,11 @@ function InlineField({ label, value, field, active, disabled, onOpen, children, 
         {!disabled ? <Text style={styles.editMark}>✎</Text> : null}
       </View>}
     </Pressable>
-    {expanded && !disabled ? <View style={styles.editor}>
+    {/* 본문은 저장 전 HTML 확인과 확인창 취소 뒤 입력 보존을 위해 잠금 중에도 같은 인스턴스를 유지한다. */}
+    {expanded && (!disabled || field === "content") ? <View style={styles.editor} pointerEvents={disabled ? "none" : "auto"}>
       {children}
       <Pressable accessibilityRole="button" accessibilityLabel={label + " 편집 접기"}
-        onPress={() => { Keyboard.dismiss(); onOpen(null); }} style={styles.close}>
+        disabled={disabled} onPress={() => { Keyboard.dismiss(); onOpen(null); }} style={styles.close}>
         <Text style={styles.link}>접기</Text>
       </Pressable>
     </View> : null}
@@ -169,7 +170,7 @@ export function KeepInlineEditor({ item, draft, projects, prefixes, tagMap, acti
     </View>
     <InlineField {...fieldProps} field="content" label="내용" value={<Text style={styles.body} selectable>
       {bodyText || "(내용 없음)"}
-    </Text>}><KeepRichEditor value={value?.content ?? ""} reader={bodyReader} onChange={(content) => onChange({ content })} onPending={onBodyPending} onError={onBodyError} /></InlineField>
+    </Text>}><KeepRichEditor value={value?.content ?? ""} reader={bodyReader} disabled={disabled} onChange={(content) => onChange({ content })} onPending={onBodyPending} onError={onBodyError} /></InlineField>
   </View>;
 }
 

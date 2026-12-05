@@ -35,7 +35,7 @@
                 <label class="d-flex align-items-center mb-2">
                   <span class="text-gray-700 fs-6 fw-bolder">{{ t('common.content') }}</span>
                 </label>
-                <RichEditor :model-value="model.content" @update:model-value="model && (model.content = $event)" />
+                <RichEditor :upload-session="model" :model-value="model.content" @update:model-value="model && (model.content = $event)" />
               </div>
             </div>
             <!--end::본문-->
@@ -116,9 +116,13 @@ const tagListStrWithCtgr = computed({
 onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value, { backdrop: "static", keyboard: false });
+    // 이전 창의 전환 종료가 새로 연 리뷰 폼을 닫지 않는다.
     modalEl.value.addEventListener("hidden.bs.modal", () => {
       resetSafeClose();
-      store.closeReviewRegist();
+      if (store.reviewRegistOpen) bsModal?.show();
+    });
+    modalEl.value.addEventListener("shown.bs.modal", () => {
+      if (!store.reviewRegistOpen) bsModal?.hide();
     });
   }
 });
@@ -140,7 +144,7 @@ function close() {
 
 async function submit() {
   if (!model.value?.journalAnnualId) return;
-  const confirmed = await swalConfirm(isModify.value ? t("journal.annual.confirm.edit") : t("journal.annual.confirm.register"));
+  const confirmed = await swalConfirm(isModify.value ? t("journal.annual.confirm.edit") : t("journal.annual.confirm.register"), { action: isModify.value ? "modify" : undefined });
   if (!confirmed) return;
   await store.submitReviewRegist();
 }

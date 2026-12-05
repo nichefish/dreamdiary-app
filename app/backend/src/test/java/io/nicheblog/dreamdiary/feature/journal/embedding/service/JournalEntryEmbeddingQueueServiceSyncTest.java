@@ -57,7 +57,8 @@ class JournalEntryEmbeddingQueueServiceSyncTest {
                 searchService,
                 journalEntryRepository,
                 journalChapterRepository,
-                journalSettingService
+                journalSettingService,
+                new JournalEntryEmbeddingDocumentBuilder()
         );
     }
 

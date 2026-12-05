@@ -24,10 +24,15 @@ export interface ProspectiveKeepRegistModel {
 export const useProspectiveKeepModalStore = defineStore("prospectiveKeepModal", () => {
   const registOpen = ref(false);
   const registModel = ref<ProspectiveKeepRegistModel | null>(null);
+  let opening = 0;
+
+  // 목록의 상세 조회부터 인증까지 하나의 열기 의도를 사용한다.
+  const beginRegistOpening = () => ++opening;
+  const isRegistOpeningCurrent = (sequence: number) => sequence === opening;
 
   /** 인증을 확인하고 신규 또는 수정 모델로 모달을 연다. */
-  async function openRegist(payload?: ProspectiveKeepRegistModel): Promise<void> {
-    if (!await assertAuthenticatedBeforeModal()) return;
+  async function openRegist(payload?: ProspectiveKeepRegistModel, sequence = beginRegistOpening()): Promise<void> {
+    if (!await assertAuthenticatedBeforeModal() || !isRegistOpeningCurrent(sequence)) return;
     registModel.value = {
       prefixId: null,
       title: "",
@@ -44,8 +49,9 @@ export const useProspectiveKeepModalStore = defineStore("prospectiveKeepModal", 
 
   /** 등록/수정 모달을 닫는다. */
   function closeRegist(): void {
+    beginRegistOpening();
     registOpen.value = false;
   }
 
-  return { registOpen, registModel, openRegist, closeRegist };
+  return { registOpen, registModel, openRegist, closeRegist, beginRegistOpening, isRegistOpeningCurrent };
 });

@@ -12,6 +12,7 @@ import {
   CATEGORY_MAP_URL_DAY_TAG,
   CATEGORY_MAP_URL_DAY_META,
   CATEGORY_MAP_URL_ENTRY_DIARY,
+  CATEGORY_MAP_URL_ENTRY_DREAM,
   useJournalCategoryMapStore,
 } from "./journalCategoryMaps";
 
@@ -68,7 +69,7 @@ describe("journalCategoryMaps", () => {
     expect(mockedGet).toHaveBeenCalledTimes(4);
   });
 
-  it("syncAll 은 캐시를 비운 뒤 다시 적재한다", async () => {
+  it("syncAll 은 서버에서 다시 적재한다", async () => {
     mockedGet
       .mockResolvedValueOnce({ data: { rslt: true, rsltMap: { old: ["X"] } } })
       .mockResolvedValue({ data: { rslt: true, rsltMap: { neu: ["Y"] } } });
@@ -154,5 +155,77 @@ describe("journalCategoryMaps", () => {
     expect(store.mapForEntryContentType("JOURNAL_DIARY")).toEqual({ t: ["C"] });
     expect(store.mapForEntryContentType("JOURNAL_NOTE")).toBeNull();
     expect(store.mapForEntryContentType("JOURNAL_DREAM")).toEqual({});
+  });
+});
+
+const FIXTURE_PREVIOUS = {FIXTURE_OLD: ["OLD"]};
+const FIXTURE_CURRENT = {FIXTURE_NEW: ["NEW"]};
+const FIXTURE_SAVED = {FIXTURE_SAVED: ["SAVED"]};
+const ok = (data: Record<string, string[]>) => ({data: {rslt: true, rsltMap: data}});
+
+describe("카테고리 적재 실패 복구", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    mockedGet.mockReset();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it.each([true, false])("첫 요청 실패 뒤 다음 진입에서 성공한 빈 맵을 캐시한다: transport=%s", async (transport) => {
+    if (transport) mockedGet.mockRejectedValueOnce(new Error("FIXTURE_LOAD_FAILURE"));
+    else mockedGet.mockResolvedValueOnce({data: {rslt: false}});
+    mockedGet.mockResolvedValueOnce(ok({}));
+    const store = useJournalCategoryMapStore();
+    await store.ensure(CATEGORY_MAP_URL_ENTRY_DREAM);
+    await store.ensure(CATEGORY_MAP_URL_ENTRY_DREAM);
+    await store.ensure(CATEGORY_MAP_URL_ENTRY_DREAM);
+    expect(mockedGet).toHaveBeenCalledTimes(2);
+    expect(store.entryDreamCategoryMap).toEqual({});
+  });
+
+  it("수동 동기화는 실패한 항목만 기존 값을 유지하며 부분·전체 실패를 구분한다", async () => {
+    const store = useJournalCategoryMapStore();
+    mockedGet.mockResolvedValue(ok(FIXTURE_PREVIOUS));
+    await store.preloadAll();
+    mockedGet.mockImplementation((url) => Promise.resolve(url === CATEGORY_MAP_URL_ENTRY_DREAM
+      ? {data: {rslt: false}} : ok(FIXTURE_CURRENT)));
+    expect(await store.syncAll()).toEqual("partial");
+    expect(store.entryDreamCategoryMap).toEqual(FIXTURE_PREVIOUS);
+    expect(store.entryDiaryCategoryMap).toEqual(FIXTURE_CURRENT);
+    mockedGet.mockRejectedValue(new Error("FIXTURE_FULL_FAILURE"));
+    expect(await store.syncAll()).toEqual("failed");
+    expect(store.entryDreamCategoryMap).toEqual(FIXTURE_PREVIOUS);
+    expect(store.entryDiaryCategoryMap).toEqual(FIXTURE_CURRENT);
+    expect(mockedGet).toHaveBeenCalledTimes(12);
+  });
+
+  it("늦은 동기화는 새 동기화·저장·로그아웃을 덮거나 알림을 내지 않는다", async () => {
+    const store = useJournalCategoryMapStore();
+    let finish!: (value: ReturnType<typeof ok>) => void;
+    const slow = new Promise<ReturnType<typeof ok>>((resolve) => { finish = resolve; });
+    mockedGet.mockReturnValue(slow);
+    const earlier = store.syncAll();
+    mockedGet.mockResolvedValue(ok(FIXTURE_CURRENT));
+    expect(await store.syncAll()).toEqual("success");
+    finish(ok(FIXTURE_PREVIOUS));
+    expect(await earlier).toBeNull();
+    expect(store.dayTagCategoryMap).toEqual(FIXTURE_CURRENT);
+
+    let finishSaveRace!: (value: ReturnType<typeof ok>) => void;
+    mockedGet.mockImplementation((url) => url === CATEGORY_MAP_URL_DAY_TAG
+      ? new Promise((resolve) => { finishSaveRace = resolve; }) : Promise.resolve(ok(FIXTURE_CURRENT)));
+    const saving = store.syncAll();
+    store.applyFromSaveResponse({dayTagCategoryMap: FIXTURE_SAVED});
+    finishSaveRace(ok(FIXTURE_PREVIOUS));
+    await saving;
+    expect(store.dayTagCategoryMap).toEqual(FIXTURE_SAVED);
+
+    let finishLoggedOut!: (value: ReturnType<typeof ok>) => void;
+    mockedGet.mockReturnValue(new Promise((resolve) => { finishLoggedOut = resolve; }));
+    const oldSession = store.syncAll();
+    store.reset();
+    finishLoggedOut(ok(FIXTURE_PREVIOUS));
+    expect(await oldSession).toBeNull();
+    expect(store.dayTagCategoryMap).toEqual({});
   });
 });

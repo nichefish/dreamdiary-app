@@ -268,7 +268,7 @@ import { useJournalThreadStore } from "@/features/journal/stores/journalThread";
 import { refreshJournalDaysForRoute } from "@/features/journal/utils/journalDayRefresh";
 import type { JournalChapterDto, JournalThreadEntryDto } from "@/features/journal/stores/journal";
 import { getWeekDayStr } from "@/features/journal/utils/journalDate";
-import { htmlToPlainText } from "@/features/journal/utils/htmlToPlainText";
+import { htmlToPlainText } from "@/shared/utils/htmlToPlainText";
 import {
   appendReflectionsToCopyText,
   type CopyReflectionMode,
@@ -603,7 +603,7 @@ async function deleteChapter(): Promise<void> {
     return;
   }
   const stdrdDt = props.chapter.stdrdDt;
-  if (!await swalConfirm(t("journal.chapter.delete.confirm"))) return;
+  if (!await swalConfirm(t("journal.chapter.delete.confirm"), { action: "delete" })) return;
   try {
     const res = await axios.delete(`/api/journal/chapter/${props.chapter.id}`);
     if (res.data?.rslt) {

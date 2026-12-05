@@ -9,7 +9,7 @@ import {
   summaryEntryOf,
 } from "./summaryEntryPreview";
 
-vi.mock("@/features/journal/utils/htmlToPlainText", () => ({
+vi.mock("@/shared/utils/htmlToPlainText", () => ({
   htmlToPlainText: (html: string) => String(html ?? "")
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")

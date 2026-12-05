@@ -1,6 +1,8 @@
 package io.nicheblog.dreamdiary.infrastructure.web.handler;
 
 import io.nicheblog.dreamdiary.global.exception.BusinessException;
+import io.nicheblog.dreamdiary.global.exception.ErrorCode;
+import io.nicheblog.dreamdiary.infrastructure.log.filter.TraceFilter;
 import io.nicheblog.dreamdiary.global.exception.DuplicateException;
 import io.nicheblog.dreamdiary.global.handler.ApplicationEventPublisherWrapper;
 import io.nicheblog.dreamdiary.global.util.MessageUtils;
@@ -29,6 +31,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class BaseExceptionHandlerTest {
 
+    private static final String FIXTURE_TRACE_ID = "11111111-2222-4333-8444-555555555555";
+
     @Mock
     private ApplicationEventPublisherWrapper publisher;
 
@@ -42,24 +46,40 @@ class BaseExceptionHandlerTest {
         when(request.getHeader(anyString())).thenAnswer(invocation ->
                 "Accept".equals(invocation.getArgument(0)) ? "application/json" : null
         );
+        when(request.getAttribute(TraceFilter.TRACE_ID, WebRequest.SCOPE_REQUEST)).thenReturn(FIXTURE_TRACE_ID);
     }
 
     @Test
     void businessExceptionReturnsBadRequest() {
         final BusinessException exception = new BusinessException("business rule");
-        assertResponse(() -> handler.handleBadRequestException(exception, request), exception, HttpStatus.BAD_REQUEST, "business error");
+        assertResponse(() -> handler.handleBadRequestException(exception, request), exception, HttpStatus.BAD_REQUEST, "business error", ErrorCode.BAD_REQUEST);
+    }
+
+    @Test
+    void multipartSizeFailureReturns413WithTraceAndSafeMessage() {
+        final var exception = new org.springframework.web.multipart.MaxUploadSizeExceededException(1024);
+        try (final MockedStatic<MessageUtils> messages = mockStatic(MessageUtils.class)) {
+            messages.when(() -> MessageUtils.getExceptionMsg(exception)).thenReturn("FIXTURE_SIZE_FAILURE");
+            messages.when(() -> MessageUtils.getMessage("personal-files.size.exceeded")).thenReturn("FIXTURE_SIZE_LIMIT");
+            final var response = (ResponseEntity<?>) handler.handleUploadSize(exception, request);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+            final AjaxResponse body = (AjaxResponse) response.getBody();
+            assertThat(body.getErrorCode()).isEqualTo(ErrorCode.PAYLOAD_TOO_LARGE);
+            assertThat(body.getMessage()).isEqualTo("FIXTURE_SIZE_LIMIT");
+            assertThat(body.getTraceId()).isEqualTo(FIXTURE_TRACE_ID);
+        }
     }
 
     @Test
     void entityNotFoundReturnsNotFound() {
         final EntityNotFoundException exception = new EntityNotFoundException("not found");
-        assertResponse(() -> handler.handleEntityNotFoundException(exception, request), exception, HttpStatus.NOT_FOUND, "not found");
+        assertResponse(() -> handler.handleEntityNotFoundException(exception, request), exception, HttpStatus.NOT_FOUND, "not found", ErrorCode.NOT_FOUND);
     }
 
     @Test
     void duplicateReturnsConflict() {
         final DuplicateException exception = new DuplicateException("duplicate");
-        assertResponse(() -> handler.handleConflictException(exception, request), exception, HttpStatus.CONFLICT, "duplicate");
+        assertResponse(() -> handler.handleConflictException(exception, request), exception, HttpStatus.CONFLICT, "duplicate", ErrorCode.CONFLICT);
     }
 
     @Test
@@ -75,7 +95,7 @@ class BaseExceptionHandlerTest {
             assertAjaxResponse(
                     handler.handleBingdingException(exception, request),
                     HttpStatus.BAD_REQUEST,
-                    "required field"
+                    "required field", ErrorCode.VALIDATION_FAILED
             );
         }
     }
@@ -91,7 +111,7 @@ class BaseExceptionHandlerTest {
             assertAjaxResponse(
                     handler.generalException(exception, request),
                     HttpStatus.INTERNAL_SERVER_ERROR,
-                    "safe server error"
+                    "safe server error", ErrorCode.INTERNAL_ERROR
             );
         }
     }
@@ -100,15 +120,16 @@ class BaseExceptionHandlerTest {
             final Supplier<Object> resultSupplier,
             final Exception exception,
             final HttpStatus status,
-            final String message
+            final String message,
+            final ErrorCode errorCode
     ) {
         try (MockedStatic<MessageUtils> messages = mockStatic(MessageUtils.class)) {
             messages.when(() -> MessageUtils.getExceptionMsg(exception)).thenReturn(message);
-            assertAjaxResponse(resultSupplier.get(), status, message);
+            assertAjaxResponse(resultSupplier.get(), status, message, errorCode);
         }
     }
 
-    private void assertAjaxResponse(final Object result, final HttpStatus status, final String message) {
+    private void assertAjaxResponse(final Object result, final HttpStatus status, final String message, final ErrorCode errorCode) {
         assertThat(result).isInstanceOf(ResponseEntity.class);
         final ResponseEntity<?> response = (ResponseEntity<?>) result;
         assertThat(response.getStatusCode()).isEqualTo(status);
@@ -118,5 +139,7 @@ class BaseExceptionHandlerTest {
         assertThat(body.getRslt()).isFalse();
         assertThat(body.getStatus()).isEqualTo(status.value());
         assertThat(body.getMessage()).isEqualTo(message);
+        assertThat(body.getErrorCode()).isEqualTo(errorCode);
+        assertThat(body.getTraceId()).isEqualTo(FIXTURE_TRACE_ID);
     }
 }

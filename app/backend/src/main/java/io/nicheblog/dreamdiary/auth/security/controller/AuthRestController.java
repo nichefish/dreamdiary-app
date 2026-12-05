@@ -36,6 +36,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -44,7 +45,10 @@ import org.springframework.security.authentication.InternalAuthenticationService
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
+import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -107,6 +111,10 @@ public class AuthRestController {
     private final AuthSessionPolicyService authSessionPolicyService;
     private final ApplicationEventPublisherWrapper publisher;
     private final ActiveProfile activeProfile;
+    /** MVC 초기화 중 보안 체인을 다시 만들지 않도록 로그인 요청에서 구성된 전략을 조회한다. */
+    private final ObjectProvider<SessionAuthenticationStrategy> jsonLoginSessionAuthenticationStrategy;
+    /** 웹 보안 체인과 같은 인증 저장소를 로그인 요청에서 조회한다. */
+    private final ObjectProvider<SecurityContextRepository> jsonLoginSecurityContextRepository;
 
     /**
      * 인증 정보를 조회한다.
@@ -300,6 +308,7 @@ public class AuthRestController {
                     new UsernamePasswordAuthenticationToken(body.getUsername(), body.getPassword());
             final Authentication auth = authenticationProvider.authenticate(token);
             final AuthInfo authInfo = (AuthInfo) auth.getPrincipal();
+            this.registerJsonAuthentication(auth, request, response);
             this.handleJsonLoginSuccess(request, response, authInfo);
             return ResponseEntity.ok(AjaxResponse.withAjaxResult(true, MessageUtils.getMessage("common.result.success")).withObj(AuthUserDto.from(authInfo, activeProfile.getActive())));
         } catch (final AccountNeedsPwResetException e) {
@@ -399,6 +408,26 @@ public class AuthRestController {
     public static class LoginRequest {
         private String username;
         private String password;
+    }
+
+    /**
+     * JSON 로그인 성공 인증을 웹 보안 체인의 세션 전략과 저장소에 반영한다.
+     *
+     * <p>표준 인증 필터와 같이 세션 전략을 먼저 실행하고 새 context를 저장한다.
+     * 이후 성공 이벤트도 새 인증을 참조하며 기존 요청의 context 객체는 변경하지 않는다.</p>
+     *
+     * @param authentication provider가 반환한 성공 인증
+     * @param request 로그인 요청
+     * @param response 로그인 응답
+     */
+    private void registerJsonAuthentication(final Authentication authentication,
+                                            final HttpServletRequest request,
+                                            final HttpServletResponse response) {
+        jsonLoginSessionAuthenticationStrategy.getObject().onAuthentication(authentication, request, response);
+        final SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(authentication);
+        SecurityContextHolder.setContext(context);
+        jsonLoginSecurityContextRepository.getObject().saveContext(context, request, response);
     }
 
     /**

@@ -44,9 +44,9 @@ public class DreamdiaryApplication {
     }
 
     /**
-     * 프로필에 따라 dotEnv 설정 로드.
+     * 앱과 명시적 유지보수 진입점이 같은 프로필의 dotEnv 설정을 로드한다.
      */
-    private static void loadDotEnvProperties() {
+    public static void loadDotEnvProperties() {
         try {
             setDotEnvPropertiesByFileNm("config/env/.env");
             // 프로필 기반 .env.${profile} 프로퍼티 로드 (시점이 맞지 않기 떄문에 .yml 강제 파싱)

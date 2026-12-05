@@ -26,7 +26,7 @@
 
 | 화면 | Vue route | Vue view | 구현 |
 |------|-----------|----------|------|
-| 저널 일자 공통 진입 | `/journal/day/home` | `JournalDayHome.vue` | ✓ 활성 프론트엔드 연결 후 사용자 기본 보기 해석 |
+| 저널 일자 공통 진입 | `/journal/day/home` | `JournalDayHome.vue` | ✓ 서버가 확정한 기본 보기로 이동. 설정 조회 실패는 진입 화면에서 설정만 다시 조회하고, 라우터 예외는 기존 전역 오류로 알린다. |
 | 저널 월간 | `/journal/monthly` | `JournalDayMonthly.vue` | ✓ |
 | 저널 주간 | `/journal/weekly` | `JournalDayWeekly.vue` | ✓ |
 | 저널 일간 (탭) | `/journal/daily` | `JournalDayDaily.vue` | ✓ 정식 탭(맨앞), JournalDayLayout, aside 포함, 이전/다음 네비 |
@@ -55,17 +55,23 @@
 
 ### 일정 캘린더 (`ScheduleCalendar.vue`)
 
+- 목록 조회의 오류 팝업은 그 조회를 시작한 목록 보기에만 표시한다. 달력 보기로 전환하거나 화면을 닫은 뒤 완료된 조회의 팝업은 생략한다.
+
 - **탭·툴바**: `JournalDayViewToolbar` 와 동일 상하감 — 탭(`nav-tabs-line ps-5 mt-5`) 상단, 이동일·검색·필터·등록은 탭 오른쪽(`pe-5 mt-3`). 카드 `margin-top: 0`. 달력 VIEW(FullCalendar) · 목록 VIEW(테이블)
-- **aside (년월 내비게이션)**: `ScheduleAside.vue` — 저널 aside 와 동일 폭(280px 고정)·sticky(상단 1rem, 자체 스크롤). 연도 select + 월 prev/next + 월 3열 그리드 + TODAY 버튼만 배치(필터·검색·등록은 툴바 유지). 연/월 선택·TODAY 는 이동일(anchorDate)을 갱신 후 기존 이동일 경로 재사용 — 달력 VIEW `gotoDate`, 목록 VIEW 해당 **월** 재조회(`전체 월` 토글 시 연 전체). 표시/숨김 토글은 `scheduleAside` 스토어(localStorage `schedule_aside_visible`) — 닫기 버튼은 aside 내부, 숨김 시 툴바 끝에 열기 아이콘 버튼(`bi-layout-sidebar-inset-reverse`) 표시. 저널과 달리 Pinpoint·필터 없음
+- **aside (년월 내비게이션)**: `ScheduleAside.vue` — 저널 aside 와 동일 폭(280px 고정)·sticky(상단 1rem, 자체 스크롤). 연도 select + 월 prev/next + 월 3열 그리드 + TODAY 버튼만 배치(필터·검색·등록은 툴바 유지). 연/월 선택·TODAY 는 이동일(anchorDate)을 갱신 후 기존 이동일 경로 재사용 — 달력 VIEW `gotoDate`, 목록 VIEW 해당 **월** 재조회(`전체 월` 토글 시 연 전체). 표시/숨김 토글은 `scheduleAside` 스토어(localStorage `schedule_aside_visible`) — 닫기 버튼은 aside 내부, 숨김 시 툴바 끝에 열기 아이콘 버튼(`bi-layout-sidebar-inset-reverse`) 표시. 저장소를 읽을 수 없으면 사이드바는 펼침, 달력 필터는 기존 기본값으로 열고, 저장하지 못해도 현재 화면의 사이드바·필터 토글은 동작한다. 저널과 달리 Pinpoint·필터 없음
 - **저장 모달 날짜 입력**: 시작일·종료일은 **readonly 텍스트 input + flatpickr**(`bindSingleDatePicker`, 저널 등록 모달과 동일 유틸). input 아무 곳이나 클릭하면 달력이 뜬다. 모달 열 때마다 재초기화(attach), 닫기 버튼에서 destroy. 종료일 칸은 `v-show` — 공휴일 선택 시 숨기고 `endDt=bgnDt` 로 덮어쓰며 flatpickr 표시값도 `setDate` 동기화. **툴바 이동일 input 도 동일 패턴** — 상시 존재하므로 mount 시 1회 attach·unmount 시 destroy, 달력 이동(datesSet) 등 외부 갱신은 watch 로 flatpickr 표시값 동기화.
 - **휴가 일정 데이터 계약**: 일정 대분류는 `schedule_cd=VCATN`, 세부 휴가 종류는 `schedule.vcatn_cd`와 기존 공통코드 `VCATN_CD`(`ANNUAL`, `AM_HALF`, `PM_HALF`, `PBLEN`, `CTSNN`, `MNSTR`, `UNPAID`)를 사용한다. `HOLYDAY`는 전역 공휴일 전용이며 휴가를 공휴일로 저장하지 않는다. `VCATN` 등록·수정 시 활성 휴가 구분이 필수이고, 다른 일정 유형으로 바꾸면 남아 있던 `vcatn_cd`는 제거한다. 기존 `VCATN` 행은 제목으로 종류를 추정하지 않고 NULL로 보존하며, 수정 시 명시적으로 선택해야 한다.
 - **일정 기간 계약**: DB/API의 `bgnDt`·`endDt`는 양 끝을 포함하는 inclusive 날짜다. 종료일 미입력은 시작일과 같은 날로 정규화하고, `HOLYDAY`만 단일 날짜를 강제한다. 종료일이 시작일보다 빠른 요청은 조용히 보정하지 않고 거부한다. FullCalendar all-day 이벤트는 이 값을 `start=bgnDt`, `end=endDt+1일`(exclusive)로 변환하므로 단일·다일 일정 모두 마지막 날까지 표시한다. 변경 전에는 기존 단일 일정을 다일 일정으로 늘릴 수 없었고 FullCalendar `end`에 시작일이 들어가 기간 표시가 잘렸다.
-- **목록 API**: `GET /api/schedule/list` — 달력과 동일 `bgnDt`/`endDt`·고급필터·검색어, `ScheduleDto` 페이징
+- **목록 API**: `GET /api/schedule/list` — 달력과 동일 `bgnDt`/`endDt`·고급필터·검색어, `ScheduleDto` 페이징. 목록 검색 버튼·Enter는 첫 페이지를 요청하고, 페이지 이동과 변경 후 목록 갱신은 기존 페이지 규칙을 따른다.
 - **조회 실패 ≠ 빈 결과**: 달력 이벤트(`eventsError` / `schedule.list.load.failure`)와 목록 VIEW(`listError`) 실패는 정상 빈 달력·빈 목록과 구분하며, 실패 시 직전 성공 데이터를 유지한다. HTTP 200이어도 `rslt`가 거짓이면 soft-fail로 동일하게 처리한다
+- **달력 탭 재진입**: 기간·필터·검색어가 같은 진행 중 조회나 성공 결과(정상 빈 결과 포함)는 재사용한다. 조회 조건이 달라지거나 최신 조회가 실패했으면 재조회한다.
+- **목록 조회 경합**: 마지막으로 시작한 목록 요청만 행·페이지 정보·로딩·실패 상태를 갱신한다. 이전 요청의 실패는 경고창을 띄우지 않는다.
 - **목록·달력 가시성 쿼리**: 공개 일정과 현재 사용자가 참가한 개인 일정을 `ScheduleSpec` 단일 쿼리로 조회한다. 개인 일정 체크를 끄거나 파라미터를 생략하면 공개 일정만 조회하며, 켜면 공개 일정 + 현재 사용자 참가 개인 일정을 조회한다. 변경 전에는 공휴일·일반·개인 일정을 세 번 조회해 메모리에서 병합·중복 제거·페이징했고, 개인 일정 전용 파라미터 `prevOnly`와 spec 키 `getPrvtOnly`가 어긋나 가시성 조건이 적용되지 않았다.
 - **고급필터 계약**: 「휴가」를 끄면 `schedule_cd=VCATN`을 제외하고, 「내 일정만」을 켜면 현재 사용자가 참가자로 등록된 일정만 남긴다. 개인 일정은 등록·수정 전처리에서 작성자를 참가자에 자동 포함하므로 작성자 자신의 개인 일정도 같은 참가자 조건으로 조회된다.
 - **상세·변경 권한**: 공개 일정은 인증 사용자가 조회할 수 있고, 개인 일정은 작성자 또는 참가자만 조회할 수 있다. 수정·삭제는 공개/개인 여부와 무관하게 작성자만 가능하며, 상세 모달의 수정·삭제 버튼도 서버 DTO의 `isCreatedBy`가 참일 때만 활성화한다. 권한 거절은 서버 경고 로그에 작업·일정 ID·현재 사용자·작성자를 남긴다.
 - **저널 일자 사용자 휴가 투영·표시**: 저널 목록·상세 응답의 `JournalDayDto`는 전역 `isHolyday`와 별도로 `vacationDayStatus`(`NONE`, `FULL_DAY`, `AM_HALF`, `PM_HALF`, `UNKNOWN`)와 `vacationReasonList`를 가진다. 현재 사용자가 참가한 `VCATN` 일정만 조회 범위와 겹치는 기간을 한 번에 가져와 inclusive 일자별로 펼치며, 오전+오후 반차는 전일로 합친다. 기존 NULL·미등록 휴가 코드는 제목으로 추정하지 않고 `UNKNOWN`으로 남긴다. 사유 목록은 일정 제목을 중복 제거해 사용한다. 월간·주간·일간 카드와 일자 상세·메타 일자 목록은 `FULL_DAY`만 공휴일·주말과 같은 날짜 빨강으로 표시하고, `AM_HALF`·`PM_HALF`는 날짜 색을 바꾸지 않은 채 서로 다른 배지로 표시한다. `UNKNOWN`은 경고 배지로 드러내며 모든 휴가 배지 옆에 일정 제목 사유를 표시한다.
+- **일정 편집 저장**: 현재 폼만 저장을 확인·전송한다. 이미 전송된 저장이 닫힌 뒤 성공하면 목록·달력은 갱신하되 새로 연 폼의 내용·닫기·저장 상태에는 영향을 주지 않는다.
+- **일정 상세 선택**: 목록·달력에서 마지막으로 선택한 상세만 열며, 닫거나 화면을 떠나면 대기 중인 상세를 무시한다. 수정 인증·삭제 확인 중 대상이 바뀌면 실행하지 않으며, 시작한 삭제가 끝나도 새 상세를 닫지 않는다. 이전 상세에서 시작한 삭제 실패는 새 상세 또는 일정 화면에서 비차단 안내로 표시하며, 현재 상세의 삭제 실패는 기존 팝업으로 알린다.
 - **목록·상세 일정 구분명**: 엔티티의 transient `scheduleNm`(현재 제목으로 채워지는 값)을 표시명으로 재해석하지 않고 bootstrap `SCHEDULE_CD` 코드 목록을 SSOT로 사용한다. 목록 구분 열과 상세 제목 접두어가 실제 일정 제목을 중복 표시하지 않는다.
 - **목록 행 클릭**: 휴가는 `GET /api/schedule/cal-dtl` 상세 모달을 열고 휴가 구분을 표시하며 수정·삭제할 수 있다. 생일 코드는 기존대로 상세 모달을 생략한다. 달력 이벤트 클릭도 같은 계약이다. 변경 전에는 휴가 클릭을 즉시 return하여 등록 후 상세 확인·수정·삭제 진입이 불가능했다.
 - **공휴일 표시(`isHolyday`) 캐시 계약**: 저널 일자 목록의 최종 날짜 빨간색은 프론트 `isJournalDayOff()`가 `JournalDayDto.isHolyday` 또는 `vacationDayStatus=FULL_DAY`일 때 적용한다. 이 중 전역 공휴일·주말 축인 `isHolyday`는 `holydayMap` 캐시를 원천으로 `JournalDayHolydayHelper`가 채운다. `holydayMap`은 `@Cacheable`이 아니라 수동 put 캐시라 자동 로딩되지 않으므로, **캐시 미스 시 `JournalDayQueryService.getHolydayMap()`이 `ScheduleService.resyncHolydayMap()`으로 재생성한 뒤 다시 읽는다**. 재생성에 실패하면 공휴일 정보 없이 조회를 계속하되, 별도 사용자 휴가 상태는 유지한다(로그만 남김).
@@ -88,7 +94,8 @@
 - **네비게이션**: 탭 모드는 aside 미니 달력으로 날짜를 선택하고, 중복되는 본문 이전/날짜/다음 행은 표시하지 않는다. aside가 없는 팝업 모드는 본문 상단 이전/날짜/다음 행으로 날짜를 이동한다(`router.replace` + `stdrdDt` query). 일자 등록/수정 저장 후 일간에서는 sticky 툴바·날짜 선택 문맥을 유지하도록 카드 `scrollIntoView`를 생략하며, 저장 날짜가 URL `stdrdDt`와 다르면 query를 새 날짜로 동기화한다. 신규 「저널 일자 등록」(`JournalDayViewToolbar.openDayRegist`)은 일간에서 현재 active 날짜(`route.query.stdrdDt`)를 기본 일자로 세팅하며, `stdrdDt` 가 없는 주간·월간에서는 오늘로 fallback 한다.
 - **i18n**: 이전/다음 버튼, 날짜 선택 tooltip, 빈 상태, 목록 조회 실패 fallback은 현재 locale 카탈로그를 사용한다. locale 변경은 선택 날짜·`stdrdDt` query·조회 조건을 변경하지 않는다.
 - **모달**: 팝업 모드는 `JournalDayDailyLayout`에 전체 편집 모달 포함. 탭 모드는 `JournalDayLayout`의 모달 컨테이너를 공유.
-- **챕터 모달 i18n**: `JournalChapterRegistModal.vue`의 표시 문구·기준 날짜 요일·확인창·결과 fallback은 현재 locale 카탈로그를 사용하며, 등록·수정·일자 이동 API의 서버 `message`가 있으면 우선 표시
+- **챕터 편집 날짜**: `JournalChapterRegistModal.vue`는 상세처럼 날짜를 읽기 전용으로 표시한다. 수정 모드의 비DREAM 챕터에서 「날짜 변경」 버튼을 눌러 전용 모달을 열며 달력은 전용 모달의 날짜 입력에서만 열린다. 날짜 저장 후 전용 모달만 닫고 부모 수정창과 작성 중인 제목·말머리·유형·순서를 유지한다.
+- **챕터 모달 i18n**: `JournalChapterRegistModal.vue`와 날짜 전용 모달의 표시 문구·기준 날짜 요일·확인창·결과 fallback은 현재 locale 카탈로그를 사용하며, 등록·수정·일자 이동 API의 서버 `message`가 있으면 우선 표시
 
 
 ### 저널 메타 VIEW (Journal Meta)
@@ -123,6 +130,7 @@
 - 선택 1+: 연도(「전체」+ 연도 목록 합집합), 임계값, 메타별 통계(합계/평균/최고/최저)
 - 차트: 선택 메타 전부를 **한** line chart, X축=일자 합집합, 시리즈=메타별 1선, 범례(2메타 시)
 - 단일 메타일 때만 최고/최저 보조선; 비교(2메타) 시 임계선만 공통 적용
+- 메타 그래프 조회에 실패하면 해당 지표만 오류와 다시 시도를 표시한다. 현재 연도·전체 기간에서 같은 지표만 다시 조회하고, 나머지 차트·통계는 유지한다. 정상 빈 결과만 데이터 없음으로 표시한다.
 - 메타 헤더·메뉴/제거 tooltip·미선택/비교 안내·연도/임계값·통계·빈 상태와 차트 임계/최고/최저 라벨은 현재 locale의 클라이언트 카탈로그를 사용한다. locale 변경은 선택 메타·연도·임계값·그래프 데이터와 통계 계산을 변경하지 않는다.
 
 #### Modals (layout 마운트)
@@ -208,6 +216,7 @@
 - 꿈 가상 섹션 제목은 서버가 요청 locale로 조립하고, 내 꿈 섹션의 등록·복사·TXT 액션 문구는 현재 locale의 클라이언트 카탈로그를 사용
 - 해석 임베드는 같은 대상 아래 `sortOrder` 오름차순으로 나열하고, 접힌 행은 `#n (collapsed)`를 표시한다.
 - 해석 아이템의 펼침/접힘·접힌 상태·액션 툴팁·메뉴·라이프사이클·상태 라벨과 상태 변경 실패·복사·삭제 결과 fallback은 현재 locale의 클라이언트 카탈로그를 사용. API 응답에 `message`가 있으면 서버 메시지를 우선 표시
+- 해석 상태 메뉴의 접기·펼침 고정은 서버에 배타적으로 저장한다. 작성 중·보류의 펼침 고정은 기본 접힘 모드와 재진입 후에도 유지되며, 완료 전환(원본 완료 연쇄 포함)은 고정을 해제하고 자동으로 접는다. 완료 후 인라인 버튼으로 다시 펼쳐 읽을 수 있다.
 - 엔트리 아이템의 펼침/접힘·꿈 상태 배지·액션 툴팁·메뉴·라이프사이클·상태 라벨과 상태 변경 실패·복사·삭제 결과 fallback은 현재 locale의 클라이언트 카탈로그를 사용. 일반 관련글 행은 관계 유형·대상 유형·대상 제목·사유를 표시하고 제목 클릭으로 원문을 연다. 「스레드에 추가」 hover 서브메뉴는 280px 폭 안에 새 스레드 생성, 제목 검색, 분류 선택, 「완료 포함」토글, 현재 엔트리 기준 후보 7개를 순서대로 표시한다. 후보는 제목·분류명과 비-OPEN 라이프사이클 라벨을 표시하고 현재 소속이면 체크한다. 기본은 완료 스레드를 숨긴다. 로딩·조회 실패·정상 0건·필터 결과 0건은 서로 다른 상태로 표시한다. API 응답에 `message`가 있으면 서버 메시지를 우선 표시
 - 꿈 엔트리(`JOURNAL_DREAM`)의 태그에 사용자별 프로필 본문(`tag.list[].profileContent`)이 있으면 해당 꿈 본문 아래에 표시한다. 일기/노트 태그 프로필 본문은 일자 카드 본문 아래에 표시하지 않는다.
 - 정렬, 필터, 검색 파라미터 반영
@@ -220,8 +229,8 @@
 | Modal | 컴포넌트 | 열리는 조건 |
 |-------|----------|-----------|
 | 저널 일자 등록/수정 | `JournalDayRegistModal.vue` | 일자 등록/수정 버튼 클릭 |
-| 저널 일자 상세 | `JournalDayDetailModal.vue` | 일자 행 클릭 |
-| 일기/꿈/노트 등록/수정 | `JournalEntryRegistModal.vue` | 일기/꿈/노트 등록/수정 버튼 클릭 |
+| 저널 일자 상세 | `JournalDayDetailModal.vue` | 일자 행 클릭. 최신 열기만 인증·조회 결과를 반영하며 닫으면 대기 중인 결과를 폐기한다. |
+| 일기/꿈/노트 등록/수정 | `JournalEntryRegistModal.vue` | 일기/꿈/노트 등록/수정 버튼 클릭. 최신 열기만 폼과 오류를 반영하며 닫으면 대기 중인 결과를 폐기한다. |
 | 챕터 등록 | `JournalChapterRegistModal.vue` | 챕터 등록 버튼 클릭 |
 | 리플렉션 등록 | `JournalReflectionRegistModal.vue` | 리플렉션 등록 버튼 클릭 |
 | 저널 일자 태그 상세 | `JournalDayMetaModal.vue` | 태그 클릭(`openDayFilterModal`) |
@@ -393,7 +402,7 @@
 
 | Element | 컴포넌트 | Notes |
 |---------|----------|-------|
-| 결산 상세 | `JournalAnnualDetail.vue` | 연도·요약 카드 + DIARY/DREAM 탭 + 태그 헤더 + 엔트리 목록 |
+| 결산 상세 | `JournalAnnualDetail.vue` | 연도·요약 카드 + DIARY/DREAM 탭 + 태그 헤더 + 엔트리 목록. 현재 라우트 연도의 조회·오류·목록·태그만 표시한다. |
 | DIARY/DREAM 탭 | `JournalAnnualDetail.vue` | 활성 섹션은 현재 상태로 판정(`bi-book`/`bi-moon-stars`) |
 | IMPORTANT/REFERENCE 토글 | `JournalAnnualDetail.vue` | 기본 checked, 중요·참조 엔트리 표시/숨김 |
 | 태그 헤더(일자/일기/꿈) | `JournalAnnualDetail.vue` | 3행 태그 헤더 |
@@ -429,13 +438,15 @@
 
 - 탭 active 상태는 서버 변수 `section` 에 따라 초기 설정 (`DIARY` 또는 `DREAM`)
 - 토글 체크박스 2개: 기본 모두 checked 상태
+- **결산 자체 조회**: `GET /api/journal/annual/{yy}`의 성공 응답에서 `rsltObj`가 없으면 해당 연도에 등록된 결산이 없음을 표시한다. 일시 조회 오류는 별도 안내와 `다시 시도`를 제공하며, 다시 시도는 현재 방문의 해당 연도 상세만 조회한다. 인증 만료는 공통 처리에 맡긴다.
 - **엔트리 중요/참조 색상**: 상세 엔트리 행은 저널 일자 엔트리와 동일하게 `data-imprtc`/`data-refrnc` 속성을 렌더해 `journal.scss` 의 일기 `$journal-paired-states`와 꿈 `$journal-dream-paired-states`로 **중요=빨강, 참조=노랑** 좌측선을 표시한다. 꿈 엔트리는 `dreamerName` 존재 여부에서 `data-else-dream`을 파생해 타인 꿈 팔레트(`$journal-else-dream-paired-states`)와 구분한다. 변경 전에는 `journal-diary-item`/`journal-dream-item` 클래스만 있고 상태 속성이 없어 CSS 규칙이 걸리지 않았다(스타일은 이미 존재했고 속성만 빠져 있었다). 결산 상세의 `AnnualEntryDto`는 lifecycle을 제공하지 않으므로 이 화면에서는 RESOLVED 보라 팔레트를 판정하지 않는다.
 - **중요·참조 모두 해제 = 빈 결과**: 두 토글이 모두 해제되면 상세 엔트리 목록은 빈 결과를 반환한다(`JournalAnnualRestController.isNoStateSelected` 가 조회 없이 빈 목록 응답). 변경 전에는 **전체가 조회됐다** — 공통 `BaseAttachableSpec.resolveStatesPredicate` 가 states 가 비면 상태 조건을 걸지 않고 return 하기 때문이다. 공통 스펙의 의미를 바꾸면 저널 일자·검색 등 다른 화면에 회귀 위험이 있어 결산 상세 경로에서만 처리한다.
-- 결산 상세의 SUMMARY·REVIEWS·로딩·태그 메뉴 tooltip·IMPORTANT·REFERENCE와 상세/목록 aside의 FILTER·TAGCLOUD·ENTRY FILTER·SUMMARY FILTER·키워드 레이블은 현재 locale의 클라이언트 카탈로그를 사용한다. 영어는 기존 대문자 표기를 유지하며 locale 변경은 선택 연도·활성 탭·필터값·토글 상태를 변경하지 않는다. DIARY/DREAM 엔트리 목록 조회 실패(`store.entriesError` / `journal.annual.entries.load.failure`)는 정상 빈 목록과 구분하며, 실패 시 직전 성공 목록을 유지한다.
+- 결산 상세의 SUMMARY·REVIEWS·로딩·태그 메뉴 tooltip·IMPORTANT·REFERENCE와 상세/목록 aside의 FILTER·TAGCLOUD·ENTRY FILTER·SUMMARY FILTER·키워드 레이블은 현재 locale의 클라이언트 카탈로그를 사용한다. 영어는 기존 대문자 표기를 유지하며 locale 변경은 선택 연도·활성 탭·필터값·토글 상태를 변경하지 않는다. DIARY/DREAM 엔트리 목록 조회 실패는 정상 빈 목록과 구분한다. 마지막 성공 목록은 연도·탭·중요/참조·검색 조건이 실패한 조회와 일치할 때만 표시한다. 오류 안내의 다시 시도는 실패한 조건의 엔트리 목록만 재조회하며 결산 본문과 태그는 유지한다. 태그 구름은 종류별로 성공·빈 결과·실패를 독립 표시하고, 같은 연도의 직전 성공 행은 일시 오류 시 유지한다. 태그 행의 다시 시도는 그 종류만 재조회하며 인증 만료 또는 연도 변경 시 이전 행을 비운다.
 - Vue SPA의 상세 aside는 연도 이동·태그클라우드·엔트리 필터 전용 영역이며 결산 등록 액션을 두지 않는다. 신규 결산 등록은 목록 화면 총 집계 카드 우측 액션 영역에서 수행한다.
 - 결산 상세의 SUMMARY 본문과 DIARY/DREAM 엔트리 본문은 저널 일자 엔트리와 같은 `journal-content p-2` 타이포그래피 계약을 따른다. 상세 엔트리 제목도 일자 엔트리와 맞춰 `fs-5 fw-bold` 크기로 표시한다(변경 전 `fs-7`). 선택된 Prefix는 같은 행의 제목 앞 색상 배지로 표시하고 제목이 없어도 배지만 남긴다. 본문(`.journal-content`)은 fs 클래스 없이 base 1rem 을 상속하므로, 제목은 본문보다 한 단계 위 크기가 된다. 상세 엔트리 목록은 행 왼쪽 날짜 칼럼을 반복하지 않고, 저널 일자 카드처럼 `journal-day-header` 날짜 헤더 아래에 해당 날짜의 엔트리 본문을 배치한다. DIARY/DREAM 엔트리 태그는 일자 `JournalEntryItem` 과 동일하게 밑줄 primary `#이름`(ctgr·클릭 메뉴 포함, `bi-tag` 없음)으로 표시한다(변경 전: `bi-tag` + 단순 `#name`).
 - Vue SPA `JournalAnnualLayout`은 태그 컨텍스트 메뉴와 짝으로 `TagProfileModal`·`JournalDayMetaModal`을 마운트하고, 기간별 스레드 요약에서 연 문맥형 상세를 위해 `HistoryModal`도 마운트한다. 일자(`JOURNAL_DAY`) 태그 검색은 `openDayFilterModal` → `JournalDayMetaModal`이며, 짝 모달 미마운트 시 무반응처럼 보였다.
 - Vue SPA의 결산 상세 날짜 요일·리뷰 등록 모달 표시 문구, 툴팁, 확인창은 `useLocaleStore.t()`를 사용하며 `journal.annual.*`와 공통 i18n 키를 한국어/영어 카탈로그에서 동일하게 제공한다.
+- 리뷰 등록·수정 폼은 마지막으로 선택한 요청만 반영하며, 이전 폼을 닫은 뒤 도착한 조회는 새 폼을 초기화하거나 닫지 않는다. 전송을 시작한 저장의 자동 닫기와 실패 안내는 저장을 시작한 폼에만 적용하고, 성공 후 상세 재조회는 저장한 연도가 현재 상세일 때 수행한다.
 - 리뷰 등록·수정 결과와 삭제 확인·결과 fallback은 현재 locale의 카탈로그를 사용하며, API 응답의 `message`를 우선 표시한다.
 
 ---
@@ -476,9 +487,9 @@
 
 `JournalThreadList.vue`의 말머리 탭(`전체`·`말머리 없음`)·관리 버튼·관리 모달 제목, 라이프사이클 필터·제목 placeholder·태그 빈 상태와 조회 실패, 등록 버튼·테이블 헤더·빈 상태·댓글 목록·컨텍스트 메뉴(수정·이력·라이프사이클·삭제) 문구는 현재 locale의 클라이언트 카탈로그를 사용한다. 목록 조회 실패(`journal.thread.list.load.failure`)는 테이블에 표시하며 정상 빈 목록(`journal.thread.empty`)과 구분한다. 목록 행 선두는 카테고리 배지 몫이라, 라이프사이클(진행중 등) 배지는 제목·메타(개수·기간·댓글) 뒤=댓글 버튼 뒤·태그 줄 앞(`ms-2`)에 표시한다.
 
-`JournalThreadLayout.vue`는 목록 말머리 탭과 등록·수정이 공유할 활성 Prefix 선택지를 콘텐츠 타입별 공통 store에서 조회한다. 말머리 관리 모달의 등록·수정·활성 변경 성공 시 해당 `contentType` 캐시를 무효화하고 목록 화면이 즉시 선택지와 목록을 서버 확정 상태로 다시 조회한다(변경 전: `journalThread` store의 최초 정상 조회가 세션 동안 고정되어 관리 변경 뒤에도 이전 옵션을 표시). 등록·수정은 단일 말머리 select와 nullable `prefixId`를 사용한다. 비활성 과거 Prefix는 옵션에서 제외하되 목록·상세 DTO의 이름·색으로 계속 표시한다. Prefix 조회 실패는 목록 검색 카드와 편집 폼에 현재 locale 오류를 표시하며, 이때 말머리 탭 행은 `전체`·`말머리 없음`만 표시한다. 개인 말머리 목록은 `(user, content_type)`로 분리되므로 `/api/my/prefixes` 계열(옵션 조회·빠른 추가·관리) 호출은 `contentType` 파라미터를 요구하며, 스레드 문맥은 `JOURNAL_THREAD`를 보낸다. UI의 단일 select·nullable `prefixId` 계약은 그대로이고, 저장 시 서버가 이를 attachable 연결(`prefix_content`)로 흡수한다(콘텐츠는 prefix FK를 직접 두지 않는다).
+`JournalThreadLayout.vue`는 목록 말머리 탭과 등록·수정이 공유할 활성 Prefix 선택지를 콘텐츠 타입별 공통 store에서 조회한다. 말머리 관리 모달의 등록·수정·활성 변경 성공 시 해당 `contentType` 캐시를 무효화하고 목록 화면이 즉시 선택지와 목록을 서버 확정 상태로 다시 조회한다(변경 전: `journalThread` store의 최초 정상 조회가 세션 동안 고정되어 관리 변경 뒤에도 이전 옵션을 표시). 등록·수정은 단일 말머리 select와 nullable `prefixId`를 사용한다. 비활성 과거 Prefix는 옵션에서 제외하되 목록·상세 DTO의 이름·색으로 계속 표시한다. Prefix 조회 실패는 목록 검색 카드와 편집 폼에 현재 locale 오류를 표시하며, 이때 말머리 탭 행은 `전체`·`말머리 없음`만 표시한다. 개인 말머리 목록은 `(user, content_type)`로 분리되므로 `/api/my/prefixes` 계열(옵션 조회·관리) 호출은 `contentType` 파라미터를 요구하며, 스레드 문맥은 `JOURNAL_THREAD`를 보낸다. UI의 단일 select·nullable `prefixId` 계약은 그대로이고, 저장 시 서버가 이를 attachable 연결(`prefix_content`)로 흡수한다(콘텐츠는 prefix FK를 직접 두지 않는다).
 
-공용 편집 폼은 Prefix 이름 빠른 추가를 제공하고 생성 성공 시 서버 옵션 재조회와 현재 선택 반영을 마친다. 전체 관리는 스레드 목록 말머리 탭 행의 `말머리 관리` 버튼이 담당하며, 내 설정 `/my/prefixes`에는 스레드 대상 행을 두지 않는다.
+공용 편집 폼은 말머리 select 옆의 `말머리 관리` 버튼으로 기존 개인 말머리 관리 모달을 연다. 관리 성공 후 선택지만 재조회하고 현재 선택값·작성 중인 제목·본문과 에디터를 유지한다. 비활성화된 현재 선택은 사용 중지 표시와 함께 ID를 보존한다. 관리 모달을 닫으면 같은 페이지 또는 등록·수정 모달의 편집을 이어간다. 스레드 목록 말머리 탭 행에서도 같은 관리 모달을 열며, 내 설정 `/my/prefixes`에는 스레드 대상 행을 두지 않는다.
 
 스레드 삭제 확인·성공·실패 fallback은 현재 locale의 클라이언트 카탈로그를 사용한다. 삭제 API의 서버 `message`가 있으면 우선 표시하고, 성공 알림 확인 후 첫 페이지 목록을 다시 조회한다.
 
@@ -546,6 +557,8 @@
 | 관련글 추가 | `RelatedContentAddModal.vue` | 소속 엔트리 관련글 추가 |
 | 태그 프로필 | `TagProfileModal.vue` | 소속 엔트리 태그 설정 |
 
+스레드 본문 조회 실패는 해당 요청을 소유한 현재 상세에서만 알린다. 닫거나 다른 상세로 이동한 뒤 도착한 오류의 팝업은 표시하지 않는다.
+
 스레드 상세의 소속 엔트리·연관 스레드 조회 실패(`detailEntriesError` / `journal.thread.entries.load.failure`, `detailRelatedError` / `journal.thread.related.load.failure`)와 연관 스레드 피커 검색 실패(`pickerSearchError` / `journal.thread.related.picker.load.failure`)는 각각 정상 빈 목록·검색 0건과 구분하며, 실패 시 직전 성공 목록을 유지한다.
 
 `JournalThreadDetailModal.vue`의 제목·이력·수정·댓글 섹션(인라인 목록·등록·목록 모달 진입)·닫기 버튼과 `JournalThreadDetailPage.vue`의 상세 제목·이력·수정·목록 복귀 버튼은 현재 locale의 클라이언트 카탈로그를 사용한다. 상세 모달과 등록/수정 모달은 인증된 SPA의 `App.vue`에 각각 단일 마운트되어 주간·월간·일간·검색의 현재 화면을 유지한 채 전환하고, 스레드 목록과 `/thread/:id` 딥링크는 독립 상세 페이지를 사용한다. 두 상세 표면은 같은 `JournalThreadDetailContent`와 스토어 상세 SSOT를 사용한다. 상세 헤더에는 라이프사이클 배지·설정 드롭다운과, 목록과 동일한 소속 기간(`firstEntryDate`/`lastEntryDate`)을 표시한다. 문맥형 상세 모달의 수정 버튼은 route 이동 없이 같은 앱의 등록/수정 모달로 전환하고, 독립 상세의 수정 버튼은 같은 탭의 `/thread/:id/edit` 페이지로 이동한다. 두 편집 표면은 같은 `JournalThreadEditorForm`과 등록/수정 모델을 사용한다. 상세의 댓글 등록은 현재 화면 레이아웃에 마운트된 `CommentRegistModal`을 연다.
@@ -582,7 +595,9 @@
 
 #### 2-a. 년 select · 월 그리드 · 이전/다음월 화살표 · TODAY
 
-**연/월 내비게이션**: `JournalAside.vue`는 연도 `<select>`(`onYyChange`→`gotoYyMnth`) + 월 버튼 그리드 방식이며, 연도는 최소 2010년부터 현재 연도까지 포함한다.
+**연/월 내비게이션**: 연도는 `<select>`(`onYyChange`→`gotoYyMnth`)로 선택하며 최소 2010년부터 현재 연도까지 포함한다. 월간 목록은 같은 상단 좌표의 월 제목에서 1~12월 드롭다운을 열고, 그 아래에는 일간·주간과 같은 날짜 달력을 표시한다. 드롭다운은 떠 있는 메뉴로 열려 달력과 상단 요소를 밀지 않는다. 월 선택은 기존 월간 URL/조회 경로를 사용한다. CAL/META의 월 버튼 그리드는 유지한다.
+
+월간 날짜 클릭은 해당 일자로 스크롤하며 월간 VIEW·필터·URL을 유지한다. 선택 날짜를 강조하고, 조회 중에는 날짜 선택을 잠근다. 현재 목록에 없는 날짜는 없음을 안내한다. 주말·공휴일·오늘 표시를 유지하며, 공휴일은 표시 월별로 조회한다.
 
 #### 2-b. 주간 네비게이터 (Week section) — ✓ Vue SPA (`JournalAside.vue` + `JournalAsideMiniCalendar`)
 
@@ -608,7 +623,7 @@ type WeekDayItem = {
 const pinnedYy = ref<number | null>(null);
 const pinnedMnth = ref<number | null>(null);
 // pinpoint(): pinnedYy = store.yy; pinnedMnth = store.mnth
-// turnback(): store.gotoYyMnth(pinnedYy, pinnedMnth)
+// turnback(): 저장 기간의 달력 표시 연월을 맞추고 viewType별 route query로 복귀한다.
 ```
 
 ---
@@ -894,7 +909,7 @@ Keep 등록 모달 자체의 화면 계약은 [Prospective 화면 스펙](../pro
 | 2. 주간 | 주간 TODAY 버튼 | ✓ 공통 TODAY 버튼 (`store.gotoToday()`) |
 | 2. Pinpoint | 핀 고정 버튼 | ✓ `pinpoint()` → `asideStore.setPinpoint` |
 | 2. Pinpoint | 고정 yy/mnth 표시 | ✓ `pinnedYy` / `pinnedMnth` + 되돌리기 UI |
-| 2. Pinpoint | 돌아가기 버튼 | ✓ `turnback()` — 고정된 yy/mnth 로 이동 (`gotoYyMnth`) |
+| 2. Pinpoint | 돌아가기 버튼 | ✓ `turnback()` — 저장 기간의 달력 표시 연월과 viewType별 route query 복원 |
 | 3. 엔트리 필터 | TAGCLOUD 토글 | ✓ 구현 |
 | 3. 엔트리 필터 | DIARIES 토글 | ✓ 구현 |
 | 3. 엔트리 필터 | CHAPTER PREFIXES (체크박스, DIARY·NOTE 공용 개인 목록) | ✓ |
@@ -919,10 +934,10 @@ Keep 등록 모달 자체의 화면 계약은 [Prospective 화면 스펙](../pro
 
 | Query | 의미 |
 |-------|------|
-| `type=DIARY` | 일기 검색 축 — Primary(일기)만 결과 행. 딸린 Reflection 본문 키워드가 대상 일기를 매칭(원문·해석 한 몸 EXISTS) |
+| `type=DIARY` | 일기 검색 축 — Primary(일기)만 결과 행. 같은 소유자의 직접 Reflection 본문 키워드도 대상 일기를 매칭 |
 | `type=DREAM` | 꿈 검색 |
-| `tagIds=N` | 태그 ID 기반 검색. 검색 팝업의 태그 직접 입력은 기존 태그 자동완성/카테고리 선택으로 특정 태그 ID를 확정한 뒤 이 파라미터에 추가한다. |
-| `searchKeywords=...` | 키워드 검색(제목+본문 OR, 복수는 AND) |
+| `tagIds=N` | 태그 ID 기반 검색. 검색 팝업의 태그 직접 입력은 현재 일기·꿈 유형에서 정상 조회한 카탈로그의 자동완성/카테고리 선택으로 특정 태그 ID를 확정한 뒤 이 파라미터에 추가한다. 현재 방문·URL·입력의 최신 직접 추가 요청만 결과나 실패 안내를 반영한다. 조회 실패 시 새 선택은 반영하지 않고 재시도를 안내하며, 기존 검색 태그 조건은 유지한다. |
+| `searchKeywords=...` | Nori 형태소 검색(제목·본문·직접 Reflection 본문 OR, 복수 키워드는 AND) |
 | `states=NHTMR`, `states=HALLUC` | 꿈 전용 상태 검색. `type=DREAM`에서만 유효하며 복수 선택은 악몽 또는 환각/현시를 찾는 OR 조건이다. |
 | `title=...` | 제목 전용 검색(제목만 LIKE). 키워드와 달리 본문은 매칭하지 않는다. |
 | `sortField=title` | 정렬 기준을 제목으로 전환(기본 생략=`date`=일자). `sort`(asc/desc 방향)와 조합하며, 제목 정렬 시 빈 제목(null/'')은 방향과 무관하게 항상 맨 뒤로 민다. |
@@ -930,14 +945,19 @@ Keep 등록 모달 자체의 화면 계약은 [Prospective 화면 스펙](../pro
 ### Data Contract
 
 - 목록 API: `GET /api/journal/entries`
-- 파라미터: `type`, `tagIds`, `searchKeywords`, `states`, `title`, `sortField`
+- 키워드는 ES에서 작성자·유형·활성 문서를 필터해 전체 후보 ID를 조회한다. DB는 후보에 소유권·제목/기간/태그/상태·정렬을 적용하고 기존 DTO를 조립한다. 제목 전용 부분 문자열 검색은 유지한다. TXT 내보내기도 같은 검색 진입을 사용한다.
+- 키워드 후보의 DB 단계는 같은 읽기 snapshot에서 ID·정렬값 조회 → 엔트리 일괄 조회 → 첫 조회 순서의 DTO 매핑을 수행한다. 조건·정렬·중복 제거는 기존 `JournalEntrySpec`을 공유하고 본문을 정렬용 projection에 포함하지 않는다. ES 대기·조회 후 확인은 DB snapshot 시작 전에 끝내며 API·결과 전체·매칭 자료의 계약을 유지한다.
+- 키워드 검색은 자신의 미반영 색인을 최대 3초 기다린다. 초기 색인 미완료·동기화 지연·ES 장애는 HTTP 503과 안전한 오류 코드로 알린다. 직전 결과 보존 계약을 유지하며 DB 키워드 검색으로 우회하거나 실패를 정상 0건으로 표시하지 않는다.
+- 파라미터: `type`, `tagIds`, `searchKeywords`, `states`, `title`, `sortField`, `includeSearchMatches`(기본 false, 키워드 표시 정보 요청)
 - 정렬: 컨트롤 바의 기준 선택(날짜/제목, `setSortField`)과 방향 토글(asc/desc, `toggleSort`)을 조합한다. 백엔드 `JournalEntrySpec.postQuery`가 `sortField=TITLE`이면 제목 정렬(빈 제목 맨 뒤·2차 일자/순번), 그 외 일자 정렬.
 - 고급 필터: 유형 토글, 키워드 입력, **제목 검색 입력**(제목만 매칭), 태그 입력, 꿈 상태 토글. 제목·꿈 상태 조건은 컨트롤 바에 배지로 표시하고 X로 제거한다. 태그 입력은 현재 `type`의 엔트리 태그 categoryMap과 태그 목록을 사용해 기존 태그만 선택하며, 선택 결과는 `tagIds` query로 보존한다. 꿈 상태는 `NHTMR`·`HALLUC`만 허용하고 둘을 함께 선택하면 OR로 조회하며, 일기 유형으로 전환하면 꿈 상태 조건을 제거한다.
 - 응답: `AjaxResponse.rsltList` (`JournalEntryDto[]`)
 - 소속 스레드: 목록 enrich 시 `JournalEntryDto.threadList` 를 채운다(`JournalEntryRelatedEnricher` → `getMapByEntryIds`, 일자 목록과 동일 계약). 검색 결과 행은 `JournalEntryItem`으로 소속 스레드 칩을 표시하며, 칩 클릭은 현재 검색 화면 위에 전역 스레드 상세 모달을 연다.
 - 공휴일·주말 표시: 목록 enrich 시 `JournalEntryDto.isHolyday` / `holydayNm` 을 채운다(`ScheduleService.getHolydayMap` + `JournalEntryHolydayHelper`, 일자 목록과 동일 계약). `isHolyday` 는 공휴일 또는 주말, `holydayNm` 은 공휴일명만(주말 단독이면 비움).
 - `type=DREAM` 응답의 태그 항목은 사용자별 꿈 태그 프로필 본문이 있으면 `tag.list[].profileContent`를 포함한다. 검색 결과 행은 `JournalEntryItem`을 통해 꿈 엔트리 본문 아래에 해당 프로필을 표시한다.
-- 검색 키워드가 있으면 검색 결과 행의 엔트리 본문에서 해당 키워드와 일치하는 텍스트를 하이라이트한다. 하이라이트는 검색 팝업에서만 활성화하며, 결과 HTML 구조와 복사/TXT 내보내기 포맷을 변경하지 않는다.
+- 검색 팝업은 `includeSearchMatches=true`로 응답 당시 키워드별 `value`·`fields(TITLE/CONTENT/REFLECTION)`와 필드별 `snippets`를 `JournalEntryDto.searchMatch`에서 받는다. 키워드 없는 조회에는 표시 정보가 없다. TXT·연간 호출은 표시 정보를 요청하지 않는다.
+- 결과 행의 기존 엔트리 위에 `검색 일치` 영역을 표시한다. 키워드별 제목·본문·Reflection 위치 배지와 해당 필드의 관련 구절을 표시하고 segment의 `matched`에만 고정된 `mark`를 적용한다. 원문 엔트리 HTML과 복사/TXT 출력은 원래 값을 사용한다.
+- 구절은 필드별 120자 기준 최대 2개, 앞 20,000자 분석 한도다. 구절이 없으면 위치 배지와 `일치 구절을 표시할 수 없습니다`를 표시한다. 관련 구절은 모든 조건이 한 문장·한 Reflection에 있다는 뜻이 아니며 특정 Reflection으로 이동하는 액션은 없다. 검색 실패 시 이전 응답의 검색어·표시 근거·목록을 함께 보존한다.
 
 ### Behavioral Contract
 
@@ -958,8 +978,8 @@ Keep 등록 모달 자체의 화면 계약은 [Prospective 화면 스펙](../pro
 - 키워드/태그 입력은 Enter 로 조건 추가가 가능함을 입력 힌트와 title로 안내한다. 키워드/태그 배지는 제거 tooltip을 제공한다.
 - 태그명이 여러 카테고리에 걸쳐 카테고리 선택이 필요한 동안에는 태그 입력과 추가 버튼을 비활성화하고, 카테고리 선택 또는 취소를 안내한다.
 - 키워드·태그·제목·꿈 상태가 모두 비어 있으면 `type`만으로 목록 API를 호출하지 않고, 검색 전 안내 상태를 표시한다. 검색 전 안내에는 고급 필터를 열고 키워드 입력으로 포커스를 이동하는 조건 추가 CTA가 있어야 한다. 검색 결과가 0건이면 같은 방식으로 조건 수정 CTA를 표시한다. 초기화도 이 검색 전 상태로 돌아간다.
-- 검색, 결과 복사, TXT 내보내기는 키워드/태그 입력칸에 남아 있는 값을 먼저 검색 조건으로 확정한 뒤 실행한다. 중복 키워드/태그는 조용히 무시하지 않고 안내 메시지를 표시한다.
-- 키워드/태그 입력칸에 아직 확정하지 않은 값이 남아 있으면 고급 필터 영역에 검색 실행 시 해당 값도 조건에 포함된다는 안내를 표시한다.
+- 검색, 결과 복사, TXT 내보내기는 입력 중인 키워드·태그·제목을 한 묶음으로 검사하고 같은 URL에 한 번만 확정한 뒤 실행한다. 모호한 태그는 카테고리 선택을 기다리고, 취소나 검증 실패 시 다른 조건을 부분 반영하지 않는다. 중복 키워드/태그는 안내하며, 결과 복사는 확정한 조건의 조회가 성공한 결과만 사용한다.
+- 키워드·태그·제목 입력칸에 아직 확정하지 않은 값이 남아 있으면 고급 필터 영역에 검색 실행 시 해당 값도 조건에 포함된다는 안내를 표시한다.
 - 검색 조회 중이거나 복사/TXT 내보내기 실행 중이면 검색·정렬·초기화·결과 복사·TXT 내보내기 버튼을 비활성화한다. 결과 복사는 현재 결과가 있거나 확정 전 입력 조건이 남아 있을 때만 활성화하고, TXT 내보내기는 URL 검색 조건이 있거나 확정 전 입력 조건이 남아 있을 때만 활성화한다.
 - 키워드/태그 배지 제거, 정렬 변경, 유형 변경으로 검색 조건이 바뀌면 결과 상태 라벨에 변경 사유를 표시한다. 직전 결과가 있는 상태에서 새 조회가 진행 중이면 목록을 비우지 않고 유지하며, 목록 위에 갱신 중 안내를 표시한다.
 - 검색 API 실패는 `0건`으로 표시하지 않는다. 직전 성공 결과와 건수를 보존하고 서버 오류 메시지 또는 검색 실패 안내를 표시한다.
@@ -967,3 +987,17 @@ Keep 등록 모달 자체의 화면 계약은 [Prospective 화면 스펙](../pro
 - 컨트롤 바·고급 필터·유형/키워드/태그 입력·꿈 상태와 OR 안내·입력 힌트·확정 전 입력 안내·배지 제거 tooltip·카테고리 선택·카테고리 선택 대기 안내·조건 요약·결과 상태 라벨·검색 전 안내와 조건 추가 CTA·빈 결과 조건 수정 CTA·로딩/빈 결과·갱신 중 안내·결과 요약·일자 새 창 tooltip과 결과 건수·연월 구분선·날짜별 결과 건수는 현재 locale의 클라이언트 카탈로그를 사용한다. locale 변경은 URL query·검색 조건·정렬·태그 선택·결과 목록을 변경하지 않는다.
 - 검색 결과/엔트리 상세 조회 실패, 태그 선택·검색 조건 검증, 중복 조건 안내, 복사 대상 없음과 복사 성공/실패 알림도 현재 locale의 클라이언트 카탈로그를 사용한다. 클립보드와 TXT 본문은 「엔트리 복사」·TXT 내보내기의 출력 포맷 계약을 따른다.
 - 각 검색 결과 행의 복사 버튼은 해당 엔트리 하나만 같은 포맷으로 복사한다.
+
+### 일간·주간 기간 복원과 aside 동기화
+
+✓ 일간 URL의 `stdrdDt`를 복원할 때 해당 날짜의 연월을, 주간 URL의 `weekStartDt`를 복원할 때 주 시작일의 연월을 목록 조회 전에 journal store에 반영한다. 본문 기간 복원은 aside 달력 표시 연월도 이 연월로 맞춘다. 주간 선택일이 복원한 주 밖이면 주 시작일을 선택하고, 같은 주에 속한 사용자 선택일은 유지한다. Pinpoint 복귀는 저장한 연월도 반영하므로 같은 URL에서 aside 표시 월만 이동한 경우에도 저장 기간의 달력으로 돌아온다. 필터와 Pinpoint 저장 스냅샷은 유지한다.
+
+✓ 본문 조회 연월은 `journalStore.yy/mnth`, aside 달력 표시 연월은 `journalAsideStore.calendarYy/calendarMnth`가 소유한다. 일간의 달력 연월 탐색은 표시 연월만 변경한다. 날짜·주·뷰 이동은 달력을 조회 연월에 맞추며, 같은 날짜 선택·TODAY·Pinpoint 복귀도 달력 표시를 맞춘다. aside 닫기·재열기는 탐색 월을 유지한다. 필터 재조회는 현재 일간 기준일을 전송한다. Pinpoint 저장과 뷰 전환은 본문 조회 기간을 기준으로 한다. 공휴일 조회는 달력 표시 연월을 사용한다.
+
+✓ 날짜 기간 해석은 `journalPeriod.resolveJournalPeriod`, 상태 반영은 `applyJournalPeriod`가 담당한다. 일간·주간·월간·달력의 최초 표시와 저장 후 재조회는 `refreshJournalDaysForRoute`에서 같은 기간을 해석·반영하고 목록을 한 번 조회한다. URL 생성은 `journalPeriodRoute`를 사용하고, aside 표시 월 탐색·라우팅·HTTP·스크롤은 각 호출자가 담당한다.
+
+✓ 일자 목록 조회는 보기 타입 전체에서 마지막으로 시작한 요청만 목록·오류·로딩 종료·메뉴 재바인딩을 반영한다. 미니 달력 공휴일 조회도 마지막 요청만 결과 또는 실패 시 빈 목록을 반영한다. 이전 요청의 성공·실패는 로그를 남기고 상태 반영을 생략한다. HTTP 요청 횟수와 재시도 정책은 유지한다.
+
+### 결산 요약·리뷰 인라인 태그
+
+✓ 결산 목록 카드·상세 요약·리뷰의 인라인 태그는 클릭 커서·hover를 표시하고 「태그 설정」 메뉴를 연다. 목록·요약은 결산 타입, 리뷰는 결산 리뷰 타입의 공통 프로필 모달을 사용한다. 메뉴·프로필 모달은 결산 레이아웃이 마운트한다.

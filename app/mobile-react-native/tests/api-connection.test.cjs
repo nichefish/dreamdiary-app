@@ -12,6 +12,7 @@ const FIXTURE_DETACH_ERROR = "샘플 해제 실패";
 
 /** 실제 공통 요청을 가상 fetch·수동 시계로 실행한다. */
 function client(fetch) {
+  const errors = [];
   const timers = new Map();
   let timerId = 0;
   let unauthorized = 0;
@@ -22,11 +23,11 @@ function client(fetch) {
   }).outputText;
   vm.runInNewContext(source, {
     module, exports: module.exports, Error, TypeError, AbortController, URL, FormData,
-    console: { info() {}, warn() {}, error() {} },
+    console: { info() {}, warn() {}, error(...args) { errors.push(args); } },
     setTimeout(callback, delay) { assert.equal(delay, 15000); timers.set(++timerId, callback); return timerId; },
     clearTimeout(id) { timers.delete(id); }, fetch,
     require(name) {
-      if (name === "../config/env") return { API_BASE_URL: "http://example.invalid" };
+      if (name === "../config/env") return { API_BASE_URL: "http://example.invalid", getApiGeneration: () => 0 };
       if (name === "../auth/accessToken") return {
         getAccessToken: () => null, clearAccessToken: () => { clearedTokens++; },
         captureAccessTokenFromResponse() {}
@@ -35,7 +36,7 @@ function client(fetch) {
     }
   });
   module.exports.setUnauthorizedHandler(() => unauthorized++);
-  return { api: module.exports, timers, expire() { for (const cb of [...timers.values()]) cb(); },
+  return { api: module.exports, timers, errors, expire() { for (const cb of [...timers.values()]) cb(); },
     unauthorized: () => unauthorized, clearedTokens: () => clearedTokens };
 }
 function response(status = 200, body = { rslt: true }) {
@@ -148,8 +149,9 @@ function auth(c, getAuthInfo, overrides = {}) {
         useRef(initial) { const i = cursor++; if (!(i in slots)) slots[i] = { current: initial }; return slots[i]; }
       };
       if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
+      if (name === "../config/env") return { getApiGeneration: () => 0 };
       if (name === "../api/client") return c.api;
-      if (name === "../api/dreamDiaryApi") return { getAuthInfo, refreshAccessToken: async () => {}, login() {}, logout() {} };
+      if (name === "../api/authApi") return { getAuthInfo, refreshAccessToken: async () => {}, login() {}, logout() {} };
       if (name === "../auth/accessToken") return { hydrateAccessTokenFromSecureStore: async () => {}, clearAccessToken: async () => {} };
       if (name === "react-native") return { AppState: {} };
       if (name === "expo-notifications") return {};
@@ -191,6 +193,17 @@ test("시간 초과 뒤 늦게 온 401은 인증을 지우거나 화면 상태�
   assert.equal(c.clearedTokens(), 0);
 });
 
+test("호출자 취소 뒤 늦은 401은 현재 인증을 지우지 않음", async () => {
+  let finish;
+  const controller = new AbortController();
+  const c = client(() => new Promise((resolve) => { finish = resolve; }));
+  const pending = c.api.request(FIXTURE_PATH, { signal: controller.signal });
+  controller.abort(); finish(response(401));
+  await assert.rejects(pending, (e) => e.name === "AbortError");
+  assert.equal(c.unauthorized(), 0);
+  assert.equal(c.clearedTokens(), 0);
+});
+
 /** 가상 푸시 해제 결과로 인증 정리의 순서와 실패 시 보존을 관측한다. */
 test("푸시 해제 실패는 서버 로그아웃·로컬 토큰 정리 없이 인증 보존", async () => {
   const calls = [];
@@ -199,7 +212,7 @@ test("푸시 해제 실패는 서버 로그아웃·로컬 토큰 정리 없이 �
     "../notifications/keepPush": { keepPushRegistration: {
       sync: async () => {}, setOwner() {}, detachForLogout: async () => { calls.push("detach"); throw new Error(FIXTURE_DETACH_ERROR); }
     } },
-    "../api/dreamDiaryApi": { getAuthInfo: async () => ({ rslt: true, rsltObj: fixtureUser }), refreshAccessToken: async () => {},
+    "../api/authApi": { getAuthInfo: async () => ({ rslt: true, rsltObj: fixtureUser }), refreshAccessToken: async () => {},
       logout: async () => calls.push("logout") },
     "../auth/accessToken": { hydrateAccessTokenFromSecureStore: async () => {}, clearAccessToken: async () => calls.push("clear") }
   });
@@ -215,7 +228,7 @@ test("푸시 해제 확인 후 서버 로그아웃과 로컬 토큰 정리 순�
     "../notifications/keepPush": { keepPushRegistration: {
       sync: async () => {}, detachForLogout: async () => calls.push("detach"), setOwner() {}
     } },
-    "../api/dreamDiaryApi": { getAuthInfo: async () => ({ rslt: true, rsltObj: { username: FIXTURE_OWNER } }), refreshAccessToken: async () => {},
+    "../api/authApi": { getAuthInfo: async () => ({ rslt: true, rsltObj: { username: FIXTURE_OWNER } }), refreshAccessToken: async () => {},
       logout: async () => calls.push("logout") },
     "../auth/accessToken": { hydrateAccessTokenFromSecureStore: async () => {}, clearAccessToken: async () => calls.push("clear") }
   });
@@ -223,4 +236,15 @@ test("푸시 해제 확인 후 서버 로그아웃과 로컬 토큰 정리 순�
   await a.render().logout();
   assert.deepEqual(calls, ["detach", "logout", "clear"]);
   assert.equal(a.render().user, null);
+});
+test("unexpected HTTP errors keep their original caller body but only log path and status", async () => {
+  const privateText = "fixture-private-text";
+  for (const [body, plain] of [[{ message: FIXTURE_MESSAGE, marker: "fixture-private-json" }, false], [privateText, true]]) {
+    const c = client(async () => plain
+      ? { ...response(500), headers: { get: () => "text/plain" }, text: async () => body }
+      : response(500, body));
+    await assert.rejects(c.api.request(FIXTURE_PATH), (e) => e instanceof c.api.ApiError && e.body === body
+      && e.status === 500 && e.message === (plain ? "요청 처리 중 오류가 발생했습니다. (500)" : FIXTURE_MESSAGE));
+    assert.deepEqual(JSON.parse(JSON.stringify(c.errors)), [["[API] Request failed", { path: FIXTURE_PATH, status: 500 }]]);
+  }
 });

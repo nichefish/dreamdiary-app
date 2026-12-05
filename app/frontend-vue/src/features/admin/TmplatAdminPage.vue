@@ -102,7 +102,7 @@
                   </div>
                   <div class="tmplat-admin-form-row">
                     <label class="form-label required">{{ t('tmplat.form.content') }}</label>
-                    <RichEditor v-model="store.form.content" :height="320" />
+                    <RichEditor :upload-session="store.form" v-model="store.form.content" :height="320" />
                   </div>
                   <div class="tmplat-admin-form-row">
                     <label for="tmplatSortOrder" class="form-label">{{ t('tmplat.form.sort-order') }}</label>
@@ -137,7 +137,7 @@
 <script setup lang="ts">
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { swalConfirm, swalAlert } from "@/shared/utils/swal";
-import { onMounted, watch } from "vue";
+import { onMounted, onScopeDispose, watch } from "vue";
 import { isMetronicMenuEventTarget, reinitMetronicAfterDom } from "@/shared/utils/metronicReinit";
 import { useTmplatAdminStore, type TmplatRow } from "@/features/admin/stores/tmplat";
 import RichEditor from "@/shared/ui/editor/RichEditor.vue";
@@ -175,6 +175,7 @@ async function submit() {
     return;
   }
   try {
+    if (store.form.id != null && !await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
     await store.submit();
   } catch (e) {
     void swalAlert(e instanceof Error ? e.message : t("tmplat.save.failure"));
@@ -182,7 +183,7 @@ async function submit() {
 }
 
 async function remove(row: TmplatRow) {
-  if (!await swalConfirm(t("tmplat.delete.confirm").replace("{title}", row.title))) return;
+  if (!await swalConfirm(t("tmplat.delete.confirm").replace("{title}", row.title), { action: "delete" })) return;
   try {
     await store.remove(row.id);
   } catch (e) {
@@ -202,6 +203,8 @@ function onRowClick(event: MouseEvent, id: number): void {
   if (isMetronicMenuEventTarget(event.target)) return;
   openEdit(id);
 }
+
+onScopeDispose(store.closeModal);
 
 onMounted(async () => {
   await store.fetchList();

@@ -32,6 +32,11 @@ export const usePersonalPrefixOptionsStore = defineStore("personalPrefixOptions"
     return optionsByContentType.value[contentType] ?? [];
   }
 
+  /** 무효화·로딩·실패와 서버가 확인한 빈 선택지를 구별한다. */
+  function hasLoaded(contentType: string): boolean {
+    return loadedByContentType.value[contentType] === true;
+  }
+
   function isLoading(contentType: string): boolean {
     return loadingByContentType.value[contentType] === true;
   }
@@ -142,6 +147,7 @@ export const usePersonalPrefixOptionsStore = defineStore("personalPrefixOptions"
 
   return {
     optionsFor,
+    hasLoaded,
     isLoading,
     hasFailed,
     fetchOptions,

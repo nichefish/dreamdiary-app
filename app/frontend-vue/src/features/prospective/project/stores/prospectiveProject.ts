@@ -33,6 +33,7 @@ export const useProspectiveProjectStore = defineStore("prospectiveProject", () =
   const projects = ref<ProspectiveProject[]>([]);
   const loading = ref(false);
   const saving = ref(false);
+  let projectRequestSequence = 0;
   /** 현재 작업공간 탭과 신규 Keep 배치에 노출할 진행 중 Project. */
   const openProjects = computed(() => projects.value.filter((project) => lifecycleKeyOf(project) === "OPEN"));
 
@@ -43,16 +44,19 @@ export const useProspectiveProjectStore = defineStore("prospectiveProject", () =
 
   /** 현재 사용자의 soft-delete되지 않은 Project 전체를 서버 전역 순서대로 조회한다. */
   async function fetchProjects(): Promise<void> {
+    const request = ++projectRequestSequence;
     loading.value = true;
     try {
       const response = await axios.get("/api/prospective/projects");
       if (response.data?.rslt !== true) throw new Error(response.data?.message ?? "Project list request failed");
-      projects.value = (response.data?.rsltList ?? []) as ProspectiveProject[];
+      if (request === projectRequestSequence) {
+        projects.value = (response.data?.rsltList ?? []) as ProspectiveProject[];
+      }
     } catch (error) {
-      console.error("[prospectiveProject] project list load failed", error);
+      if (request === projectRequestSequence) console.error("[prospectiveProject] project list load failed", error);
       throw error;
     } finally {
-      loading.value = false;
+      if (request === projectRequestSequence) loading.value = false;
     }
   }
 

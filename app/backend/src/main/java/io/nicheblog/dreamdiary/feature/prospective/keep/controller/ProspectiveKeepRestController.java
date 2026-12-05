@@ -2,6 +2,7 @@ package io.nicheblog.dreamdiary.feature.prospective.keep.controller;
 
 import io.nicheblog.dreamdiary.feature.prospective.keep.model.ProspectiveKeepDto;
 import io.nicheblog.dreamdiary.feature.prospective.keep.model.ProspectiveKeepSearchParam;
+import io.nicheblog.dreamdiary.feature.prospective.keep.model.ProspectiveKeepPrefixRequest;
 import io.nicheblog.dreamdiary.feature.prospective.keep.model.ProspectiveKeepProjectRequest;
 import io.nicheblog.dreamdiary.feature.prospective.keep.service.ProspectiveKeepService;
 import io.nicheblog.dreamdiary.feature.attachable._shared.type.ContentType;
@@ -159,6 +160,30 @@ public class ProspectiveKeepRestController
             final @RequestBody ProspectiveKeepProjectRequest request
     ) throws Exception {
         prospectiveKeepService.moveProject(id, request.getProjectId());
+        return ResponseEntity.ok(AjaxResponse.withAjaxResult(
+                true, MessageUtils.getMessage("common.result.success")));
+    }
+
+    /**
+     * Keep의 말머리 연결만 변경한다. (Ajax)
+     * (사용자USER, 관리자MNGR만 접근 가능.)
+     * <pre>
+     *  본문·태그·상태·라이프사이클·Project는 유지한다. prefixId null은 말머리 선택 해제다.
+     * </pre>
+     *
+     * @param id Keep ID
+     * @param request 선택할 말머리 ID를 담은 요청
+     * @return {@link ResponseEntity} -- 처리 결과와 메시지
+     * @throws Exception 조회·검증·저장 실패 시
+     */
+    @PatchMapping(value = {Url.PROSPECTIVE_KEEP_PREFIX})
+    @Secured({Constant.ROLE_USER, Constant.ROLE_MNGR})
+    @ResponseBody
+    public ResponseEntity<AjaxResponse> prospectiveKeepPrefixModifyAjax(
+            final @PathVariable("id") Integer id,
+            final @RequestBody ProspectiveKeepPrefixRequest request
+    ) throws Exception {
+        prospectiveKeepService.changePrefix(id, request.getPrefixId());
         return ResponseEntity.ok(AjaxResponse.withAjaxResult(
                 true, MessageUtils.getMessage("common.result.success")));
     }

@@ -44,7 +44,10 @@
 - 라우터 `beforeEach`는 인증 상태 확인과 화면 마운트보다 먼저 `localeStore.ensureCatalog()`를 호출한다. 같은 locale의 catalog가 이미 준비됐으면 재요청하지 않으며, 직접 URL 진입·새로고침에서도 번역 키 대신 현재 locale 메시지를 표시한다.
 - `i18nCatalogService.t(catalog, key)`는 catalog에 키가 있으면 그 값을 쓴다. **빈 문자열도 유효한 번역**이다(예: en `date.suffix.after-month-number` → 월 접미사 없음 → `7`). 키가 없을 때만 key 문자열을 그대로 반환한다. `value || key`로 빈 값을 키로 되돌리면 안 된다.
 - 로그인 화면(`SignIn.vue`): 국기 버튼(🇰🇷/🇺🇸) — `localeStore.setLocale()` 호출, 화면 텍스트 `localeStore.t()` 카탈로그로 전환.
+- 언어 변경은 카탈로그·언어 저장값·`Accept-Language` 헤더를 갱신한다. 카탈로그 로딩 후 현재 `authStore.isAuthenticated`가 true일 때만 메뉴를 재조회한다. 비로그인 상태와 카탈로그 로딩 중 로그아웃한 경우는 번역만 전환하고 인증이 필요한 메뉴 API를 호출하지 않는다.
 - 로그인 폼(`SignIn.vue`): 아이디 또는 비밀번호가 비어 있으면 `POST /api/auth/login`을 호출하지 않고 필드 검증 메시지(`auth.login.required`)만 표시한다. 빈 값 제출은 로그인 실패 횟수에 포함되지 않는다.
+- 웹 아이디·비밀번호 로그인은 POST 수락 후 현재 세션에서 사용자 정보가 확인되어야 이동한다. 세션이 확인되지 않으면 로그인 화면에 인증 확인 오류를 표시한다.
+- 로그인 요청이 시작되면 `isLoading`으로 로그인 패널의 입력과 버튼 전체를 잠그고 중복 submit을 차단한다. 인증 확인·화면 이동·중복 로그인 확인과 후속 처리가 끝날 때까지 유지하며, 실패 응답·통신 오류 또는 비밀번호 변경 안내로 입력 가능한 상태가 되면 해제한다.
 - 앱 헤더 Navbar: 국기 버튼 클릭 → ko↔en 토글. 테마 전환·사용자/관리자 모드·언어 전환·프로필·모바일 헤더 메뉴의 사용자 노출 레이블은 현재 locale의 클라이언트 카탈로그를 사용하며, locale 변경은 기존 테마·메뉴 모드·라우트·인증 상태를 보존한다.
 - 브라우저 탭 제목은 최종 route의 `meta.pageTitleKey`를 현재 locale의 클라이언트 카탈로그로 해석한다. route 또는 locale 변경 시 `App.vue`의 단일 반응형 경로가 제목을 즉시 갱신하며, locale 변경은 현재 route와 인증 상태를 변경하지 않는다.
 
@@ -52,6 +55,7 @@
 
 - `router/index.ts` + `beforeEach` 인증 (`useAuthStore.verifyAuth`). 정상 서버 인증 결과는 메모리에서 15초간 재사용하며, 신선도 만료·새로고침·강제 검증 시 `/api/auth/get-auth-info`를 다시 호출한다. 동시 검증은 진행 중 Promise를 공유한다.
 - 사이드바: `toVuePath(menu.url)` (`utils/urlMapping.ts`).
+- 초기화 이후 가장 최근에 시작한 메뉴 조회만 사이드바·화면 메타·로딩 완료 상태를 반영한다. 현재 조회의 실패에는 기존 대체 메뉴를 표시한다.
 - 메뉴 DB와 외부 링크의 `/app/**`는 프론트엔드 종류와 독립적인 제품 화면 URL이다. `.do` 경로는 서버 MVC 화면 계약이며, 신규 제품 화면 URL은 `.do` 없이 정의할 수 있다. `toVuePath`는 제품 화면 URL을 현재 Vue 내부 route로 연결한다. 데이터 조회·저장 엔드포인트는 `/api/**`에서 분리한다.
 
 ---
@@ -74,8 +78,8 @@
 - 인증 해제(`isAuthenticated` true→false) 시 `App.vue`가 `v-if`로 마운트하는 전역 저널 모달(`JournalEntryRegistModal`·`JournalEntryViewModal`·`JournalThreadDetailModal`·`JournalThreadRegistModal`)이 즉시 unmount된다. 이 모달들은 Bootstrap `Modal({ backdrop: "static" })`을 사용하므로 body 직하에 append된 `.modal-backdrop`과 `body.modal-open`(overflow·padding-right 잠금)은 element 제거만으로는 걷히지 않는다. `App.vue`의 `isAuthenticated` watch가 nextTick에서 `body > .modal-backdrop`과 body 잠금을 걷어, 세션 만료로 로그인 화면에 복귀했을 때 정적 오버레이가 화면 전체를 막지 않게 한다. admin 페이지가 Vue로 직접 렌더하는 backdrop은 `#app` 하위라 이 정리 대상에서 제외한다.
 - `confirmSessionExpired()`의 일반 화면·팝업 제목, 설명, 확인·취소 버튼은 현재 locale의 클라이언트 카탈로그를 사용한다. locale은 안내 문구만 변경하며 HTTP 상태 판정, 중복 다이얼로그 방지, 팝업 닫기, 로그인 이동·취소 분기를 변경하지 않는다.
 - 사용자 체감 로그인 유지 시간은 `auth_policy.session_timeout_minutes` 단일 정책으로 관리한다. 서버는 이 값을 Spring Session max inactive interval, JWT access token `exp`, JWT 쿠키 max-age에 적용하고, JWT 검증 시에도 `issuedAt + policyTimeout`을 넘으면 만료로 처리한다. 정책값이 없거나 조회 실패 시 기존 `server.servlet.session.timeout` 설정을 fallback으로 사용한다.
-- Vue 저널의 submit/delete/state catch는 `swalRequestError(e)`를 호출한다. 이 공통 함수가 `AuthExpiredError`를 즉시 무시하고, 그 외 오류는 콘솔에 기록한 뒤 서버 `message` 또는 현재 locale의 `common.error.processing` 공통 실패 문구를 `swalFire({ icon: "error", text })`로 표시한다.
-- Ajax `rslt` 분기 후속 안내는 `shared/utils/swal.ts`의 `swalAjaxResult({ rslt, message, successFallback?, failureFallback? })`를 사용한다. 내부에서 `swalFire({ text, icon })`로 success/error 아이콘을 주입한다. 옵션 직접 주입이 필요하면 `swalFire(options)`를 쓴다. 검증·중립 안내는 아이콘 없는 `swalAlert(text)`를 유지한다.
+- Vue 저널의 submit/delete/state catch는 `swalRequestError(e)`를 호출한다. 이 공통 함수가 `AuthExpiredError`를 즉시 무시하고, 그 외 오류는 콘솔에 기록한 뒤 안전한 서버 `message` 또는 현재 locale의 요청 실패 안내와 코드·HTTP 상태·사용 가능한 추적 ID를 같은 오류창에 표시한다. 응답 없는 시간 초과·네트워크 오류를 구분하며 추적 ID를 만들지 않는다. 동적 문자열은 텍스트로 렌더하고, 복사는 코드·HTTP 상태·추적 ID만 담는다. 복사 성공·실패는 같은 창의 버튼에 표시한다. 코드 의미·대응·재시도 기준은 [API 오류 코드표](../../spec/ERROR_CODES.md)를 따른다.
+- Ajax `rslt` 분기 후속 안내는 `shared/utils/swal.ts`의 `swalAjaxResult({ rslt, message, successFallback?, failureFallback?, response? })`를 사용한다. 내부에서 success/error 아이콘을 주입한다. 실패 시 실제 Axios `response`가 전달되면 공통 요청 오류창으로 코드·HTTP 상태·추적 ID를 표시한다. 성공 알림은 기존 메시지·아이콘을 유지한다. 옵션 직접 주입이 필요하면 `swalFire(options)`를 쓴다. 검증·중립 안내는 아이콘 없는 `swalAlert(text)`를 유지한다.
 - Vue 저널의 검색·목록 조회가 실패해도 직전 성공 데이터를 빈 목록이나 `0건`으로 덮지 않는다. 상세·수정용 조회 실패는 오류를 표시하고 해당 모달을 열지 않는다. 동일 계약은 aside TODO·태그 클라우드 섹션·스레드 상세 소속/연관/피커·결산 상세 엔트리·계정 신청 승인 목록에도 적용한다(실패 UI ≠ 정상 빈 결과).
 - 저장·삭제·복원처럼 결과값으로 후속 알림을 분기하는 store action은 `AuthExpiredError`를 `{ rslt: false }` 또는 `false`로 변환하지 않고 재throw한다. 호출부는 인증 만료일 때 전역 401 안내만 남기고, 실제 처리 실패일 때만 실패 알림을 표시한다.
 - 인증이 필요한 Vue SPA 모달은 `shared/auth/sessionPing.ts`의 `assertAuthenticatedBeforeModal()`을 먼저 호출한 뒤 모달 open 플래그 또는 Bootstrap `show()`를 실행한다. 이 핑은 `/api/session/ping`을 호출하며, 로그인 세션이 풀려 있으면 전역 401 인터셉터가 즉시 세션 만료 안내를 표시하고 모달은 열지 않는다. 로그인 화면의 비밀번호 변경 모달처럼 비로그인 상태에서 열려야 하는 auth 모달은 선행 핑 대상에서 제외한다.
@@ -83,7 +87,7 @@
 
 ### 백엔드 전역 예외 응답
 
-`BaseExceptionHandler`는 Ajax 요청의 HTTP 상태와 `AjaxResponse.status`를 동일하게 유지한다.
+`BaseExceptionHandler`는 Ajax 요청의 HTTP 상태와 `AjaxResponse.status`를 동일하게 유지하며 `errorCode`와 요청 `traceId`를 함께 반환한다. 명시적 비즈니스 코드를 제외한 공통 오류 분류와 메시지는 독립적이며, 필드 검증은 `VALIDATION_FAILED`로 식별한다. `traceId`는 `TraceFilter`의 요청 attribute와 `X-Trace-Id` 응답 헤더와 일치한다. 코드표는 [API 오류 코드표](../../spec/ERROR_CODES.md)가 소유한다.
 
 | 예외 유형 | HTTP/본문 status | 사용자 메시지 계약 |
 |---|---:|---|
@@ -91,11 +95,12 @@
 | `NotAuthorizedException`, `AccessDeniedException` | 403 | 권한 오류 메시지 |
 | `EntityNotFoundException`, `NoHandlerFoundException` | 404 | 대상 데이터/경로 없음 메시지 |
 | `DuplicateException`, `DataIntegrityViolationException` | 409 | 중복 또는 데이터 무결성 충돌 메시지 |
+| `MaxUploadSizeExceededException` | 413 | 서버 업로드 용량 한도 초과 안내·`PAYLOAD_TOO_LARGE` |
 | 그 밖의 `Exception` | 500 | 상세 예외는 서버 로그에만 기록하고 응답에는 `msg.rslt.exception` 공통 메시지만 노출 |
 
 메시지가 영문 내부 조건문인 `BusinessException`은 예외 클래스 번들의 공통 요청 실패 문구로 치환하며, 메시지 키나 명시적 사용자 메시지는 그대로 해석한다.
 
-Spring Security 필터·인증 진입점의 Ajax 오류도 `SecurityErrorResponseWriter`를 통해 같은 `AjaxResponse` JSON 계약을 사용한다. 401은 `msg.auth.login-required`, 403은 권한 오류, 필터 내부의 예상 밖 오류는 `msg.rslt.exception`을 사용하며 HTTP 상태와 본문 `status`를 일치시킨다. `AjaxSessionTimeoutFilter`가 비Ajax 요청에서 포착한 인증·권한 예외는 빈 응답으로 삼키지 않고 다시 throw하여 정상 보안 오류 흐름으로 전달한다.
+Spring Security 필터·인증 진입점의 Ajax 오류도 `SecurityErrorResponseWriter`를 통해 같은 `AjaxResponse` JSON 계약을 사용한다. 401은 `msg.auth.login-required`, 403은 권한 오류, 필터 내부의 예상 밖 오류는 `msg.rslt.exception`을 사용하며 HTTP 상태와 본문 `status`를 일치시키고 같은 공통 `errorCode`·`traceId` 계약을 사용한다. `AjaxSessionTimeoutFilter`가 비Ajax 요청에서 포착한 인증·권한 예외는 빈 응답으로 삼키지 않고 다시 throw하여 정상 보안 오류 흐름으로 전달한다.
 
 API 인증 경계는 `PublicApiRequestMatcher`를 SSOT로 사용하며 Spring Security와 JWT 필터가 같은 경로·HTTP 메서드 목록을 공유한다. 로그인·토큰 갱신·로그아웃 JSON·세션 만료·로그인 비밀번호 변경·인증 메일 검증·아이디/이메일 중복 확인·신규 계정 신청 POST만 공개하고, 그 외 `/api/**`는 인증을 요구한다. `/api/user/signup-requests`는 POST만 공개하며 목록 GET과 승인/거절은 보호한다. `/api/auth/get-auth-info`와 `/api/session/ping`도 보호 API로서 미인증 요청에 공통 JSON 401을 반환한다.
 
@@ -134,9 +139,15 @@ Vue SPA의 `UserAccountMenu.vue`와 `SidebarFooter.vue`는 현재 locale의 `acc
 
 401 세션 만료 확인·이동은 위 「Vue SPA 에러 핸들링」의 `confirmSessionExpired()` 단일 경로를 따른다.
 
-### CRUD 삭제 확인
+### CRUD 수정·삭제 확인
 
-삭제 확인은 `shared/utils/swal.ts`의 `swalConfirm()`(SweetAlert2)으로 표시한다.
+웹의 수정 저장·이름 변경·설정 저장과 삭제 확인은 `shared/utils/swal.ts`의 `swalConfirm(text, { action: "modify" | "delete" })`(SweetAlert2)로 표시한다. 호출자가 실제 작업 종류를 전달하며, 공통 함수가 3초 대기 규칙을 소유한다. 등록·수정 공용 폼은 기존 항목 수정일 때만 `action: "modify"`를 전달한다.
+
+- 확인 버튼은 창이 열릴 때부터 비활성화하고 `3 → 2 → 1`을 표시한다. 열린 뒤 3초가 경과하면 원래 확인 버튼 문구(기본 `OK`)로 복원해 활성화한다. 시간이 끝나도 자동으로 저장·삭제하거나 창을 닫지 않으며, 사용자가 확인해야 실행한다.
+- 대기 중 Enter·확인 버튼 조작으로 실행할 수 없다. 취소·Escape·바깥 클릭은 기존 취소 동작을 유지하며 요청·입력 초기화·목록 갱신을 수행하지 않는다.
+- 창 닫기·교체·정리 시 카운트다운 타이머를 해제한다. 새 확인창은 이전 타이머와 독립적으로 3초부터 시작한다.
+- 등록, 로그인·로그아웃, 화면 이탈 확인과 결과·오류 안내는 기존 확인 동작을 유지한다. 수정·삭제 확인창이 없던 명시적 저장·삭제 경로에도 같은 공통 확인을 연결한다.
+- 별·중요·완료·사용 여부·Prefix 활성 상태 같은 즉시 토글, 스레드 소속 토글과 드래그 정렬은 기존 조작 흐름을 유지한다. 저장 버튼으로 확정하는 정렬·일괄 태그 변경은 수정 저장 확인을 따른다.
 
 Vue SPA에서 Bootstrap 모달이 열린 상태의 SweetAlert2 확인 다이얼로그는 활성 모달 위에 표시한다. z-index SSOT는 `shared/utils/overlayZIndex.ts`의 `SWAL_Z`(6200)이며, `App.vue` CSS(`!important`)와 `swalFire` `didOpen` inline 강제·모달 스택 `MODAL_MAX_Z` 캡이 함께 확인창이 모달 뒤로 가려지지 않게 한다. 같은 모달 안의 TinyMCE code/link 등 보조 UI(`.tox-tinymce-aux`)는 `TINYMCE_AUX_Z`(6190)로 올려 모달(6100+)·Tagify(6120)에 가려지지 않게 하고, SweetAlert보다는 아래에 둔다. 또한 `.tox-tinymce-aux`로의 `focusin`을 `installModalStacking`이 capture 단계에서 가로채 Bootstrap 모달 FocusTrap의 포커스 회수를 면제하므로, 모달 안 에디터에서 find/replace·link 등 다이얼로그 입력창에 타이핑할 수 있다.
 
@@ -248,7 +259,7 @@ tagify.addTags([{ value, data: { ctgr, value: meta } }]);
 ### ctgrMap 로딩 아키텍처
 
 
-`journalCategoryMaps` Pinia 스토어가 앱 세션 SSOT로 4종 categoryMap(`dayTag`/`dayMeta`/`entryDiary`/`entryDream`)을 유지한다. `journalModal` 모달 openers는 이 스토어에 위임하고, 템플릿은 `modalStore.dayTagCategoryMap` 등 기존 facade를 그대로 쓴다. `App.vue`·로그인 시 `preloadCategoryMaps()`로 1회 HTTP 적재. 모달 오픈은 `ensure`로 **미적재 시에만** 조회하며, 이미 있으면 ref 그대로 사용(모달 오픈 갱신 아님). 태그·메타 포함 저장 성공 시 `applyCategoryMapsFromSaveResponse`가 서버 `rsltMap`으로 세션 ref를 **교체** — 무효화·추가 GET 없음.
+`journalCategoryMaps` Pinia 스토어가 앱 세션 SSOT로 4종 categoryMap(`dayTag`/`dayMeta`/`entryDiary`/`entryDream`)을 유지한다. `journalModal` 모달 openers는 이 스토어에 위임하고, 템플릿은 `modalStore.dayTagCategoryMap` 등 기존 facade를 그대로 쓴다. `App.vue`·로그인 시 `preloadCategoryMaps()`로 1회 HTTP 적재. 모달 오픈은 `ensure`로 **정상 적재 전까지만** 조회하며, 정상 빈 맵도 캐시한다. 실패한 첫 적재는 다음 모달 진입에서 다시 요청하고, 이미 적재된 맵은 ref 그대로 사용한다(모달 오픈 갱신 아님). 태그·메타 포함 저장 성공 시 `applyCategoryMapsFromSaveResponse`가 서버 `rsltMap`으로 세션 ref를 **교체** — 무효화·추가 GET 없음.
 
 ```
 앱 부트 (인증됨)
@@ -463,7 +474,7 @@ editor.on('PostRender', function() {
 - 내 정보 편집의 오른쪽 주 액션 자리는 조회 상태의 「편집」에서 편집 상태의 「저장」으로 전환하고, 「취소」는 저장 왼쪽의 보조 액션으로 표시한다. 저장은 「내 정보를 저장하시겠습니까?」 확인을 거쳐야 하며 확인을 취소하면 API를 호출하지 않고 편집 상태를 유지한다. 편집 취소는 저장하지 않고 서버에서 조회한 값으로 복원한다.
 - 내 정보 저장 성공 후 `GET /api/user/my`와 인증 정보 조회를 다시 수행해 닉네임·프로필 표시를 서버 확정 상태로 동기화한다.
 - `/my/journal`은 `GET /api/journal/settings/me`로 서버 확정 `defaultEntryView`를 표시하고, 사용자가 선택한 `DAILY | WEEKLY | MONTHLY`를 `PUT /api/journal/settings/me`로 저장한다. 선택값과 서버 확정값이 같으면 저장 버튼을 비활성화하며, 성공 응답의 값을 다시 화면 상태로 사용한다. 조회·저장 실패와 지원하지 않는 응답값은 오류로 표시하고 임의 기본값으로 보정하지 않는다.
-- `/my/prefixes` 진입 시 Scope 존재 여부와 무관하게 작은 `저널` 도메인 헤더 아래 `일기 챕터 / 노트 챕터 / 일기 / 꿈 / 노트` 고정 대상 5행을 표시한다. 각 행은 `JOURNAL_CHAPTER_DIARY`, `JOURNAL_CHAPTER_NOTE`, `JOURNAL_DIARY`, `JOURNAL_DREAM`, `JOURNAL_NOTE` 실제 `contentType`에 대응하며 사용자가 대상을 추가·삭제하지 않는다. 이후 다른 도메인은 같은 화면 카탈로그의 별도 그룹으로 추가한다. `JOURNAL_THREAD` 말머리는 저널 스레드 목록 말머리 탭 행의 `말머리 관리` 버튼에서 같은 관리 모달로 관리한다.
+- `/my/prefixes` 진입 시 Scope 존재 여부와 무관하게 작은 `저널` 도메인 헤더 아래 `일기 챕터 / 노트 챕터 / 일기 / 꿈 / 노트` 고정 대상 5행을 표시한다. 각 행은 `JOURNAL_CHAPTER_DIARY`, `JOURNAL_CHAPTER_NOTE`, `JOURNAL_DIARY`, `JOURNAL_DREAM`, `JOURNAL_NOTE` 실제 `contentType`에 대응하며 사용자가 대상을 추가·삭제하지 않는다. 이후 다른 도메인은 같은 화면 카탈로그의 별도 그룹으로 추가한다. `JOURNAL_THREAD` 말머리는 저널 스레드 목록 말머리 탭 행과 등록·수정 공용 편집 폼의 `말머리 관리` 버튼에서 같은 관리 모달로 관리한다.
 - 초기 대상 목록에서는 Prefix API를 호출하거나 각 행에 말머리 미리보기를 표시하지 않는다. 행을 누르면 해당 목록만 서버에서 조회해 관리 모달을 열고, Prefix가 없으면 빈 상태와 추가 액션을 표시한다. 최초 등록 시 서버가 해당 `(user, content_type)` Scope를 lazy 생성한다.
 - 관리 모달을 닫으면 표시 목록을 비우고 진행 중인 조회를 무효화해 다른 content_type 항목을 임시로 재사용하지 않는다. 늦게 끝난 이전 응답은 요청 순번으로 폐기한다.
 - 말머리 편집 중 관리 모달을 닫으면 미저장 변경 폐기 확인을 먼저 표시한다. 확인하면 폼·오류를 초기화하고 닫으며, 취소하면 현재 모달과 편집 상태를 유지한다.

@@ -1,6 +1,9 @@
+/** @vitest-environment happy-dom */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import axios from "axios";
+import { createApp } from "vue";
+import TmplatAdminPage from "../TmplatAdminPage.vue";
 import { assertAuthenticatedBeforeModal } from "@/shared/auth/sessionPing";
 import { useTmplatAdminStore } from "./tmplat";
 
@@ -24,6 +27,13 @@ vi.mock("@/shared/auth/sessionPing", () => ({
 
 vi.mock("@/shared/utils/swal", () => ({
   swalAlert: vi.fn().mockResolvedValue(undefined),
+  swalConfirm: vi.fn().mockResolvedValue(true),
+}));
+
+vi.mock("@/shared/ui/editor/RichEditor.vue", () => ({ default: { render: () => null } }));
+vi.mock("@/shared/utils/metronicReinit", () => ({
+  isMetronicMenuEventTarget: () => false,
+  reinitMetronicAfterDom: vi.fn(),
 }));
 
 const FIXTURE_TMPLAT_ID = 7;
@@ -37,6 +47,9 @@ describe("tmplat 관리 스토어", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
+    mockedGet.mockReset();
+    mockedPost.mockReset();
+    mockedDelete.mockReset();
     mockedAuth.mockResolvedValue(true);
   });
 
@@ -111,6 +124,78 @@ describe("tmplat 관리 스토어", () => {
     expect(store.form.title).toBe("기존 가상 템플릿");
     expect(store.form.useYn).toBe("N");
     expect(store.modalOpen).toBe(true);
+  });
+
+  it("늦은 편집 조회가 최신 폼과 저장 대상을 덮지 않는다", async () => {
+    let release!: (result: unknown) => void;
+    mockedGet.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    mockedGet.mockResolvedValueOnce({ data: { rslt: true, rsltObj: { id: 8, title: "FIXTURE_SECOND" } } });
+    const store = useTmplatAdminStore();
+    const old = store.openEdit(7);
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    await store.openEdit(8);
+    store.form.title = "FIXTURE_DRAFT";
+    release({ data: { rslt: true, rsltObj: { id: 7, title: "FIXTURE_OLD" } } });
+    await old;
+    expect(store.form).toMatchObject({ id: 8, title: "FIXTURE_DRAFT" });
+    mockedPost.mockResolvedValueOnce({ data: { rslt: true } });
+    mockedGet.mockResolvedValueOnce({ data: { rslt: true } });
+    await store.submit();
+    expect(mockedPost.mock.calls[0]?.[0]).toBe("/api/tmplat/8");
+  });
+
+  it("신규·닫기는 이전 요청을 폐기하며 현재 미존재나 오류만 호출자에게 전달한다", async () => {
+    const store = useTmplatAdminStore();
+    let reject!: (result: Error) => void;
+    mockedGet.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    const old = store.openEdit(7);
+    await vi.waitFor(() => expect(reject).toBeTypeOf("function"));
+    await store.openCreate();
+    store.form.title = "FIXTURE_CREATE_DRAFT";
+    reject(new Error("FIXTURE_OLD_FAILURE"));
+    await expect(old).resolves.toBeUndefined();
+    expect(store.form.title).toBe("FIXTURE_CREATE_DRAFT");
+    let release!: (result: unknown) => void;
+    mockedGet.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    const closed = store.openEdit(8);
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    store.closeModal();
+    release({ data: { rslt: true, rsltObj: { id: 8 } } });
+    await closed;
+    expect(store.modalOpen).toBe(false);
+    mockedGet.mockResolvedValueOnce({ data: { rslt: true } });
+    await expect(store.openEdit(8)).rejects.toThrow("tmplat.load.failure");
+    expect(store.modalOpen).toBe(false);
+  });
+
+  it("관리 화면의 편집 클릭과 입력·저장은 최신 대상만 사용한다", async () => {
+    const pinia = createPinia();
+    const host = document.createElement("div");
+    mockedGet.mockResolvedValueOnce({ data: { rslt: true, rsltList: [
+      { id: 7, title: "FIXTURE_ROW_A" }, { id: 8, title: "FIXTURE_ROW_B" },
+    ] } });
+    const app = createApp(TmplatAdminPage).use(pinia);
+    const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+    app.mount(host);
+    try {
+      await flush();
+      let release!: (result: unknown) => void;
+      mockedGet.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+      mockedGet.mockResolvedValueOnce({ data: { rslt: true, rsltObj: { id: 8, title: "FIXTURE_ROW_B" } } });
+      const rows = host.querySelectorAll<HTMLElement>("tbody tr");
+      rows[0].click(); await flush();
+      rows[1].click(); await flush();
+      const input = host.querySelector<HTMLInputElement>("#tmplatTitle")!;
+      input.value = "FIXTURE_TYPED_DRAFT";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      mockedPost.mockResolvedValueOnce({ data: { rslt: true } });
+      mockedGet.mockResolvedValueOnce({ data: { rslt: true, rsltList: [] } });
+      release({ data: { rslt: true, rsltObj: { id: 7, title: "FIXTURE_ROW_A" } } }); await flush();
+      expect(input.value).toBe("FIXTURE_TYPED_DRAFT");
+      host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await flush();
+      expect(mockedPost.mock.calls[0]?.[0]).toBe("/api/tmplat/8");
+    } finally { app.unmount(); }
   });
 
   it("수정 저장은 POST /api/tmplat/{id} 로 id 를 포함해 보낸다", async () => {

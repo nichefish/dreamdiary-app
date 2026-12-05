@@ -4,6 +4,7 @@ export interface KeepPushPorts {
   cleanup: () => Promise<void>;
   prepareChannel: () => Promise<void>;
   permission: () => Promise<boolean>;
+  readDisplaySetting: () => Promise<"enabled" | "blocked" | "unverified" | "not-applicable">;
   projectId: () => string;
   token: (projectId: string, hint?: KeepNativeToken) => Promise<string>;
   deviceId: (create: boolean) => Promise<string | null>;
@@ -12,7 +13,12 @@ export interface KeepPushPorts {
   unregister: (deviceId: string) => Promise<void>;
 }
 
-export type KeepPushStatus = { state: "idle" | "syncing" | "ready" | "denied" | "error"; message: string };
+export type KeepPushStatus = {
+  state: "idle" | "syncing" | "ready" | "denied" | "error";
+  message: string;
+  /** 등록 성공과 별개인 기기 표시 설정 안내. */
+  displayWarning?: string;
+};
 export const IDLE_KEEP_PUSH: KeepPushStatus = { state: "idle", message: "로그인 후 알림 수신 상태를 확인합니다." };
 
 /** 사용자에게 표시 가능한 고정 안내. 네이티브·토큰 예외 원문은 화면과 로그로 전달하지 않는다. */
@@ -99,8 +105,21 @@ export class KeepPushRegistration {
         const zone = this.ports.timeZone();
         phase = "register";
         await this.ports.register(id, token, zone);
-        if (current()) this.publish({ state: "ready", message: "Keep 리마인드 알림을 받을 준비가 됐습니다." });
         console.info("[KeepPush] device registration acknowledged");
+        if (!current()) return;
+        const display = await this.ports.readDisplaySetting();
+        if (!current()) return;
+        if (display === "blocked" || display === "unverified") {
+          this.publish({
+            state: "ready",
+            message: "Keep 리마인드 알림 기기가 등록됐습니다.",
+            displayWarning: display === "blocked"
+              ? "Keep 리마인드 알림이 꺼져 있습니다. 휴대폰 설정의 DreamDiary 알림에서 Keep 리마인드 항목을 켠 뒤 다시 확인하세요."
+              : "Keep 리마인드 알림의 기기 표시 설정을 확인하지 못했습니다."
+          });
+        } else {
+          this.publish({ state: "ready", message: "Keep 리마인드 알림을 받을 준비가 됐습니다." });
+        }
       } catch (error) {
         console.warn("[KeepPush] registration failed", { phase, errorType: error instanceof Error ? error.name : "unknown" });
         if (current()) this.publish({ state: "error", message: error instanceof KeepPushError ? error.message

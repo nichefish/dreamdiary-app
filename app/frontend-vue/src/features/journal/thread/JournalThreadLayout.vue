@@ -7,7 +7,7 @@
     <router-view />
     <!--begin::스레드 모달 컨테이너-->
     <CommentListModal />
-    <CommentRegistModal />
+    <CommentRegistModal @saved="refreshAfterCommentSaved" />
     <JournalReflectionRegistModal />
     <HistoryModal @success="refreshThreadHistoryTarget" />
     <RelatedContentAddModal />
@@ -23,7 +23,8 @@ import { onBeforeUnmount, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import JournalThreadViewToolbar from "./components/JournalThreadViewToolbar.vue";
 import CommentListModal from "@/features/attachable/CommentListModal.vue";
-import CommentRegistModal from "@/features/journal/shared/modals/CommentRegistModal.vue";
+import CommentRegistModal from "@/features/attachable/CommentRegistModal.vue";
+import { useJournalCommentRefresh } from "@/features/journal/shared/composables/useJournalCommentRefresh";
 import JournalReflectionRegistModal from "@/features/journal/reflection/modals/JournalReflectionRegistModal.vue";
 import HistoryModal from "@/features/attachable/HistoryModal.vue";
 import RelatedContentAddModal from "@/features/journal/shared/modals/RelatedContentAddModal.vue";
@@ -112,4 +113,6 @@ onBeforeUnmount(() => {
   if (store.registOpen) store.closeRegist();
   if (store.detailOpen && store.detailSurface === "page") store.closeDetail();
 });
+
+const { refreshAfterCommentSaved } = useJournalCommentRefresh();
 </script>

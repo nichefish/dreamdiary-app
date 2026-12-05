@@ -52,7 +52,7 @@ export interface BoardPostDto {
   content?: string;
   markdownContent?: string;
   tag?: BoardTagCmpstn;
-  comment?: { cnt?: number; list?: Array<{ id?: number; markdownContent?: string }> };
+  comment?: { cnt?: number; list?: Array<{ id?: number; content?: string; markdownContent?: string }> };
   file?: { fileGroupId?: number };
   hasFiles?: boolean;
   createdByNm?: string;
@@ -96,10 +96,14 @@ export const useBoardPostStore = defineStore("boardPost", () => {
   const loading = ref(false);
   /** 목록 에러 */
   const error = ref<string | null>(null);
+  // 재진입을 포함해 마지막 목록 요청만 표와 페이지 상태를 갱신한다.
+  let listRequestToken = 0;
   /** 게시판 Scope의 활성 말머리. 비어 있으면 화면이 말머리 select를 숨긴다 */
   const prefixOptions = ref<BoardPrefix[]>([]);
   /** 말머리 선택지 조회 오류 */
   const prefixError = ref("");
+  /** 같은 게시판으로 돌아와도 가장 최근 말머리 요청이 표시 상태를 소유한다. */
+  let prefixRequestToken = 0;
 
   /** 선택된 태그 필터 (단일). null 이면 태그 조건 없음 */
   const filterTagId = ref<number | null>(null);
@@ -109,6 +113,8 @@ export const useBoardPostStore = defineStore("boardPost", () => {
   const tagCloudLoading = ref(false);
   /** 태그 클라우드 조회 오류 */
   const tagCloudError = ref("");
+  /** 프로필 저장 후의 태그 재조회는 말머리 조회와 독립적으로 반영한다. */
+  let tagCloudRequestToken = 0;
 
   /** 검색 키워드 필터 */
   const filterKeyword = ref("");
@@ -142,6 +148,8 @@ export const useBoardPostStore = defineStore("boardPost", () => {
   const detailModel = ref<BoardPostDto | null>(null);
   /** 늦게 도착한 이전 상세 응답을 버리기 위한 요청 토큰 */
   let detailRequestToken = 0;
+  /** 인증 확인 중에도 페이지와 빠른 보기의 열기 의도를 구별한다. */
+  let pendingDetailSurface: BoardPostDetailSurface | null = null;
 
   // ---- 목록 액션 ----
 
@@ -151,13 +159,16 @@ export const useBoardPostStore = defineStore("boardPost", () => {
    * @param page - 페이지 번호 (0-based, 생략 시 currentPage 유지)
    */
   async function fetchList(page?: number) {
-    if (!boardKey.value) return;
+    const key = boardKey.value;
+    if (!key) return;
+    const token = ++listRequestToken;
+    const isCurrent = () => token === listRequestToken && key === boardKey.value;
     loading.value = true;
     error.value = null;
     const targetPage = page ?? currentPage.value;
     try {
       const params: Record<string, unknown> = {
-        contentType: boardKey.value,
+        contentType: key,
         page: targetPage,
         size: pageSize.value,
       };
@@ -166,6 +177,7 @@ export const useBoardPostStore = defineStore("boardPost", () => {
       /* 태그 필터는 공통 BaseAttachableSearchParam.tags(List<Integer>) 로 전달한다 (스레드와 동일) */
       if (filterTagId.value != null) params.tags = [filterTagId.value];
       const res = await axios.get("/api/board/posts", { params });
+      if (!isCurrent()) return;
       if (!res.data?.rslt) {
         error.value = res.data?.message ?? t("board.post.list.load.failure");
         return;
@@ -177,9 +189,9 @@ export const useBoardPostStore = defineStore("boardPost", () => {
       totalPages.value = pageResult?.totalPages ?? 0;
       currentPage.value = pageResult?.number ?? 0;
     } catch {
-      error.value = t("board.post.list.load.failure");
+      if (isCurrent()) error.value = t("board.post.list.load.failure");
     } finally {
-      loading.value = false;
+      if (isCurrent()) loading.value = false;
     }
   }
 
@@ -213,21 +225,26 @@ export const useBoardPostStore = defineStore("boardPost", () => {
    * (ContentType enum 의 `BOARD` 가 아니다) 게시물 목록과 같은 규약으로 boardKey 를 넘긴다.
    */
   async function fetchTagCloud(): Promise<void> {
-    if (!boardKey.value) {
+    const key = boardKey.value;
+    const token = ++tagCloudRequestToken;
+    const isCurrent = () => token === tagCloudRequestToken && key === boardKey.value;
+    if (!key) {
       tagCloud.value = [];
       return;
     }
     tagCloudLoading.value = true;
     tagCloudError.value = "";
     try {
-      const res = await axios.get("/api/tags", { params: { contentType: boardKey.value } });
+      const res = await axios.get("/api/tags", { params: { contentType: key } });
+      if (!isCurrent()) return;
       tagCloud.value = Array.isArray(res.data?.rsltList) ? res.data.rsltList : [];
     } catch (e: unknown) {
+      if (!isCurrent()) return;
       console.error("[boardPost] fetchTagCloud failed", e);
       tagCloud.value = [];
       tagCloudError.value = t("board.post.tag-cloud.load.failure");
     } finally {
-      tagCloudLoading.value = false;
+      if (isCurrent()) tagCloudLoading.value = false;
     }
   }
 
@@ -242,15 +259,20 @@ export const useBoardPostStore = defineStore("boardPost", () => {
    * 활성 말머리가 없으면 화면은 말머리 select를 렌더링하지 않는다.
    */
   async function fetchPrefixOptions(): Promise<void> {
+    const key = boardKey.value;
+    const token = ++prefixRequestToken;
+    const isCurrent = () => token === prefixRequestToken && key === boardKey.value;
     prefixError.value = "";
-    if (!boardKey.value) {
+    if (!key) {
       prefixOptions.value = [];
       return;
     }
     try {
-      const res = await axios.get(`/api/board/${encodeURIComponent(boardKey.value)}/prefixes`);
+      const res = await axios.get(`/api/board/${encodeURIComponent(key)}/prefixes`);
+      if (!isCurrent()) return;
       prefixOptions.value = Array.isArray(res.data?.rsltList) ? res.data.rsltList : [];
     } catch (e: unknown) {
+      if (!isCurrent()) return;
       console.error("[boardPost] fetchPrefixOptions failed", e);
       prefixOptions.value = [];
       prefixError.value = t("board.post.prefix.load.failure");
@@ -378,7 +400,7 @@ export const useBoardPostStore = defineStore("boardPost", () => {
    * @return 삭제에 성공했으면 true
    */
   async function deletePost(id: number): Promise<boolean> {
-    const confirmed = await swalConfirm(t("board.post.delete.confirm"));
+    const confirmed = await swalConfirm(t("board.post.delete.confirm"), { action: "delete" });
     if (!confirmed) return false;
     try {
       const res = await axios.delete(`/api/board/posts/${id}`);
@@ -415,15 +437,24 @@ export const useBoardPostStore = defineStore("boardPost", () => {
    * @return 현재 요청이 유효한 상세를 적용했으면 true
    */
   async function loadDetail(id: number, surface: BoardPostDetailSurface): Promise<boolean> {
-    if (!await assertAuthenticatedBeforeModal()) return false;
     const requestToken = ++detailRequestToken;
-    detailOpen.value = true;
-    detailSurface.value = surface;
-    detailLoading.value = true;
-    detailModel.value = null;
+    const isCurrent = () => requestToken === detailRequestToken;
+    pendingDetailSurface = surface;
+    // 새 게시물의 인증 확인 중에는 이전 게시물의 본문과 액션을 사용하지 않는다.
+    if (detailSurface.value !== surface && detailOpen.value) {
+      detailOpen.value = false;
+      detailSurface.value = null;
+      detailLoading.value = false;
+    }
+    if (detailModel.value?.id !== id || detailSurface.value !== surface) detailModel.value = null;
     try {
+      if (!await assertAuthenticatedBeforeModal() || !isCurrent()) return false;
+      detailOpen.value = true;
+      detailSurface.value = surface;
+      detailLoading.value = true;
+      detailModel.value = null;
       const res = await axios.get(`/api/board/posts/${id}`);
-      if (requestToken !== detailRequestToken) return false;
+      if (!isCurrent()) return false;
       const loaded: BoardPostDto | null = res.data?.rslt === false ? null : (res.data?.rsltObj ?? null);
       if (!loaded) {
         console.warn("[boardPost] loadDetail rejected empty detail", { id, surface });
@@ -434,12 +465,16 @@ export const useBoardPostStore = defineStore("boardPost", () => {
       detailModel.value = loaded;
       return true;
     } catch (e: unknown) {
+      if (!isCurrent()) return false;
       console.error("[boardPost] loadDetail failed", { id, surface }, e);
-      if (requestToken === detailRequestToken) closeDetail();
+      closeDetail();
       void swalRequestError(e, t("board.post.detail.load.failure"));
       return false;
     } finally {
-      if (requestToken === detailRequestToken) detailLoading.value = false;
+      if (isCurrent()) {
+        pendingDetailSurface = null;
+        detailLoading.value = false;
+      }
     }
   }
 
@@ -463,13 +498,40 @@ export const useBoardPostStore = defineStore("boardPost", () => {
   async function refreshOpenDetail(): Promise<boolean> {
     const id = detailModel.value?.id;
     const surface = detailSurface.value;
-    if (!detailOpen.value || id == null || !surface) return false;
+    if (pendingDetailSurface || !detailOpen.value || id == null || !surface) return false;
     return loadDetail(id, surface);
+  }
+
+  /** 댓글 저장 대상과 일치하는 현재 목록·열린 상세를 페이지·검색 조건·상세 표면을 유지해 갱신한다. */
+  async function refreshAfterComment(refId: number, refContentType: string): Promise<void> {
+    const refreshes: Promise<unknown>[] = [];
+    if (boardKey.value === refContentType) {
+      refreshes.push(fetchList(currentPage.value));
+    }
+    if (detailOpen.value && detailModel.value?.id === refId && detailModel.value.contentType === refContentType) {
+      refreshes.push(refreshOpenDetail());
+    }
+    if (refreshes.length === 0) {
+      console.warn("[boardPost] comment refresh skipped: target is outside the current host", { refId, refContentType });
+      return;
+    }
+    await Promise.all(refreshes);
+  }
+
+  /** 목록 진입에서는 활성 또는 대기 중인 페이지 상세만 닫는다. */
+  function closeDetailPage(): void {
+    if ((pendingDetailSurface ?? detailSurface.value) === "page") closeDetail();
+  }
+
+  /** 빠른 보기 닫기는 새 페이지 상세의 대기 중인 열기를 취소하지 않는다. */
+  function closeDetailModal(): void {
+    if ((pendingDetailSurface ?? detailSurface.value) === "modal") closeDetail();
   }
 
   /** 활성 상세 표면을 닫고 진행 중인 이전 요청을 무효화한다. */
   function closeDetail() {
     detailRequestToken += 1;
+    pendingDetailSurface = null;
     detailOpen.value = false;
     detailSurface.value = null;
     detailLoading.value = false;
@@ -518,6 +580,9 @@ export const useBoardPostStore = defineStore("boardPost", () => {
     openDetail,
     openDetailPage,
     refreshOpenDetail,
+    refreshAfterComment,
+    closeDetailPage,
+    closeDetailModal,
     closeDetail,
   };
 });

@@ -18,6 +18,8 @@ import lombok.RequiredArgsConstructor;
 public enum StateKey {
 
     COLLAPSED("COLLAPSED", "접기"),
+    /** Reflection 전용 표시 선호: 작성 중·보류에서 펼침을 고정한다. */
+    EXPANDED("EXPANDED", "펼침 고정"),
     IMPRTC("IMPRTC", "중요"),
     REFRNC("REFRNC", "참조"),
     /** 저널 꿈 전용 의미 상태: 악몽 */

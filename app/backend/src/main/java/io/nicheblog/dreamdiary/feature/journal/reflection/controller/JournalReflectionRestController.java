@@ -9,6 +9,8 @@ import io.nicheblog.dreamdiary.feature.journal.reflection.service.JournalReflect
 import io.nicheblog.dreamdiary.global.Constant;
 import io.nicheblog.dreamdiary.global.Url;
 import io.nicheblog.dreamdiary.global.model.ServiceResponse;
+import io.nicheblog.dreamdiary.global.exception.ErrorCode;
+import io.nicheblog.dreamdiary.infrastructure.log.filter.TraceFilter;
 import io.nicheblog.dreamdiary.global.util.MessageUtils;
 import io.nicheblog.dreamdiary.infrastructure.log.type.ActvtyCtgr;
 import io.nicheblog.dreamdiary.infrastructure.web.controller.impl.BaseControllerImpl;
@@ -93,6 +95,11 @@ public class JournalReflectionRestController
                 result,
                 isSuccess ? MessageUtils.getMessage("common.result.success") : MessageUtils.getMessage("common.result.failure")
         );
+        if (!isSuccess) {
+            ajax.setStatus(200);
+            ajax.withError(ErrorCode.REFLECTION_SAVE_FAILED, (String) request.getAttribute(TraceFilter.TRACE_ID));
+            log.warn("Reflection 저장 결과 실패. errorCode={}, traceId={}", ajax.getErrorCode(), ajax.getTraceId());
+        }
         // 등록/수정 성공 시 target entry 의 갱신된 reflectionList + lifecycle 을 함께 내려준다.
         // FE 가 fetchDays() 전체 재호출 없이 in-place 교체할 수 있게 한다.
         if (isSuccess && reflection.getRefId() != null && reflection.getRefContentType() != null) {

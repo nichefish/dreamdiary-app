@@ -280,12 +280,19 @@ export const useCodeAdminStore = defineStore("codeAdmin", () => {
     return message;
   }
 
+  let detailIntent = 0;
+  let itemRequest = 0;
+
   async function openDetail(id: number) {
-    if (!await assertAuthenticatedBeforeModal()) return;
-    detailOpen.value = true;
+    const intent = ++detailIntent;
     detailLoading.value = true;
     try {
+      if (!await assertAuthenticatedBeforeModal() || intent !== detailIntent) return;
+      detailOpen.value = true;
+      detail.value = null;
+      items.value = [];
       const group = (await getObj<CodeGroupRow>(`/api/code/group/${id}`, { failureMessage: t("admin.code.group.detail.load.failure") })) ?? ({} as CodeGroupRow);
+      if (intent !== detailIntent) return;
       detail.value = group;
       if (Array.isArray(group.codeItems)) {
         items.value = group.codeItems;
@@ -294,12 +301,16 @@ export const useCodeAdminStore = defineStore("codeAdmin", () => {
       } else {
         items.value = [];
       }
+    } catch (error) {
+      if (intent === detailIntent) throw error;
     } finally {
-      detailLoading.value = false;
+      if (intent === detailIntent) detailLoading.value = false;
     }
   }
 
   function closeDetail() {
+    detailIntent++;
+    detailLoading.value = false;
     detailOpen.value = false;
     detail.value = null;
     items.value = [];
@@ -307,11 +318,17 @@ export const useCodeAdminStore = defineStore("codeAdmin", () => {
 
   async function fetchItems(groupCode?: string) {
     const targetGroupCode = groupCode ?? detail.value?.groupCode ?? "";
-    if (!targetGroupCode) {
-      items.value = [];
-      return;
+    if (!targetGroupCode || (detailOpen.value && detail.value?.groupCode !== targetGroupCode)) return;
+    const intent = detailIntent;
+    const request = ++itemRequest;
+    const isCurrent = () => intent === detailIntent && request === itemRequest &&
+      (!detailOpen.value || detail.value?.groupCode === targetGroupCode);
+    try {
+      const result = await getList<CodeItemRow>("/api/code/items", { config: { params: { groupCode: targetGroupCode } }, failureMessage: t("admin.code.item.list.load.failure") });
+      if (isCurrent()) items.value = result;
+    } catch (error) {
+      if (isCurrent()) throw error;
     }
-    items.value = await getList<CodeItemRow>("/api/code/items", { config: { params: { groupCode: targetGroupCode } }, failureMessage: t("admin.code.item.list.load.failure") });
   }
 
   async function openItemCreate() {
@@ -400,17 +417,19 @@ export const useCodeAdminStore = defineStore("codeAdmin", () => {
   }
 
   async function saveItemSortOrders() {
-    if (!detail.value?.groupCode) return "";
+    const groupCode = detail.value?.groupCode;
+    if (!groupCode || detailLoading.value) return "";
+    const intent = detailIntent;
     itemSortSaving.value = true;
     try {
       const sortOrders = items.value.map((item, idx) => ({
         id: item.id,
-        groupCode: detail.value?.groupCode,
+        groupCode,
         sortOrder: idx + 1,
       }));
       const res = await apiPut("/api/code/items/sort-orders", { sortOrders });
       const message = unwrapOk(res, t("admin.code.item.order.failure")) || t("common.result.sort-order-saved");
-      await fetchItems(detail.value.groupCode);
+      if (intent === detailIntent) await fetchItems(groupCode);
       return message;
     } finally {
       itemSortSaving.value = false;

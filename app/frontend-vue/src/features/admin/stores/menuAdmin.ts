@@ -174,15 +174,19 @@ export const useMenuAdminStore = defineStore("menuAdmin", () => {
 
   const isEdit = computed(() => form.value.id != null);
 
+  let treeRequest = 0;
+
   async function fetchTree() {
+    const request = ++treeRequest;
     loading.value = true;
     error.value = "";
     try {
-      rows.value = await getList<MenuNode>("/api/menu/menu-main-list", { failureMessage: t("admin.menu.list.load.failure") });
+      const tree = await getList<MenuNode>("/api/menu/menu-main-list", { failureMessage: t("admin.menu.list.load.failure") });
+      if (request === treeRequest) rows.value = tree;
     } catch (e) {
-      error.value = e instanceof Error ? e.message : t("admin.menu.list.load.failure");
+      if (request === treeRequest) error.value = e instanceof Error ? e.message : t("admin.menu.list.load.failure");
     } finally {
-      loading.value = false;
+      if (request === treeRequest) loading.value = false;
     }
   }
 
@@ -270,7 +274,9 @@ export const useMenuAdminStore = defineStore("menuAdmin", () => {
   }
 
   async function reorderMainWithinGroup(targetMode: MenuTargetMode, sourceIndex: number, targetIndex: number) {
-    const groupRows = rows.value.filter((row) => getMenuTargetMode(row) === targetMode);
+    if (sortSaving.value || loading.value) return "";
+    const previousRows = rows.value;
+    const groupRows = previousRows.filter((row) => getMenuTargetMode(row) === targetMode);
     if (sourceIndex === targetIndex) return "";
     if (sourceIndex < 0 || sourceIndex >= groupRows.length) return "";
     if (targetIndex < 0 || targetIndex >= groupRows.length) return "";
@@ -281,27 +287,15 @@ export const useMenuAdminStore = defineStore("menuAdmin", () => {
 
     const groupQueue = [...nextGroupRows];
     rows.value = rows.value.map((row) => (getMenuTargetMode(row) === targetMode ? groupQueue.shift() ?? row : row));
-    return saveMainSortOrders();
-  }
-
-  async function saveMainSortOrders() {
-    sortSaving.value = true;
-    try {
-      const sortOrders = rows.value.map((row, idx) => ({
-        id: row.id,
-        parentMenuId: row.parentMenuId ?? null,
-        sortOrder: idx,
-      }));
-      const res = await apiPut("/api/menus/sort-orders", { sortOrders });
-      const message = unwrapOk(res, t("admin.menu.main-order.failure")) || t("common.result.sort-order-saved");
-      await fetchTree();
-      return message;
-    } finally {
-      sortSaving.value = false;
-    }
+    const optimisticRows = rows.value;
+    return saveSortOrders(optimisticRows, "admin.menu.main-order.failure", () => {
+      if (rows.value === optimisticRows) rows.value = previousRows;
+    });
   }
 
   async function reorderSub(parent: MenuNode, sourceIndex: number, targetIndex: number) {
+    if (sortSaving.value || loading.value) return "";
+    const tree = rows.value;
     const children = parent.subMenuList ?? [];
     if (sourceIndex === targetIndex) return "";
     if (sourceIndex < 0 || sourceIndex >= children.length) return "";
@@ -310,10 +304,13 @@ export const useMenuAdminStore = defineStore("menuAdmin", () => {
     const [moved] = nextChildren.splice(sourceIndex, 1);
     nextChildren.splice(targetIndex, 0, moved);
     parent.subMenuList = nextChildren;
-    return saveSubSortOrders(nextChildren);
+    const optimisticChildren = parent.subMenuList;
+    return saveSortOrders(nextChildren, "admin.menu.submenu-order.failure", () => {
+      if (rows.value === tree && parent.subMenuList === optimisticChildren) parent.subMenuList = children;
+    });
   }
 
-  async function saveSubSortOrders(siblings: MenuNode[]) {
+  async function saveSortOrders(siblings: MenuNode[], failureKey: string, restore: () => void) {
     sortSaving.value = true;
     try {
       const sortOrders = siblings.map((row, idx) => ({
@@ -321,8 +318,14 @@ export const useMenuAdminStore = defineStore("menuAdmin", () => {
         parentMenuId: row.parentMenuId ?? null,
         sortOrder: idx,
       }));
-      const res = await apiPut("/api/menus/sort-orders", { sortOrders });
-      const message = unwrapOk(res, t("admin.menu.submenu-order.failure")) || t("common.result.sort-order-saved");
+      let message: string;
+      try {
+        const res = await apiPut("/api/menus/sort-orders", { sortOrders });
+        message = unwrapOk(res, t(failureKey)) || t("common.result.sort-order-saved");
+      } catch (error) {
+        restore();
+        throw error;
+      }
       await fetchTree();
       return message;
     } finally {

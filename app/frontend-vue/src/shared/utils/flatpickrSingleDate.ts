@@ -9,6 +9,8 @@ export interface SingleDatePickerOptions {
   onValue: (dateStr: string) => void;
   /** 필요한 경우에만 flatpickr 캘린더 부모를 지정한다. 모달 입력은 기본 body append가 위치 계산에 안전하다. */
   appendTo?: HTMLElement;
+  /** 중첩 모달에서는 입력 바로 아래에 달력을 배치해 스크롤·모달 좌표계를 유지한다. */
+  static?: boolean;
 }
 
 /**
@@ -26,6 +28,7 @@ export function bindSingleDatePicker(
     allowInput: true,
     disableMobile: false,
     appendTo: options.appendTo,
+    static: options.static ?? false,
     onChange: (_selectedDates, dateStr) => {
       options.onValue(dateStr);
     },

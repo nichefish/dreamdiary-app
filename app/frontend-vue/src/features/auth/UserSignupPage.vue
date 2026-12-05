@@ -431,7 +431,7 @@ async function submit(): Promise<void> {
     void swalAlert(errMsg);
     return;
   }
-  if (!confirm(t("user.signup.confirm"))) return;
+  if (!await swalConfirm(t("user.signup.confirm"))) return;
 
   const fd = new FormData();
   fd.append("username", form.username.trim().toLowerCase());
@@ -477,9 +477,9 @@ async function submit(): Promise<void> {
 }
 
 /** 로그인 화면으로 돌아간다 (변경 내용 경고 포함). */
-function goBack(): void {
-  if (confirm(t("user.signup.return.confirm"))) {
-    void router.push("/sign-in");
+async function goBack(): Promise<void> {
+  if (await swalConfirm(t("user.signup.return.confirm"))) {
+    await router.push("/sign-in");
   }
 }
 </script>

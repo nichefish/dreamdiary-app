@@ -1,11 +1,12 @@
 package io.nicheblog.dreamdiary.global.config;
 
 import com.p6spy.engine.spy.P6DataSource;
-import com.zaxxer.hikari.HikariDataSource;
 import io.nicheblog.dreamdiary.global.intrfc.repository.impl.BaseRepositoryImpl;
+import io.nicheblog.dreamdiary.infrastructure.search.journal.JournalSearchOutboxIntegrator;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.hibernate.SessionFactory;
 import org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy;
+import org.hibernate.jpa.boot.spi.IntegratorProvider;
 import org.jetbrains.annotations.NotNull;
 import org.mybatis.spring.SqlSessionFactoryBean;
 import org.mybatis.spring.SqlSessionTemplate;
@@ -13,14 +14,13 @@ import org.mybatis.spring.annotation.MapperScan;
 import org.mybatis.spring.boot.autoconfigure.SpringBootVFS;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.orm.jpa.JpaProperties;
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.jdbc.DataSourceBuilder;
 import org.springframework.boot.orm.jpa.hibernate.SpringImplicitNamingStrategy;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.EnvironmentAware;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.orm.jpa.JpaTransactionManager;
@@ -32,6 +32,7 @@ import javax.annotation.Resource;
 import javax.persistence.EntityManagerFactory;
 import javax.sql.DataSource;
 import java.util.HashMap;
+import java.util.List;
 
 /**
  * DataSourceConfig
@@ -43,6 +44,7 @@ import java.util.HashMap;
  * @author nichefish
  */
 @Configuration
+@Import(PrimaryDataSourceConfig.class)
 @EnableJpaRepositories(
         basePackages = { "io.nicheblog.dreamdiary" },
         repositoryBaseClass = BaseRepositoryImpl.class
@@ -56,19 +58,6 @@ public class DataSourceConfig
 
     @Resource
     private Environment env;
-
-    /**
-     * 빈 등록 :: dataSource
-     * `@ConfigurationProperties`룰 통해 application.yml 속성을 자동 매핑한다.
-     *
-     * @return {@link DataSource} -- DataSource 객체
-     */
-    @Bean(name = "primaryOriginalDataSource")
-    @Primary
-    @ConfigurationProperties(prefix = "spring.datasource.primary")    // application.properties에서 사용한 이름
-    public DataSource dataSource() {
-        return DataSourceBuilder.create().type(HikariDataSource.class).build();
-    }
 
     /**
      * 빈 등록 :: P6Spy를 적용한 DataSource 생성
@@ -109,6 +98,8 @@ public class DataSourceConfig
         properties.put("hibernate.physical_naming_strategy", CamelCaseToUnderscoresNamingStrategy.class.getName()); // 네이밍
         properties.put("hibernate.implicit_naming_strategy", SpringImplicitNamingStrategy.class.getName()); // 네이밍
         properties.put("hibernate.enable_lazy_load_no_trans", "true");
+        // 원본 flush와 동일 연결에 검색 outbox를 기록해 cascade·이력 복원도 원자적으로 관측한다.
+        properties.put("hibernate.integrator_provider", (IntegratorProvider) () -> List.of(new JournalSearchOutboxIntegrator()));
         em.setJpaPropertyMap(properties);
         em.afterPropertiesSet();
 

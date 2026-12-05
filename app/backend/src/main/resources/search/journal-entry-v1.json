@@ -1,0 +1,28 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "analysis": {
+      "analyzer": {
+        "korean": {
+          "type": "custom",
+          "tokenizer": "nori_tokenizer",
+          "filter": ["lowercase", "nori_part_of_speech"]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "_meta": { "contract": "dreamdiary-journal-entry-v1", "initialized": false },
+    "dynamic": "strict",
+    "properties": {
+      "entryId": { "type": "integer" },
+      "owner": { "type": "keyword" },
+      "contentType": { "type": "keyword" },
+      "title": { "type": "text", "analyzer": "korean" },
+      "content": { "type": "text", "analyzer": "korean" },
+      "reflectionContents": { "type": "text", "analyzer": "korean" },
+      "deleted": { "type": "boolean" }
+    }
+  }
+}

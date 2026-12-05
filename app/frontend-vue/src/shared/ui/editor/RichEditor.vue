@@ -7,6 +7,7 @@
     :is="editorRuntime"
     v-else-if="editorRuntime"
     :model-value="modelValue"
+    :upload-session="uploadSession"
     :height="height"
     :placeholder="placeholder"
     :enable-templates="enableTemplates"
@@ -25,6 +26,8 @@ import {
 interface Props {
   /** 에디터 콘텐츠 (v-model). undefined 는 빈 문자열로 정규화. */
   modelValue?: string;
+  /** 현재 초안의 식별자. 작성 내용이 바뀌어도 유지하고 다른 초안을 열 때 교체한다. */
+  uploadSession?: object | number;
   /** 에디터 높이 (px). 기본값 540. */
   height?: number;
   placeholder?: string;

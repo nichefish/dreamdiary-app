@@ -4,7 +4,7 @@ import { apiGet, apiPost, apiDelete, assertOk } from "@/shared/api/client";
 import type { RoleRow } from "@/features/admin/stores/adminPage";
 import { assertAuthenticatedBeforeModal } from "@/shared/auth/sessionPing";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
-import { swalAlert, swalFire } from "@/shared/utils/swal";
+import { swalAlert, swalFire, swalConfirm, swalAjaxResult } from "@/shared/utils/swal";
 
 export interface UserRoleRow {
   roleKey: string;
@@ -281,6 +281,8 @@ export const useUserAdminStore = defineStore("userAdmin", () => {
   const detailOpen = ref(false);
   const detailLoading = ref(false);
   const detail = ref<UserRow | null>(null);
+  /** 해제 확인부터 결과 안내·서버 상태 갱신까지 중복 실행을 막는다. */
+  const unlocking = ref(false);
 
   const formOpen = ref(false);
   const saving = ref(false);
@@ -351,40 +353,64 @@ export const useUserAdminStore = defineStore("userAdmin", () => {
     await fetchUsers(0);
   }
 
+  let detailIntent = 0;
+
   async function openDetail(id: number) {
-    if (!await assertAuthenticatedBeforeModal()) return;
-    detailOpen.value = true;
+    const intent = ++detailIntent;
     detailLoading.value = true;
     try {
+      if (!await assertAuthenticatedBeforeModal() || intent !== detailIntent) return;
+      detailOpen.value = true;
+      detail.value = null;
       const res = await apiGet<UserRow>(`/api/users/${id}`);
+      if (intent !== detailIntent) return;
       assertOk(res, t("user.admin.detail.load.failure"));
       detail.value = res.rsltObj ?? null;
+    } catch (error) {
+      if (intent === detailIntent) throw error;
     } finally {
-      detailLoading.value = false;
+      if (intent === detailIntent) detailLoading.value = false;
     }
   }
 
   function closeDetail() {
+    detailIntent++;
+    detailLoading.value = false;
     detailOpen.value = false;
     detail.value = null;
   }
 
+  /** 등록·수정 의도는 인증을 기다리기 전에 이전 폼 조회를 무효화한다. */
+  let formOpenIntent = 0;
+
   async function openCreate() {
-    if (!await assertAuthenticatedBeforeModal()) return;
-    form.value = emptyForm();
-    formOpen.value = true;
+    const intent = ++formOpenIntent;
+    try {
+      if (!await assertAuthenticatedBeforeModal() || intent !== formOpenIntent) return;
+      form.value = emptyForm();
+      formOpen.value = true;
+    } catch (error) {
+      if (intent === formOpenIntent) throw error;
+    }
   }
 
   async function openEdit(id: number) {
-    if (!await assertAuthenticatedBeforeModal()) return;
-    saving.value = false;
-    const res = await apiGet<UserRow>(`/api/users/${id}`);
-    assertOk(res, t("user.admin.detail.load.failure"));
-    form.value = normalizeForm(res.rsltObj ?? {});
-    formOpen.value = true;
+    const intent = ++formOpenIntent;
+    try {
+      if (!await assertAuthenticatedBeforeModal() || intent !== formOpenIntent) return;
+      saving.value = false;
+      const res = await apiGet<UserRow>(`/api/users/${id}`);
+      if (intent !== formOpenIntent) return;
+      assertOk(res, t("user.admin.detail.load.failure"));
+      form.value = normalizeForm(res.rsltObj ?? {});
+      formOpen.value = true;
+    } catch (error) {
+      if (intent === formOpenIntent) throw error;
+    }
   }
 
   function closeForm() {
+    formOpenIntent += 1;
     formOpen.value = false;
     form.value = emptyForm();
   }
@@ -418,6 +444,34 @@ export const useUserAdminStore = defineStore("userAdmin", () => {
     const res = await apiPost(`/api/users/${id}/password-reset`);
     assertOk(res, t("user.admin.reset-password.failure"));
     return res.message ?? t("user.admin.reset-password.success");
+  }
+
+  /** 관리자 확인 후 잠금을 해제하고 현재 목록과 같은 계정의 열린 상세를 갱신한다. */
+  async function unlockUser(id: number): Promise<void> {
+    if (unlocking.value) return;
+    unlocking.value = true;
+    try {
+      const username = detail.value?.id === id ? detail.value.username : String(id);
+      if (!await swalConfirm(t("user.admin.unlock.confirm").replace("{username}", username), { action: "modify" })) return;
+      const res = await apiPost(`/api/users/${id}/unlock`);
+      await swalAjaxResult({
+        rslt: res.rslt,
+        message: res.message,
+        successFallback: t("user.admin.unlock.success"),
+        failureFallback: t("user.admin.unlock.failure"),
+      });
+      if (!res.rslt) return;
+      await fetchUsers(currentPage.value);
+      if (detailOpen.value && detail.value?.id === id) {
+        const currentDetail = detail.value;
+        const refreshed = await apiGet<UserRow>(`/api/users/${id}`);
+        assertOk(refreshed, t("user.admin.detail.load.failure"));
+        /** 해제 후 조회를 기다리는 사이 닫거나 교체한 상세는 이전 응답으로 덮어쓰지 않는다. */
+        if (detailOpen.value && detail.value === currentDetail) detail.value = refreshed.rsltObj ?? null;
+      }
+    } finally {
+      unlocking.value = false;
+    }
   }
 
   /**
@@ -465,6 +519,7 @@ export const useUserAdminStore = defineStore("userAdmin", () => {
     detailOpen,
     detailLoading,
     detail,
+    unlocking,
     formOpen,
     saving,
     form,
@@ -480,6 +535,7 @@ export const useUserAdminStore = defineStore("userAdmin", () => {
     closeForm,
     submit,
     passwordReset,
+    unlockUser,
     deleteUser,
     usernameDuplicateCheck,
     emailDuplicateCheck,

@@ -140,6 +140,7 @@ export function SignInPage() {
 
   const submitPasswordChange = async () => {
     if (!validatePasswordChangeForm()) return;
+    if (!await swalConfirm("비밀번호를 변경하시겠습니까?", { action: "modify" })) return;
     setIsPasswordChanging(true);
     try {
       const fd = new FormData();

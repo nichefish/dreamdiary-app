@@ -1,5 +1,7 @@
 package io.nicheblog.dreamdiary.feature.chat.service;
 
+import static io.nicheblog.dreamdiary.feature.ai.response.InternalRecordCitationCleaner.stripInternalRecordCitations;
+
 import io.nicheblog.dreamdiary.feature.ai.client.OllamaClient;
 import io.nicheblog.dreamdiary.feature.ai.guard.ResponseGuardService;
 import io.nicheblog.dreamdiary.feature.ai.prompt.IntentPromptResolver;
@@ -7,6 +9,8 @@ import io.nicheblog.dreamdiary.feature.ai.prompt.SystemPromptBuilder;
 import io.nicheblog.dreamdiary.feature.ai.person.PersonFocus;
 import io.nicheblog.dreamdiary.feature.ai.person.PersonQueryClassifier;
 import io.nicheblog.dreamdiary.feature.ai.person.PersonSynthesisHybridService;
+import io.nicheblog.dreamdiary.feature.ai.person.PersonSynthesisResponseBuilder;
+import io.nicheblog.dreamdiary.feature.ai.person.PersonSynthesisPromptBuilder;
 import io.nicheblog.dreamdiary.feature.ai.person.PersonSynthesisResult;
 import io.nicheblog.dreamdiary.feature.ai.model.AiChatMessage;
 import io.nicheblog.dreamdiary.feature.chat.entity.ChatSessionEntity;
@@ -64,6 +68,8 @@ public class ChatOrchestrator {
     private final OllamaClient ollamaClient;
     private final RagContextService ragContextService;
     private final PersonSynthesisHybridService personSynthesisHybridService;
+    private final PersonSynthesisResponseBuilder personSynthesisResponseBuilder;
+    private final PersonSynthesisPromptBuilder personSynthesisPromptBuilder;
     private final ResponseGuardService responseGuardService;
     private final SystemPromptBuilder systemPromptBuilder;
     private final IntentPromptResolver intentPromptResolver;
@@ -586,7 +592,7 @@ public class ChatOrchestrator {
         final List<RagSearchResult> results = ragContext == null || ragContext.results() == null
                 ? List.of()
                 : ragContext.results();
-        return personSynthesisHybridService.buildPersonMeaningRetryPrompt(
+        return personSynthesisPromptBuilder.buildPersonMeaningRetryPrompt(
                 personFocus, results, queryText, guardDetail
         );
     }
@@ -607,9 +613,9 @@ public class ChatOrchestrator {
      */
     private String buildPersonMeaningDeterministicFallback(final RagContext ragContext) {
         if (ragContext == null) {
-            return personSynthesisHybridService.buildPersonMeaningDeterministicFallback(null, List.of());
+            return personSynthesisResponseBuilder.buildPersonMeaningDeterministicFallback(null, List.of());
         }
-        return personSynthesisHybridService.buildPersonMeaningDeterministicFallback(
+        return personSynthesisResponseBuilder.buildPersonMeaningDeterministicFallback(
                 ragContext.personFocus(),
                 ragContext.results() == null ? List.of() : ragContext.results()
         );
@@ -620,9 +626,9 @@ public class ChatOrchestrator {
      */
     private String buildPersonAppearanceDeterministicFallback(final RagContext ragContext) {
         if (ragContext == null) {
-            return personSynthesisHybridService.buildPersonAppearanceDeterministicFallback(null, List.of());
+            return personSynthesisResponseBuilder.buildPersonAppearanceDeterministicFallback(null, List.of());
         }
-        return personSynthesisHybridService.buildPersonAppearanceDeterministicFallback(
+        return personSynthesisResponseBuilder.buildPersonAppearanceDeterministicFallback(
                 ragContext.personFocus(),
                 ragContext.results() == null ? List.of() : ragContext.results()
         );
@@ -643,18 +649,7 @@ public class ChatOrchestrator {
         return chatMsg("chat.ai.language-fallback.lookup-retry");
     }
 
-    /**
-     * AI 응답에서 RAG 내부 기록 인덱스([1], [2] 등) 인용을 제거합니다. 마크다운 기호는 보존하며 클라이언트에서 HTML로 렌더합니다.
-     */
-    private String stripInternalRecordCitations(final String text) {
-        if (text == null) return null;
-        return text
-                .replaceAll("\\[(\\d{1,2})\\]\\s*기록", "기록")
-                .replaceAll("\\[(\\d{1,2})\\]", "")
-                .replaceAll(" {2,}", " ")
-                .replaceAll(" (?=[.,!?])", "")
-                .trim();
-    }
+
 
     /**
      * LLM 경로에서 최종 본문과 responseMode를 함께 반환합니다.

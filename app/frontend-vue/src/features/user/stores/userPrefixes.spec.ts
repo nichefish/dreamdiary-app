@@ -82,7 +82,7 @@ describe("userPrefixes store 개인 목록 분리", () => {
   });
 
   it("등록과 활성 상태 변경도 현재 콘텐츠 타입을 유지해 재조회한다", async () => {
-    mockedPost.mockResolvedValue({ data: { rsltObj: { id: 21 } } });
+    mockedPost.mockResolvedValue({ data: { rslt: true, rsltObj: { id: 21 } } });
     mockedPatch.mockResolvedValue({ data: { rslt: true } });
     mockedGet.mockResolvedValue({ data: { rslt: true, rsltList: [] } });
     const store = useUserPrefixesStore();
@@ -106,19 +106,16 @@ describe("userPrefixes store 개인 목록 분리", () => {
       null,
       { params: { contentType: "JOURNAL_NOTE", active: false } },
     );
-    expect(mockedGet).toHaveBeenNthCalledWith(1, "/api/my/prefixes", {
-      params: { contentType: "JOURNAL_NOTE" },
-    });
-    expect(mockedGet).toHaveBeenNthCalledWith(2, "/api/my/prefixes", {
+    expect(mockedGet).toHaveBeenCalledTimes(1);
+    expect(mockedGet).toHaveBeenCalledWith("/api/my/prefixes", {
       params: { contentType: "JOURNAL_NOTE" },
     });
   });
 
   it("관리 수정 성공 시 해당 콘텐츠 타입의 소비자 선택지 캐시만 무효화한다", async () => {
-    mockedPut.mockResolvedValue({ data: { rsltObj: { id: 31 } } });
+    mockedPut.mockResolvedValue({ data: { rslt: true, rsltObj: { id: 31 } } });
     mockedGet
       .mockResolvedValueOnce({ data: { rslt: true, rsltList: [{ id: 31, name: "기존 말머리", activeYn: "Y" }] } })
-      .mockResolvedValueOnce({ data: { rslt: true, rsltList: [{ id: 31, name: "수정된 말머리", activeYn: "Y" }] } })
       .mockResolvedValueOnce({ data: { rslt: true, rsltList: [{ id: 31, name: "수정된 말머리", activeYn: "Y" }] } });
     const optionStore = usePersonalPrefixOptionsStore();
     const managementStore = useUserPrefixesStore();
@@ -134,11 +131,43 @@ describe("userPrefixes store 개인 목록 분리", () => {
     expect(optionStore.optionsFor("JOURNAL_THREAD")).toEqual([]);
     await optionStore.fetchOptions("JOURNAL_THREAD");
 
-    expect(mockedGet).toHaveBeenNthCalledWith(3, "/api/my/prefixes/options", {
+    expect(mockedGet).toHaveBeenNthCalledWith(2, "/api/my/prefixes/options", {
       params: { contentType: "JOURNAL_THREAD" },
     });
     expect(optionStore.optionsFor("JOURNAL_THREAD")).toEqual([
       { id: 31, name: "수정된 말머리", activeYn: "Y" },
     ]);
+  });
+});
+
+describe("activation completion is owned by the original prefix view", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.mocked(axios.get).mockReset();
+    vi.mocked(axios.patch).mockReset();
+  });
+
+  it.each(["PROSPECTIVE_KEEP", "JOURNAL_THREAD"])("does not reload a closed view when the next view is %s", async (newType) => {
+    const originalType = "JOURNAL_THREAD";
+    const store = useUserPrefixesStore();
+    const cache = usePersonalPrefixOptionsStore();
+    const invalidate = vi.spyOn(cache, "invalidate");
+    let finish!: (value: { data: { rslt: boolean } }) => void;
+    const patch = new Promise<{ data: { rslt: boolean } }>((done) => { finish = done; });
+    vi.mocked(axios.patch).mockReturnValueOnce(patch);
+    vi.mocked(axios.get).mockResolvedValueOnce({ data: { rslt: true, rsltList: [{ id: 21, name: "old fixture" }] } })
+      .mockResolvedValueOnce({ data: { rslt: true, rsltList: [{ id: 31, name: "new fixture" }] } })
+      .mockResolvedValueOnce({ data: { rslt: true, rsltList: [{ id: 21, name: "stale reload" }] } });
+    await store.fetchPrefixes(originalType);
+    const change = store.setPrefixActive(originalType, 21, false);
+    store.clearPrefixes();
+    await store.fetchPrefixes(newType);
+    finish({ data: { rslt: true } });
+    await change;
+    expect(invalidate).toHaveBeenCalledWith(originalType);
+    expect(axios.patch).toHaveBeenCalledWith("/api/my/prefixes/21/active", null, { params: { contentType: originalType, active: false } });
+    expect(axios.get).toHaveBeenCalledTimes(2);
+    expect(store.prefixes.map((prefix) => prefix.name)).toEqual(["new fixture"]);
+    invalidate.mockRestore();
   });
 });

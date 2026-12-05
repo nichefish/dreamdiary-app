@@ -99,32 +99,50 @@ export function createJournalModalDay(deps: JournalModalDayDeps) {
   const dayDetailLoading = ref(false);
   /** 상세 모달 데이터 */
   const dayDetailData = ref<JournalDayDto | null>(null);
+  /** 가장 최근 열기·닫기가 인증 및 상세 조회 결과를 소유한다. */
+  let dayDetailSequence = 0;
 
   /**
    * 일자 상세 모달을 연다. API에서 상세 데이터를 조회한다.
    * @param id - 저널 일자 ID
    */
   async function openDayDetail(id: number) {
-    if (!await assertAuthenticatedBeforeModal()) return;
+    const sequence = ++dayDetailSequence;
+    let authenticated: boolean;
+    try {
+      authenticated = await assertAuthenticatedBeforeModal();
+    } catch (e: unknown) {
+      if (sequence !== dayDetailSequence) return;
+      dayDetailLoading.value = false;
+      throw e;
+    }
+    if (sequence !== dayDetailSequence) return;
+    if (!authenticated) {
+      dayDetailLoading.value = false;
+      return;
+    }
     dayDetailData.value = null;
     dayDetailOpen.value = true;
     dayDetailLoading.value = true;
     try {
       const res = await axios.get(`/api/journal/day/${id}`);
-      dayDetailData.value = res.data?.rsltObj ?? null;
+      if (sequence === dayDetailSequence) dayDetailData.value = res.data?.rsltObj ?? null;
     } catch (e: unknown) {
+      if (sequence !== dayDetailSequence) return;
       console.error("[journalModal] openDayDetail failed", { id }, e);
       dayDetailData.value = null;
       dayDetailOpen.value = false;
       void swalRequestError(e, t("journal.day.detail.load.failure"));
     } finally {
-      dayDetailLoading.value = false;
+      if (sequence === dayDetailSequence) dayDetailLoading.value = false;
     }
   }
 
-  /** 일자 상세 모달을 닫는다. */
+  /** 일자 상세 모달을 닫고 진행 중인 인증·상세 조회 결과를 폐기한다. */
   function closeDayDetail() {
+    ++dayDetailSequence;
     dayDetailOpen.value = false;
+    dayDetailLoading.value = false;
   }
 
   // ---- 일자 필터 모달 (메타/태그 다중 AND 검색) ----

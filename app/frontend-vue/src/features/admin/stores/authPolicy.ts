@@ -34,17 +34,20 @@ export const useAuthPolicyStore = defineStore("authPolicy", () => {
   const policy = ref<AuthPolicy>({ ...EMPTY_POLICY });
   const loading = ref(false);
   const saving = ref(false);
+  let policyLoadSequence = 0;
 
-  async function fetchPolicy() {
+  /** 현재 싱글톤 정책의 확인된 조회만 편집의 기준으로 반환한다. */
+  async function fetchPolicy(): Promise<AuthPolicy | null> {
+    const sequence = ++policyLoadSequence;
     loading.value = true;
     try {
       const res = await axios.get("/api/auth/policy");
-      policy.value = {
-        ...EMPTY_POLICY,
-        ...(res.data?.rsltObj ?? {}),
-      };
+      const loaded = res.data?.rsltObj;
+      if (sequence !== policyLoadSequence || res.data?.rslt !== true || loaded?.id == null) return null;
+      policy.value = { ...EMPTY_POLICY, ...loaded };
+      return policy.value;
     } finally {
-      loading.value = false;
+      if (sequence === policyLoadSequence) loading.value = false;
     }
   }
 

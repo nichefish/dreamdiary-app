@@ -14,7 +14,12 @@
           <span class="badge badge-light-primary">{{ userMenuRows.length }}</span>
         </div>
 
-        <div v-if="store.error" class="alert alert-warning py-2">{{ store.error }}</div>
+        <div v-if="store.error" class="alert alert-warning py-2">
+          {{ store.error }}
+          <button type="button" class="btn btn-sm btn-light ms-2" :disabled="store.loading" @click="store.fetchTree">
+            {{ t('admin.menu.list.retry') }}
+          </button>
+        </div>
         <div v-if="store.loading" class="menu-admin-loading">
           <span class="spinner-border spinner-border-sm me-2"></span>
           {{ t('common.loading') }}
@@ -370,6 +375,7 @@ async function submit() {
     return;
   }
   try {
+    if (store.form.id != null && !await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
     await store.submit();
   } catch (e) {
     void swalAlert(e instanceof Error ? e.message : t("menu.save.failure"));
@@ -400,7 +406,7 @@ async function toggleUse(row: MenuNode) {
 }
 
 async function deleteMenu(row: MenuNode) {
-  if (!await swalConfirm(t("menu.delete.confirm").replace("{menuName}", row.menuName ?? t("menu.default-name")))) return;
+  if (!await swalConfirm(t("menu.delete.confirm").replace("{menuName}", row.menuName ?? t("menu.default-name")), { action: "delete" })) return;
   try {
     await store.deleteMenu(row.id);
   } catch (e) {

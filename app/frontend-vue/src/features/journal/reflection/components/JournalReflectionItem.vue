@@ -259,7 +259,7 @@
                       :name="'refl-lc-' + reflection.id"
                       :value="lc.key"
                       :checked="lcKey === lc.key"
-                      @click="setLifecycle(lc.key)"
+                      @click.prevent="setLifecycle(lc.key)"
                     />
                     <span class="form-check-label fs-7" :class="lcKey === lc.key ? lc.activeClass : 'text-muted'">{{ lc.label }}</span>
                   </label>
@@ -281,8 +281,10 @@
                       <input
                         class="form-check-input w-30px h-20px cursor-pointer"
                         type="checkbox"
+                        :value="st.key"
                         :checked="hasState(st.key)"
-                        @click="toggleState(st.key)"
+                        :disabled="st.key === 'EXPANDED' && isResolved"
+                        @click.prevent="toggleState(st.key)"
                       />
                       <span class="form-check-label fs-7" :class="hasState(st.key) ? st.activeClass : 'text-muted'">{{ st.label }}</span>
                     </label>
@@ -310,18 +312,20 @@
 
 <script setup lang="ts">
 import { swalConfirm, swalAlert, swalRequestError, swalFire, swalAjaxResult } from "@/shared/utils/swal";
+import { showManualCopy, tryWriteClipboard } from "@/features/journal/utils/manualClipboardCopy";
 import Swal from "sweetalert2/dist/sweetalert2.js";
 import { ref, computed, onBeforeUnmount, watch } from "vue";
 import { useRoute } from "vue-router";
 import axios from "axios";
 import type { JournalEntryDto } from "@/features/journal/stores/journal";
 import { getWeekDayStr } from "@/features/journal/utils/journalDate";
-import { htmlToPlainText } from "@/features/journal/utils/htmlToPlainText";
+import { htmlToPlainText } from "@/shared/utils/htmlToPlainText";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { isPrimaryContentTargetedReflection } from "@/features/journal/utils/journalReflectionThread";
 import { useJournalModalStore } from "@/features/journal/stores/journalModal";
 import { useAuthStore } from "@/shared/auth/stores/auth";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { useCommentModalStore } from "@/features/attachable/stores/commentModal";
+import { useHistoryModalStore } from "@/features/attachable/stores/historyModal";
 import {
   useJournalThreadMembershipStore,
   type ThreadOption,
@@ -341,9 +345,9 @@ import { openJournalEntryViewPopup } from "@/features/journal/utils/journalEntry
  * target 엔트리 본문과 태그 사이에 슬림 임베드되는 Reflection 한 건.
  * 헤더·제목 없이 본문·댓글만 흐르게 표시해 target 엔트리와 하나의 글처럼 이어지게 하고,
  * 우측 액션(댓글·복사·⋯)은 엔트리 액션과 같은 오른쪽 열에 정렬한다(`.journal-reflection-embed__actions`).
- * same-chapter dedup 으로 1급 행이 숨겨지므로 수정·삭제·이력·라이프사이클·상태(중요/참조)는
+ * same-chapter dedup 으로 1급 행이 숨겨지므로 수정·삭제·이력·라이프사이클·상태(접기/펼침 고정/중요/참조)는
  * 이 임베드 컨텍스트 메뉴에서 수행한다. ⋯ 메뉴의 「전체 (( ))」는 저장 본문 각 `<p>`/`<li>`에 Markdown `((...))` 마커를 멱등적으로 씌운다. Reflection→Reflection 중첩 등록 메뉴는 두지 않는다(형제·독립이 기본, REFLECTION_ONE_TYPE §3.1). 일기·꿈·노트를 target으로 둔 Reflection은 스레드 소속 추가를 두지 않는다.
- * 접기(COLLAPSED)는 임베드가 본문을 항상 보이므로 메뉴에 두지 않는다.
+ * 상태 메뉴의 접기(COLLAPSED)·펼침 고정(EXPANDED)은 서버에 저장하고, 인라인 토글은 현재 화면에서만 적용한다.
  * Reflection 은 완결축 밖이므로 쓰기 가드는 대상 일자 소유권(`isOwnedBy`)이다. 본문 글자 크기는 일기 엔트리와 같다.
  */
 const props = withDefaults(defineProps<{
@@ -362,7 +366,8 @@ const props = withDefaults(defineProps<{
 const { t } = useLocaleStore();
 const modalStore = useJournalModalStore();
 const authStore = useAuthStore();
-const attachableStore = useAttachableModalStore();
+const historyStore = useHistoryModalStore();
+const commentStore = useCommentModalStore();
 const membershipStore = useJournalThreadMembershipStore();
 const threadStore = useJournalThreadStore();
 const journalStore = useJournalStore();
@@ -383,6 +388,18 @@ const isPending = computed(() => lcKey.value === "PENDING");
 const localCollapsedOverride = ref<boolean | null>(null);
 /** 저널 일자 aside 토글. provide 없는 검색·스레드에서는 항상 false(기존 계약). */
 const reflectionDefaultCollapsed = useJournalReflectionDefaultCollapsed();
+
+/** 저장된 표시 선호가 바뀌면 임시 토글을 지워 서버의 확정 상태를 표시한다. */
+watch([() => hasState("COLLAPSED"), () => hasState("EXPANDED")], () => {
+  localCollapsedOverride.value = null;
+});
+/** 직접 완료·원본 연쇄 완료 모두 현재의 임시 펼침을 접는다. 이후에는 다시 펼쳐 읽을 수 있다. */
+watch(lcKey, (current, previous) => {
+  if (current === "RESOLVED" && previous !== "RESOLVED") {
+    localCollapsedOverride.value = true;
+    console.info("[JournalReflectionItem] 완료 전환으로 Reflection을 접힘", { reflectionId: props.reflection.id });
+  }
+}, { flush: "post" });
 
 /**
  * 부모 엔트리의 forceCollapsed 가 바뀌면 리플렉션의 로컬 오버라이드를 초기화한다.
@@ -421,9 +438,9 @@ watch(
   { immediate: true },
 );
 /**
- * 접힘 우선순위: 로컬 토글 > 엔트리 signal > lifecycle(RESOLVED/PENDING) 자동
- * > 기본 접힘 모드(일자 aside) > 서버 COLLAPSED.
- * signal="expand" 이면 lifecycle·모드 기본 접힘도 무시한다.
+ * 접힘 우선순위: 로컬 토글 > 서버 표시 선호 > 엔트리 signal
+ * > lifecycle(RESOLVED/PENDING) 자동 > 기본 접힘 모드(일자 aside).
+ * signal="expand" 이면 표시 선호가 없는 리플렉션의 lifecycle·모드 기본 접힘을 무시한다.
  * 신규 등록 일회성 접힘은 로컬 토글(true)로 적용되어 signal보다 앞선다.
  */
 const isCollapsed = computed(() => resolveReflectionCollapsed({
@@ -431,6 +448,7 @@ const isCollapsed = computed(() => resolveReflectionCollapsed({
   forceSignal: props.forceCollapsedSignal,
   lifecycleKey: lcKey.value,
   serverCollapsed: hasState("COLLAPSED"),
+  serverExpanded: hasState("EXPANDED"),
   defaultCollapsed: reflectionDefaultCollapsed.value,
 }));
 /** 임베드 자리에서 접힘/펼침만 로컬 토글한다(서버 상태 무변경). */
@@ -447,6 +465,8 @@ const lifecycleOptions = computed(() => [
 ]);
 
 const statusOptions = computed(() => [
+  { key: "COLLAPSED", label: t("common.collapse"), activeClass: "text-primary" },
+  { key: "EXPANDED", label: t("state.expanded"), activeClass: "text-primary" },
   { key: "IMPRTC", label: t("state.important"), activeClass: "text-danger" },
   { key: "REFRNC", label: t("state.reference"), activeClass: "text-warning" },
 ]);
@@ -504,21 +524,21 @@ function openEdit(): void {
 function openCommentRegist(): void {
   if (!guardWrite()) return;
   if (!props.reflection.id) return;
-  attachableStore.openCommentRegist(props.reflection.id, contentType.value);
+  commentStore.openCommentRegist(props.reflection.id, contentType.value);
 }
 
 /** 인라인 댓글 수정 — 기존 CommentRegistModal 수정 모드를 재사용한다. */
 function onEditComment(id: number): void {
   if (!guardWrite()) return;
-  void attachableStore.openCommentModify(id);
+  void commentStore.openCommentModify(id);
 }
 
 /** 인라인 댓글 삭제 — 확인 후 삭제하고 호스트를 재조회한다. */
 async function onDeleteComment(id: number): Promise<void> {
   if (!guardWrite()) return;
-  if (!await swalConfirm(t("comment.delete.confirm"))) return;
+  if (!await swalConfirm(t("comment.delete.confirm"), { action: "delete" })) return;
   try {
-    if (await attachableStore.deleteComment(id)) {
+    if (await commentStore.deleteComment(id)) {
       await swalAlert(t("common.result.deleted"));
       void refreshHost();
     }
@@ -529,7 +549,7 @@ async function onDeleteComment(id: number): Promise<void> {
 
 function openHistory(): void {
   if (!props.reflection.id) return;
-  void attachableStore.openHistory(contentType.value, props.reflection.id, {
+  void historyStore.openHistory(contentType.value, props.reflection.id, {
     writeLocked: !canWrite.value,
   });
 }
@@ -587,10 +607,15 @@ async function toggleThread(option: ThreadOption): Promise<void> {
  * 말머리·제목을 받아 새 스레드를 만들고 이 Reflection 을 소속시킨다.
  * 서브메뉴 말머리 필터가 있으면 생성 폼의 기본값으로 쓴다.
  */
+let createIntent = 0;
 async function startNewThread(): Promise<void> {
   if (!guardWrite()) return;
-  if (!props.reflection.id) return;
+  const entryId = props.reflection.id;
+  if (!entryId) return;
+  const intent = ++createIntent;
+  const isCurrent = () => createIntent === intent && props.reflection.id === entryId;
   await membershipStore.fetchPrefixOptions();
+  if (!isCurrent()) return;
   const defaultPrefix = membershipStore.optionPrefix;
   const prefixOptionsHtml = membershipStore.prefixOptions
     .map((item) => {
@@ -635,14 +660,14 @@ async function startNewThread(): Promise<void> {
       return { title, prefixId: Number.isFinite(prefixId as number) ? prefixId : null };
     },
   });
-  if (!result.isConfirmed || !result.value || typeof result.value !== "object") return;
+  if (!isCurrent() || !result.isConfirmed || !result.value || typeof result.value !== "object") return;
   const created = result.value as { title: string; prefixId: number | null };
-  const entryId = props.reflection.id;
-  const ok = await membershipStore.createThreadAndAdd(created.title, entryId, created.prefixId);
-  if (ok) {
+  const ok = await membershipStore.createThreadAndAdd(created.title, entryId, created.prefixId, isCurrent);
+  if (ok && isCurrent()) {
     if (membershipStore.candidateEntryId === entryId) {
       await membershipStore.fetchThreadOptions(entryId);
     }
+    if (!isCurrent()) return;
     void threadStore.refreshPeriodSummary();
     refreshHost();
   }
@@ -662,7 +687,7 @@ async function deleteReflection(): Promise<void> {
   if (!guardWrite()) return;
   if (!props.reflection.id) return;
   const stdrdDt = props.reflection.stdrdDt;
-  const confirmed = await swalConfirm(t("journal.reflection.delete.confirm"));
+  const confirmed = await swalConfirm(t("journal.reflection.delete.confirm"), { action: "delete" });
   if (!confirmed) return;
   try {
     const res = await axios.delete(`/api/journal/reflection/${props.reflection.id}`);
@@ -687,6 +712,8 @@ async function deleteReflection(): Promise<void> {
 }
 
 
+let wrapNotiIntent = 0;
+
 /**
  * 본문 전체에 Markdown `((...))`(md-text-noti) 를 멱등 적용한다.
  * 변경이 없으면 API 를 호출하지 않는다. 목록에 content 가 없으면 상세를 조회한다.
@@ -694,15 +721,27 @@ async function deleteReflection(): Promise<void> {
  */
 async function wrapEntireNoti(): Promise<void> {
   if (!guardWrite()) return;
-  if (!props.reflection.id) return;
+  const target = props.reflection;
+  const id = target.id;
+  if (!id) return;
+  const request = ++wrapNotiIntent;
+  const isCurrent = () => request === wrapNotiIntent && target === props.reflection && canWrite.value;
+  const { refId, refContentType, title, stdrdDt } = target;
+  const targetType = contentType.value;
 
-  let raw = props.reflection.content ?? "";
+  let raw = target.content ?? "";
   if (!raw.trim()) {
     try {
-      const detail = await axios.get(`/api/journal/reflection/${props.reflection.id}`);
-      raw = detail.data?.obj?.content ?? "";
+      const detail = await axios.get(`/api/journal/reflection/${id}`);
+      if (!isCurrent()) return;
+      const body = detail.data?.rsltObj;
+      if (detail.data?.rslt !== true || !body || String(body.id) !== String(id)) {
+        void swalRequestError(new Error(t("journal.reflection.wrap-noti.failure")));
+        return;
+      }
+      raw = body.content ?? "";
     } catch (e: unknown) {
-      void swalRequestError(e);
+      if (isCurrent()) void swalRequestError(e);
       return;
     }
   }
@@ -717,28 +756,29 @@ async function wrapEntireNoti(): Promise<void> {
     return;
   }
 
-  const confirmed = await swalConfirm(t("journal.reflection.wrap-noti.confirm"));
-  if (!confirmed) return;
+  const confirmed = await swalConfirm(t("journal.reflection.wrap-noti.confirm"), { action: "modify" });
+  if (!confirmed || !isCurrent()) return;
 
   try {
     const formData = new FormData();
-    formData.append("id", String(props.reflection.id));
-    formData.append("contentType", contentType.value);
-    if (props.reflection.refId != null) formData.append("refId", String(props.reflection.refId));
-    if (props.reflection.refContentType) formData.append("refContentType", props.reflection.refContentType);
-    formData.append("title", props.reflection.title ?? "");
+    formData.append("id", String(id));
+    formData.append("contentType", targetType);
+    if (refId != null) formData.append("refId", String(refId));
+    if (refContentType) formData.append("refContentType", refContentType);
+    formData.append("title", title ?? "");
     formData.append("content", html);
 
-    const res = await axios.post(`/api/journal/reflection/${props.reflection.id}`, formData, {
+    const res = await axios.post(`/api/journal/reflection/${id}`, formData, {
       headers: { "Content-Type": "multipart/form-data" },
     });
+    if (!isCurrent()) return;
     if (res.data?.rslt) {
       await swalAjaxResult({
         rslt: true,
         message: res.data?.message,
         successFallback: t("journal.reflection.wrap-noti.done"),
       });
-      refreshHost();
+      if (isCurrent()) void refreshHost(stdrdDt);
     } else {
       void swalAjaxResult({
         rslt: false,
@@ -747,11 +787,15 @@ async function wrapEntireNoti(): Promise<void> {
       });
     }
   } catch (e: unknown) {
-    void swalRequestError(e);
+    if (isCurrent()) void swalRequestError(e);
   }
 }
 
+let copyIntent = 0;
+
 async function copyReflection(): Promise<void> {
+  const intent = ++copyIntent;
+  const target = props.reflection;
   const weekDay = getWeekDayStr(props.reflection.stdrdDt, t);
   const dateLine = weekDay
     ? `${props.reflection.stdrdDt} (${weekDay})`
@@ -759,13 +803,10 @@ async function copyReflection(): Promise<void> {
   /* 복사 계약(interaction-spec.md): 소스는 저작 원문 content. 렌더 파생물 markdownContent 는 마커 소실이라 복사 소스로 쓰지 않는다. */
   const raw = htmlToPlainText(props.reflection.content ?? props.reflection.markdownContent ?? "");
   const text = [dateLine, raw].filter(Boolean).join("\n");
-  try {
-    await navigator.clipboard.writeText(text);
-    void swalFire({ icon: "success", text: t("common.copy.success") });
-  } catch (error: unknown) {
-    console.error("[journal-reflection] clipboard copy failed", error);
-    void swalFire({ icon: "error", text: t("common.copy.failure") });
-  }
+  const copied = await tryWriteClipboard(text);
+  if (intent !== copyIntent || target !== props.reflection) return;
+  if (copied) void swalFire({ icon: "success", text: t("common.copy.success") });
+  else await showManualCopy(text, t);
 }
 
 /** 저장된 리플렉션 한 건을 ID 기반 읽기 전용 새 창으로 연다. */
@@ -776,6 +817,9 @@ function openInNewWindow(): void {
 }
 
 onBeforeUnmount(() => {
+  createIntent++;
+  wrapNotiIntent++;
+  copyIntent++;
   if (threadCandidateSearchTimer) clearTimeout(threadCandidateSearchTimer);
 });
 </script>

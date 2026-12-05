@@ -40,6 +40,7 @@ public interface UserMapstruct
     @Override
     @Named("toDto")
     @Mapping(target = "password", expression = "java(null)")      // Dto로 패스워드 전달하지 않음
+    @Mapping(target = "lockedYn", source = "acntStus.lockedYn")
     @Mapping(target = "emailId", expression = "java(StringUtils.isNotEmpty(entity.getEmail()) ? entity.getEmail().substring(0, entity.getEmail().indexOf('@')) : \"\")")
     @Mapping(target = "emailDomain", expression = "java(StringUtils.isNotEmpty(entity.getEmail()) ? entity.getEmail().substring(entity.getEmail().indexOf('@')+1) : \"\")")
     @Mapping(target = "roleKeyList", expression = "java(CollectionUtils.isEmpty(entity.getUserRoles()) ? java.util.List.of() : entity.getUserRoles().stream().map(UserRoleEntity::getRoleKey).collect(Collectors.toList()))")

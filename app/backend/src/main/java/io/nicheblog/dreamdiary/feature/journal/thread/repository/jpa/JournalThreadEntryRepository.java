@@ -121,14 +121,14 @@ public interface JournalThreadEntryRepository
             "       COUNT(DISTINCT te.entryId) AS entryCount, " +
             "       MIN(day.journalDate) AS firstEntryDate " +
             "FROM JournalThreadEntryEntity te " +
-            "JOIN te.journalThread thread " +
+            "JOIN JournalThreadEntity thread ON thread.id = te.threadId AND thread.deletedAt IS NULL " +
             "LEFT JOIN PrefixContentEntity prefixContent " +
             "  ON prefixContent.refId = te.threadId " +
             " AND prefixContent.refContentType = 'JOURNAL_THREAD' " +
             "LEFT JOIN prefixContent.prefix prefix " +
-            "JOIN te.journalEntry entry " +
-            "JOIN entry.journalChapter chapter " +
-            "JOIN chapter.journalDay day " +
+            "JOIN JournalEntryEntity entry ON entry.id = te.entryId AND entry.deletedAt IS NULL " +
+            "JOIN JournalChapterEntity chapter ON chapter.id = entry.journalChapterId AND chapter.deletedAt IS NULL " +
+            "JOIN JournalDayEntity day ON day.id = chapter.journalDayId AND day.deletedAt IS NULL " +
             "WHERE te.createdBy = :createdBy " +
             "  AND thread.createdBy = :createdBy " +
             "  AND day.weekStartDt = :weekStartDt " +
@@ -156,14 +156,14 @@ public interface JournalThreadEntryRepository
             "       COUNT(DISTINCT te.entryId) AS entryCount, " +
             "       MIN(day.journalDate) AS firstEntryDate " +
             "FROM JournalThreadEntryEntity te " +
-            "JOIN te.journalThread thread " +
+            "JOIN JournalThreadEntity thread ON thread.id = te.threadId AND thread.deletedAt IS NULL " +
             "LEFT JOIN PrefixContentEntity prefixContent " +
             "  ON prefixContent.refId = te.threadId " +
             " AND prefixContent.refContentType = 'JOURNAL_THREAD' " +
             "LEFT JOIN prefixContent.prefix prefix " +
-            "JOIN te.journalEntry entry " +
-            "JOIN entry.journalChapter chapter " +
-            "JOIN chapter.journalDay day " +
+            "JOIN JournalEntryEntity entry ON entry.id = te.entryId AND entry.deletedAt IS NULL " +
+            "JOIN JournalChapterEntity chapter ON chapter.id = entry.journalChapterId AND chapter.deletedAt IS NULL " +
+            "JOIN JournalDayEntity day ON day.id = chapter.journalDayId AND day.deletedAt IS NULL " +
             "WHERE te.createdBy = :createdBy " +
             "  AND thread.createdBy = :createdBy " +
             "  AND day.yy = :yy " +
@@ -195,14 +195,14 @@ public interface JournalThreadEntryRepository
             "       COUNT(DISTINCT te.entryId) AS entryCount, " +
             "       MIN(day.journalDate) AS firstEntryDate " +
             "FROM JournalThreadEntryEntity te " +
-            "JOIN te.journalThread thread " +
+            "JOIN JournalThreadEntity thread ON thread.id = te.threadId AND thread.deletedAt IS NULL " +
             "LEFT JOIN PrefixContentEntity prefixContent " +
             "  ON prefixContent.refId = te.threadId " +
             " AND prefixContent.refContentType = 'JOURNAL_THREAD' " +
             "LEFT JOIN prefixContent.prefix prefix " +
-            "JOIN te.journalEntry entry " +
-            "JOIN entry.journalChapter chapter " +
-            "JOIN chapter.journalDay day " +
+            "JOIN JournalEntryEntity entry ON entry.id = te.entryId AND entry.deletedAt IS NULL " +
+            "JOIN JournalChapterEntity chapter ON chapter.id = entry.journalChapterId AND chapter.deletedAt IS NULL " +
+            "JOIN JournalDayEntity day ON day.id = chapter.journalDayId AND day.deletedAt IS NULL " +
             "WHERE te.createdBy = :createdBy " +
             "  AND thread.createdBy = :createdBy " +
             "  AND day.journalDate = :journalDate " +
@@ -229,14 +229,14 @@ public interface JournalThreadEntryRepository
             "       COUNT(DISTINCT te.entryId) AS entryCount, " +
             "       MIN(day.journalDate) AS firstEntryDate " +
             "FROM JournalThreadEntryEntity te " +
-            "JOIN te.journalThread thread " +
+            "JOIN JournalThreadEntity thread ON thread.id = te.threadId AND thread.deletedAt IS NULL " +
             "LEFT JOIN PrefixContentEntity prefixContent " +
             "  ON prefixContent.refId = te.threadId " +
             " AND prefixContent.refContentType = 'JOURNAL_THREAD' " +
             "LEFT JOIN prefixContent.prefix prefix " +
-            "JOIN te.journalEntry entry " +
-            "JOIN entry.journalChapter chapter " +
-            "JOIN chapter.journalDay day " +
+            "JOIN JournalEntryEntity entry ON entry.id = te.entryId AND entry.deletedAt IS NULL " +
+            "JOIN JournalChapterEntity chapter ON chapter.id = entry.journalChapterId AND chapter.deletedAt IS NULL " +
+            "JOIN JournalDayEntity day ON day.id = chapter.journalDayId AND day.deletedAt IS NULL " +
             "WHERE te.createdBy = :createdBy " +
             "  AND thread.createdBy = :createdBy " +
             "  AND day.yy = :yy " +
@@ -251,7 +251,8 @@ public interface JournalThreadEntryRepository
      * 스레드 목록 enrich 용 소속 수·기간 집계.
      * <p>
      * 엔트리 풀 DTO 로드 없이 활성 소속 수와 기준일 min/max 만 조회한다.
-     * {@code @Where(deleted_at IS NULL)} 로 소프트 삭제된 소속·엔트리·챕터·일자는 제외된다.
+     * 소프트 삭제된 소속은 루트의 {@code @Where}로, 엔트리·챕터·일자는 각 조인의
+     * {@code deletedAt IS NULL} 조건으로 제외한다. 연관 엔티티의 로딩 필터에 집계를 위임하지 않는다.
      * </p>
      *
      * @param threadIds 대상 스레드 ID 집합
@@ -263,9 +264,9 @@ public interface JournalThreadEntryRepository
             "       MIN(day.journalDate) AS firstEntryDate, " +
             "       MAX(day.journalDate) AS lastEntryDate " +
             "FROM JournalThreadEntryEntity te " +
-            "JOIN te.journalEntry entry " +
-            "JOIN entry.journalChapter chapter " +
-            "JOIN chapter.journalDay day " +
+            "JOIN JournalEntryEntity entry ON entry.id = te.entryId AND entry.deletedAt IS NULL " +
+            "JOIN JournalChapterEntity chapter ON chapter.id = entry.journalChapterId AND chapter.deletedAt IS NULL " +
+            "JOIN JournalDayEntity day ON day.id = chapter.journalDayId AND day.deletedAt IS NULL " +
             "WHERE te.threadId IN :threadIds " +
             "  AND te.createdBy = :createdBy " +
             "GROUP BY te.threadId")
@@ -278,6 +279,7 @@ public interface JournalThreadEntryRepository
      * 스레드 목록 enrich 용 소속 엔트리 태그 합집합 원천.
      * <p>
      * 동일 tagId 가 여러 엔트리에 있으면 행이 중복될 수 있다. 서비스가 tagId 기준 중복을 제거한다.
+     * 원본 엔트리·챕터·일자의 활성 범위는 소속 수·기간 집계와 동일하다.
      * </p>
      *
      * @param threadIds 대상 스레드 ID 집합
@@ -289,7 +291,9 @@ public interface JournalThreadEntryRepository
             "       tag.name AS name, " +
             "       tagCategory.name AS ctgr " +
             "FROM JournalThreadEntryEntity te " +
-            "JOIN te.journalEntry entry " +
+            "JOIN JournalEntryEntity entry ON entry.id = te.entryId AND entry.deletedAt IS NULL " +
+            "JOIN JournalChapterEntity chapter ON chapter.id = entry.journalChapterId AND chapter.deletedAt IS NULL " +
+            "JOIN JournalDayEntity day ON day.id = chapter.journalDayId AND day.deletedAt IS NULL " +
             "JOIN TagContentEntity tc " +
             "  ON tc.refId = entry.id " +
             " AND tc.refContentType = entry.contentType " +

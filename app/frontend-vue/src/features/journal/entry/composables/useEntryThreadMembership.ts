@@ -72,7 +72,9 @@ export function useEntryThreadMembership(options: UseEntryThreadMembershipOption
   /** 제목 입력마다 API를 호출하지 않도록 마지막 입력 뒤 250ms에 조회한다. */
   let threadCandidateSearchTimer: ReturnType<typeof setTimeout> | undefined;
 
+  let createIntent = 0;
   onBeforeUnmount(() => {
+    createIntent++;
     if (threadCandidateSearchTimer) clearTimeout(threadCandidateSearchTimer);
   });
 
@@ -143,8 +145,12 @@ export function useEntryThreadMembership(options: UseEntryThreadMembershipOption
    */
   async function startNewThread(): Promise<void> {
     if (!guardAxisWrite()) return;
-    if (!entry.value.id) return;
+    const entryId = entry.value.id;
+    if (!entryId) return;
+    const intent = ++createIntent;
+    const isCurrent = () => createIntent === intent && entry.value.id === entryId;
     await membershipStore.fetchPrefixOptions();
+    if (!isCurrent()) return;
     const defaultPrefix = membershipStore.optionPrefix;
     const prefixOptionsHtml = membershipStore.prefixOptions
       .map((item) => {
@@ -189,14 +195,14 @@ export function useEntryThreadMembership(options: UseEntryThreadMembershipOption
         return { title, prefixId: Number.isFinite(prefixId as number) ? prefixId : null };
       },
     });
-    if (!result.isConfirmed || !result.value || typeof result.value !== "object") return;
+    if (!isCurrent() || !result.isConfirmed || !result.value || typeof result.value !== "object") return;
     const created = result.value as { title: string; prefixId: number | null };
-    const entryId = entry.value.id!;
-    const ok = await membershipStore.createThreadAndAdd(created.title, entryId, created.prefixId);
-    if (ok) {
+    const ok = await membershipStore.createThreadAndAdd(created.title, entryId, created.prefixId, isCurrent);
+    if (ok && isCurrent()) {
       if (membershipStore.candidateEntryId === entryId) {
         await membershipStore.fetchThreadOptions(entryId);
       }
+      if (!isCurrent()) return;
       void threadStore.refreshPeriodSummary();
       scrollAfterFetch(undefined, { scroll: false });
     }

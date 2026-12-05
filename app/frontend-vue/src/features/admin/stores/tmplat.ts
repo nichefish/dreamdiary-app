@@ -69,6 +69,7 @@ export const useTmplatAdminStore = defineStore("tmplatAdmin", () => {
   const saving = ref(false);
   const form = ref<TmplatForm>(emptyForm());
 
+  let openIntent = 0;
   const isEdit = computed(() => form.value.id != null);
 
   /** 템플릿 목록 조회 (정렬순서 오름차순은 서버가 보장). */
@@ -86,20 +87,34 @@ export const useTmplatAdminStore = defineStore("tmplatAdmin", () => {
 
   /** 등록 모달 열기. */
   async function openCreate() {
-    if (!await assertAuthenticatedBeforeModal()) return;
+    const intent = ++openIntent;
+    try {
+      if (!await assertAuthenticatedBeforeModal() || intent !== openIntent) return;
+    } catch (error) {
+      if (intent === openIntent) throw error;
+      return;
+    }
     form.value = emptyForm();
     modalOpen.value = true;
   }
 
   /** 수정 모달 열기 (상세 조회 후 폼 채움). */
   async function openEdit(id: number) {
-    if (!await assertAuthenticatedBeforeModal()) return;
-    const dto = await getObj<TmplatRow>(`/api/tmplat/${id}`, { failureMessage: t("tmplat.load.failure") });
-    form.value = normalizeForm(dto ?? {});
-    modalOpen.value = true;
+    const intent = ++openIntent;
+    try {
+      if (!await assertAuthenticatedBeforeModal() || intent !== openIntent) return;
+      const dto = await getObj<TmplatRow>(`/api/tmplat/${id}`, { failureMessage: t("tmplat.load.failure") });
+      if (intent !== openIntent) return;
+      if (dto?.id !== id) throw new Error(t("tmplat.load.failure"));
+      form.value = normalizeForm(dto);
+      modalOpen.value = true;
+    } catch (error) {
+      if (intent === openIntent) throw error;
+    }
   }
 
   function closeModal() {
+    ++openIntent;
     modalOpen.value = false;
     form.value = emptyForm();
   }

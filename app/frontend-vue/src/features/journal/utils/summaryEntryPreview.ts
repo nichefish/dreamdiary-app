@@ -8,7 +8,7 @@
  * 접힘 중에는 빈 문단을 제거한 HTML을 쓰고, 펼침 시 원문 HTML을 그대로 쓴다.
  */
 import type { JournalChapterDto, JournalDayDto, JournalEntryDto } from "@/features/journal/stores/journal";
-import { htmlToPlainText } from "@/features/journal/utils/htmlToPlainText";
+import { htmlToPlainText } from "@/shared/utils/htmlToPlainText";
 
 /**
  * 일자 DTO 에서 시스템 요약 챕터의 첫 non-empty 엔트리를 반환한다.

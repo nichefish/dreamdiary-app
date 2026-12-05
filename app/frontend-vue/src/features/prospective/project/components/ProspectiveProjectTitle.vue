@@ -2,7 +2,7 @@
   <!-- Project 표시 이름: [말머리]이름. 말머리는 색 의미 클래스로 칠하고 이름과 공백 없이 붙인다. -->
   <span class="prospective-project-title"><span
     v-if="prefixLabel"
-    class="fw-bold"
+    class="fw-bold me-1"
     :class="project.prefix?.textClass || undefined"
   >{{ prefixLabel }}</span>{{ project.title }}</span>
 </template>

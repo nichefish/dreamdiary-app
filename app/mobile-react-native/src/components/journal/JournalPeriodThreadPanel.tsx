@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import type { JournalSectionRefresh } from "../../hooks/useJournalPeriodRefresh";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { getJournalPeriodThreadSummary, type ThreadPeriodQuery } from "../../api/dreamDiaryApi";
+import { getJournalPeriodThreadSummary, type ThreadPeriodQuery } from "../../api/journalThreadApi";
 import { isUnauthorizedError } from "../../api/client";
+import { httpLogContext } from "../../utils/httpLogContext";
 import type { RootStackParamList } from "../../navigation/AppNavigator";
 import { openThreadResult } from "../../navigation/threadResult";
 import { colors } from "../../theme/colors";
@@ -26,6 +28,8 @@ export type JournalPeriodThreadPanelProps = {
   query: ThreadPeriodQuery;
   /** 헤더 문구 ("이 날의 스레드" 등) */
   title: string;
+  /** 화면의 당겨서 새로고침에서 현재 스레드를 함께 갱신한다. */
+  refreshRef?: Ref<JournalSectionRefresh>;
 };
 
 /**
@@ -34,14 +38,15 @@ export type JournalPeriodThreadPanelProps = {
  * 기간이 바뀌면 다시 불러오고, 화면 복귀 시 조용히 갱신한다.
  * 칩을 탭하면 스레드 글 목록 화면(ThreadResult)을 연다 — 웹 기간 스레드 요약 클릭(스레드 상세)에 해당한다.
  */
-export function JournalPeriodThreadPanel({ query, title }: JournalPeriodThreadPanelProps) {
+export function JournalPeriodThreadPanel({ query, title, refreshRef }: JournalPeriodThreadPanelProps) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const queryKey = JSON.stringify(query);
   const isMonthly = query.viewType === "LIST";
   const [open, setOpen] = useState(rememberedOpen);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [threads, setThreads] = useState<JournalThreadPeriodSummary[]>([]);
+  const [snapshot, setSnapshot] = useState<{ key: string; threads: JournalThreadPeriodSummary[] } | null>(null);
+  const threads = snapshot?.key === queryKey ? snapshot.threads : [];
   const [expanded, setExpanded] = useState(false);
   const seqRef = useRef(0);
   const loadedKeyRef = useRef<string | null>(null);
@@ -51,15 +56,16 @@ export function JournalPeriodThreadPanel({ query, title }: JournalPeriodThreadPa
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      ++seqRef.current;
     };
   }, []);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (keepPrevious = false) => {
     const seq = ++seqRef.current;
     const silent = loadedKeyRef.current === queryKey;
     if (!silent) {
       setLoading(true);
-      setThreads([]);
+      setSnapshot(null);
       setExpanded(false);
     }
     setError(false);
@@ -67,19 +73,25 @@ export function JournalPeriodThreadPanel({ query, title }: JournalPeriodThreadPa
     try {
       const list = await getJournalPeriodThreadSummary(target);
       if (!mountedRef.current || seq !== seqRef.current) return;
-      setThreads(list.filter((t) => t != null && t.threadId != null));
+      setSnapshot({ key: queryKey, threads: list.filter((t) => t != null && t.threadId != null) });
       loadedKeyRef.current = queryKey;
     } catch (e) {
       if (!mountedRef.current || seq !== seqRef.current) return;
-      if (!isUnauthorizedError(e)) {
-        console.error("[JournalPeriodThreadPanel] period thread summary load failed", { query: target }, e);
+      const unauthorized = isUnauthorizedError(e);
+      if (!unauthorized) {
+        console.error("[JournalPeriodThreadPanel] period thread summary load failed", httpLogContext(e));
       }
       setError(true);
-      loadedKeyRef.current = null;
+      if (!keepPrevious || !silent || unauthorized) {
+        setSnapshot(null);
+        loadedKeyRef.current = null;
+      }
     } finally {
       if (mountedRef.current && seq === seqRef.current) setLoading(false);
     }
   }, [queryKey]);
+
+  useImperativeHandle(refreshRef, () => () => load(true), [load]);
 
   useFocusEffect(
     useCallback(() => {
@@ -99,7 +111,7 @@ export function JournalPeriodThreadPanel({ query, title }: JournalPeriodThreadPa
 
   let headerSub: string;
   if (loading) headerSub = "불러오는 중…";
-  else if (error) headerSub = "불러오지 못했습니다";
+  else if (error) headerSub = threads.length > 0 ? "새로고침 실패 · 이전 결과" : "불러오지 못했습니다";
   else if (threads.length === 0) headerSub = "스레드 없음";
   else if (open) headerSub = `${threads.length}개`;
   else {
@@ -129,13 +141,13 @@ export function JournalPeriodThreadPanel({ query, title }: JournalPeriodThreadPa
 
       {open && !loading && error && (
         <View style={styles.body}>
-          <Pressable accessibilityRole="button" onPress={() => { void load(); }} hitSlop={6}>
+          <Pressable accessibilityRole="button" onPress={() => { void load(threads.length > 0); }} hitSlop={6}>
             <Text style={styles.retryText}>다시 시도</Text>
           </Pressable>
         </View>
       )}
 
-      {open && !loading && !error && threads.length > 0 && (
+      {open && !loading && threads.length > 0 && (
         <View style={[styles.body, styles.chips]}>
           {visible.map((thread) => {
             const prefixColor = colorFromTextClass(thread.prefix?.textClass) ?? colors.secondaryText;

@@ -49,6 +49,9 @@ const { t } = useLocaleStore();
 
 const chat = useChatStore();
 const message = ref("");
+let messageRevision = 0;
+let composerSending = false;
+watch(message, () => { messageRevision++; }, { flush: "sync" });
 const messageList = ref<HTMLElement | null>(null);
 
 watch(
@@ -89,11 +92,19 @@ function scrollToBottom(): void {
 
 async function sendMessage(): Promise<void> {
   const nextMessage = message.value.trim();
-  if (!nextMessage) return;
+  if (!nextMessage || composerSending) return;
 
-  message.value = "";
-  await chat.sendMessage(nextMessage);
-  scrollToBottom();
+  const revision = messageRevision;
+  composerSending = true;
+  try {
+    const sent = await chat.sendMessage(nextMessage);
+    if (sent && revision === messageRevision) message.value = "";
+    scrollToBottom();
+  } catch {
+    chat.lastError = t("chat.error.init-failure");
+  } finally {
+    composerSending = false;
+  }
 }
 
 /**

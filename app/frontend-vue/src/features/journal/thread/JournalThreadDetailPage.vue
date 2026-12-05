@@ -9,7 +9,7 @@
         <!--begin::복사 (split — 주 버튼=전체/해석 포함, ▾ 드롭다운=본문만/해석 제외)-->
         <div v-if="store.detailModel?.id" class="btn-group" role="group">
           <button
-            type="button"
+            type="button" :disabled="!copyAvailable"
             class="btn btn-sm btn-icon btn-light-primary copy-split-main"
             :title="hasThreadReflections ? t('journal.copy.full.tooltip') : t('common.copy')"
             @click="onCopy('full')"
@@ -17,7 +17,7 @@
             <i class="bi bi-copy"></i>
           </button>
           <button
-            type="button"
+            type="button" :disabled="!copyAvailable"
             class="btn btn-sm btn-light-primary copy-split-caret"
             data-kt-menu-trigger="click"
             data-kt-menu-placement="bottom-end"
@@ -27,7 +27,7 @@
           </button>
           <div
             class="menu menu-sub menu-sub-dropdown menu-column menu-rounded menu-gray-800 menu-state-bg-light-primary fw-semibold w-175px py-2"
-            data-kt-menu="true"
+            data-kt-menu="true" v-show="copyAvailable"
           >
             <div class="menu-item px-3 my-1 cursor-pointer">
               <div class="menu-link flex-stack px-3" @click="onCopy('no-pending')">
@@ -123,7 +123,7 @@
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 import { useJournalThreadStore } from "@/features/journal/stores/journalThread";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { useHistoryModalStore } from "@/features/attachable/stores/historyModal";
 import JournalThreadDetailContent from "@/features/journal/thread/components/JournalThreadDetailContent.vue";
 import type { CopyReflectionMode } from "@/features/journal/utils/journalCopyReflection";
 import { copyThreadDetail, downloadThreadDetail } from "@/features/journal/utils/journalThreadExport";
@@ -131,7 +131,7 @@ import { useLocaleStore } from "@/shared/i18n/stores/locale";
 
 const router = useRouter();
 const store = useJournalThreadStore();
-const attachableStore = useAttachableModalStore();
+const historyStore = useHistoryModalStore();
 const { t } = useLocaleStore();
 
 /** 현재 스레드에 본문 변경 이력이 하나 이상 존재하는지 여부. */
@@ -160,7 +160,7 @@ function goToEdit(): void {
 function openHistory(): void {
   const id = store.detailModel?.id;
   if (!id) return;
-  void attachableStore.openHistory(store.detailModel?.contentType ?? "JOURNAL_THREAD", id);
+  void historyStore.openHistory(store.detailModel?.contentType ?? "JOURNAL_THREAD", id);
 }
 
 /** 스레드 소속 엔트리 중 하나라도 리플렉션이 있으면 true (▾ 드롭다운 노출 조건). */
@@ -168,8 +168,11 @@ const hasThreadReflections = computed(() =>
   store.detailEntries.some((e) => (e.reflectionList?.length ?? 0) > 0),
 );
 
+const copyAvailable = computed(() => store.detailSurface === "page" && store.detailCopyReady);
+
 /** 스레드 제목 + 소속 엔트리를 클립보드에 복사한다. (mode: 전체·보류 제외·본문만) */
 function onCopy(mode: CopyReflectionMode = "full"): void {
+  if (!copyAvailable.value) return;
   void copyThreadDetail(store.detailModel, store.detailEntries, t, mode);
 }
 

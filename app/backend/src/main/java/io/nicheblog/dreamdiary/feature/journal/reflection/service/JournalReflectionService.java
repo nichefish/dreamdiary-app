@@ -17,6 +17,8 @@ import io.nicheblog.dreamdiary.feature.journal.reflection.model.JournalReflectio
 import io.nicheblog.dreamdiary.feature.journal.reflection.repository.jpa.JournalReflectionRepository;
 import io.nicheblog.dreamdiary.feature.journal.reflection.spec.JournalReflectionSpec;
 import io.nicheblog.dreamdiary.global.exception.BusinessException;
+import io.nicheblog.dreamdiary.global.exception.CodedBusinessException;
+import io.nicheblog.dreamdiary.global.exception.ErrorCode;
 import io.nicheblog.dreamdiary.global.util.date.DatePtn;
 import io.nicheblog.dreamdiary.global.util.date.DateUtils;
 import lombok.Getter;
@@ -87,7 +89,7 @@ public class JournalReflectionService
     @Override
     public void preRegist(final JournalReflectionPostDto registDto) {
         if (registDto.getRefId() == null || registDto.getRefContentType() == null) {
-            throw new BusinessException("journal.reflection.target-required");
+            throw new CodedBusinessException(ErrorCode.REFLECTION_TARGET_REQUIRED, "journal.reflection.target-required");
         }
         registDto.setSortOrder(journalReflectionOrderService.getNextSortOrder(
                 registDto.getRefId(), registDto.getRefContentType()));

@@ -3,6 +3,7 @@ import { defineStore } from "pinia";
 import axios from "axios";
 import { assertAuthenticatedBeforeModal } from "@/shared/auth/sessionPing";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
+import { swalAlert } from "@/shared/utils/swal";
 
 export interface LogListRow {
   id: number;
@@ -65,6 +66,11 @@ export const useLogAdminStore = defineStore("logAdmin", () => {
   const selectedTraceId = ref("");
   const loading = ref(false);
   const error = ref("");
+  /** 목록과 통계는 각각 마지막으로 시작한 조회가 결과를 소유한다. */
+  let listRequestToken = 0;
+  let statsRequestToken = 0;
+  const statsLoading = ref(false);
+  const statsError = ref("");
 
   const detailOpen = ref(false);
   const detailLoading = ref(false);
@@ -92,6 +98,7 @@ export const useLogAdminStore = defineStore("logAdmin", () => {
   }
 
   async function fetchLogs(page?: number) {
+    const token = ++listRequestToken;
     loading.value = true;
     error.value = "";
     const targetPage = page ?? currentPage.value;
@@ -109,6 +116,7 @@ export const useLogAdminStore = defineStore("logAdmin", () => {
       if (exceptionOnly.value) params.hasException = true;
 
       const res = await axios.get("/api/logs", { params });
+      if (token !== listRequestToken) return;
       if (!res.data?.rslt) throw new Error(res.data?.message ?? t("admin.log.list.load.failure"));
 
       const pageResult = res.data?.rsltObj ?? {};
@@ -121,9 +129,9 @@ export const useLogAdminStore = defineStore("logAdmin", () => {
         selectedTraceId.value = rows.value[0]?.traceId ?? "";
       }
     } catch (e) {
-      error.value = e instanceof Error ? e.message : t("admin.log.list.load.failure");
+      if (token === listRequestToken) error.value = e instanceof Error ? e.message : t("admin.log.list.load.failure");
     } finally {
-      loading.value = false;
+      if (token === listRequestToken) loading.value = false;
     }
   }
 
@@ -141,21 +149,23 @@ export const useLogAdminStore = defineStore("logAdmin", () => {
    * (기간 미지정 시 백엔드 기본값 = 오늘 통계, 레거시 log_stats_user_list 동일)
    */
   async function fetchStatsUser(searchStartDt?: string, searchEndDt?: string) {
-    loading.value = true;
-    error.value = "";
+    const token = ++statsRequestToken;
+    statsLoading.value = true;
+    statsError.value = "";
     try {
       const params: Record<string, unknown> = {};
       if (searchStartDt) params.searchStartDt = searchStartDt;
       if (searchEndDt) params.searchEndDt = searchEndDt;
       const res = await axios.get("/api/logs/stats-user", { params });
+      if (token !== statsRequestToken) return;
       if (!res.data?.rslt) throw new Error(res.data?.message ?? t("admin.log.list.load.failure"));
       const statsObj = res.data?.rsltObj ?? {};
       statsUserRows.value = Array.isArray(statsObj.userList) ? statsObj.userList : [];
       statsAnonymousRows.value = Array.isArray(statsObj.anonymousList) ? statsObj.anonymousList : [];
     } catch (e) {
-      error.value = e instanceof Error ? e.message : t("admin.log.list.load.failure");
+      if (token === statsRequestToken) statsError.value = e instanceof Error ? e.message : t("admin.log.list.load.failure");
     } finally {
-      loading.value = false;
+      if (token === statsRequestToken) statsLoading.value = false;
     }
   }
 
@@ -176,21 +186,31 @@ export const useLogAdminStore = defineStore("logAdmin", () => {
     await fetchLogs(0);
   }
 
+  /** 마지막 상세 열기만 인증 결과·상세 데이터·오류 알림을 반영한다. */
+  let detailRequestToken = 0;
+
   async function openDetail(id: number) {
-    if (!await assertAuthenticatedBeforeModal()) return;
-    detailOpen.value = true;
-    detailLoading.value = true;
+    const token = ++detailRequestToken;
     try {
+      if (!await assertAuthenticatedBeforeModal() || token !== detailRequestToken) return;
+      detailOpen.value = true;
+      detailLoading.value = true;
+      detail.value = null;
       const res = await axios.get(`/api/logs/${id}`);
+      if (token !== detailRequestToken) return;
       if (!res.data?.rslt) throw new Error(res.data?.message ?? t("admin.log.detail.load.failure"));
       detail.value = res.data?.rsltObj ?? null;
+    } catch (e) {
+      if (token === detailRequestToken) void swalAlert(e instanceof Error ? e.message : t("log.detail.load.failure"));
     } finally {
-      detailLoading.value = false;
+      if (token === detailRequestToken) detailLoading.value = false;
     }
   }
 
   function closeDetail() {
+    detailRequestToken += 1;
     detailOpen.value = false;
+    detailLoading.value = false;
     detail.value = null;
   }
 
@@ -211,6 +231,8 @@ export const useLogAdminStore = defineStore("logAdmin", () => {
     detailOpen,
     detailLoading,
     detail,
+    statsLoading,
+    statsError,
     statsUserRows,
     statsAnonymousRows,
     statsRows,

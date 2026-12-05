@@ -1,4 +1,8 @@
 <template>
+  <div v-if="previousSaveNotice && !model" class="alert reflection-save-notice py-2 mt-3" :class="previousSaveNoticeClass" role="status">
+    {{ t(previousSaveNotice) }}
+    <button type="button" class="btn-close ms-2" :aria-label="t('common.close')" @click="previousSaveNotice = null"></button>
+  </div>
   <!--begin::저널 Reflection 등록/수정 모달-->
   <div ref="modalEl" class="modal fade" id="journal_reflection_regist_modal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
     <div class="modal-dialog modal-xl">
@@ -18,6 +22,10 @@
 
         <!--begin::Modal Body-->
         <div class="modal-body modal-mbl-body my-5">
+          <div v-if="previousSaveNotice && model" class="alert reflection-save-notice py-2 mb-3" :class="previousSaveNoticeClass" role="status">
+            {{ t(previousSaveNotice) }}
+            <button type="button" class="btn-close ms-2" :aria-label="t('common.close')" @click="previousSaveNotice = null"></button>
+          </div>
           <form v-if="model" id="journalReflectionRegistForm" class="form" @submit.prevent>
 
             <!--begin::날짜-->
@@ -74,7 +82,7 @@
                 <label class="d-flex align-items-center mb-2">
                   <span class="text-gray-700 fs-6 fw-bolder">{{ t('common.body') }}</span>
                 </label>
-                <RichEditor :model-value="model.content" @update:model-value="model && (model.content = $event)" />
+                <RichEditor :upload-session="model" :model-value="model.content" @update:model-value="model && (model.content = $event)" />
               </div>
             </div>
             <!--end::본문-->
@@ -123,8 +131,9 @@
 
 <script setup lang="ts">
 import { swalConfirm, swalAlert, swalRequestError, swalAjaxResult } from "@/shared/utils/swal";
+import { isAuthExpiredError } from "@/shared/utils/authError";
 import { useSafeModalClose } from "@/shared/utils/safeModalClose";
-import { ref, computed, watch, onMounted } from "vue";
+import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { storeToRefs } from "pinia";
 import RichEditor from "@/shared/ui/editor/RichEditor.vue";
 import { Modal } from "bootstrap";
@@ -160,15 +169,34 @@ const isModify = computed(() => !!model.value?.id);
 /** 제목 컬럼 폭: 수정 모드는 순번(#) 칸을 확보한다. */
 const titleColClass = computed(() => (isModify.value ? "col-lg-11" : "col-lg-12"));
 
+// 닫기 시작에서 이전 조회를 취소한다. 늦은 hidden은 새 선택을 취소하지 않는다.
+function onModalHide() {
+  resetSafeClose();
+  if (reflectionRegistOpen.value) modalStore.closeReflectionRegist();
+}
+
+function onModalShown() {
+  if (!reflectionRegistOpen.value) bsModal?.hide();
+}
+
+function onModalHidden() {
+  if (reflectionRegistOpen.value) bsModal?.show();
+}
+
 onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value, { backdrop: "static", keyboard: false });
-    /* bootstrap 이벤트로 store와 상태를 동기화한다 */
-    modalEl.value.addEventListener("hidden.bs.modal", () => {
-      resetSafeClose();
-      modalStore.closeReflectionRegist();
-    });
+    modalEl.value.addEventListener("hide.bs.modal", onModalHide);
+    modalEl.value.addEventListener("shown.bs.modal", onModalShown);
+    modalEl.value.addEventListener("hidden.bs.modal", onModalHidden);
   }
+});
+
+onBeforeUnmount(() => {
+  modalEl.value?.removeEventListener("hide.bs.modal", onModalHide);
+  modalEl.value?.removeEventListener("shown.bs.modal", onModalShown);
+  modalEl.value?.removeEventListener("hidden.bs.modal", onModalHidden);
+  modalStore.closeReflectionRegist();
 });
 
 watch(
@@ -227,37 +255,50 @@ function resolveSavedReflectionId(responseData: Record<string, unknown>): string
   return undefined;
 }
 
+const previousSaveNotice = ref<"journal.reflection.previous.save.success" | "journal.reflection.previous.save.rejected" | "journal.reflection.previous.save.unknown" | null>(null);
+const previousSaveNoticeClass = computed(() => previousSaveNotice.value === "journal.reflection.previous.save.success" ? "alert-success" : "alert-warning");
+
 /** 등록/수정 처리. Reflection 은 Entry 이므로 entry 등록/수정 API(POST)를 쓴다. */
 async function submit() {
-  if (!model.value) return;
-
-  const confirmed = await swalConfirm(isModify.value ? t("common.confirm.mdf") : t("common.confirm.reg"));
-  if (!confirmed) return;
+  const target = model.value;
+  const intent = modalStore.currentReflectionRegistIntent();
+  if (!target || intent == null || submitting.value) return;
+  const modifying = !!target.id;
+  const stillCurrent = () => model.value === target && modalStore.currentReflectionRegistIntent() === intent;
+  const confirmed = await swalConfirm(modifying ? t("common.confirm.mdf") : t("common.confirm.reg"), { action: modifying ? "modify" : undefined });
+  if (!confirmed || !stillCurrent() || submitting.value) return;
+  // 서버에 보내는 대상과 이후 부분 갱신의 대상은 같은 폼에서 고정한다.
+  const saved = { ...target };
 
   submitting.value = true;
   try {
     const formData = new FormData();
-    if (model.value.id) formData.append("id", String(model.value.id));
+    if (saved.id) formData.append("id", String(saved.id));
     formData.append("contentType", "JOURNAL_REFLECTION");
     /* Reflection 은 대상 필수(About-A) — refId/refContentType 을 반드시 싣는다. */
-    if (model.value.refId != null) formData.append("refId", String(model.value.refId));
-    if (model.value.refContentType) formData.append("refContentType", model.value.refContentType);
-    formData.append("title", model.value.title ?? "");
-    if (model.value.sortOrder != null) formData.append("sortOrder", String(model.value.sortOrder));
-    formData.append("content", model.value.content ?? "");
+    if (saved.refId != null) formData.append("refId", String(saved.refId));
+    if (saved.refContentType) formData.append("refContentType", saved.refContentType);
+    formData.append("title", saved.title ?? "");
+    if (saved.sortOrder != null) formData.append("sortOrder", String(saved.sortOrder));
+    formData.append("content", saved.content ?? "");
 
     /* Reflection 은 별도 Aggregate(journal_reflection) 전용 등록/수정 API(POST)를 쓴다. */
-    const url = isModify.value
-      ? `/api/journal/reflection/${model.value.id}`
+    const url = modifying
+      ? `/api/journal/reflection/${saved.id}`
       : "/api/journal/reflections";
     const res = await axios.post(url, formData, {
       headers: { "Content-Type": "multipart/form-data" },
+    }).catch((error: unknown) => {
+      if (stillCurrent()) void swalRequestError(error);
+      else if (!isAuthExpiredError(error)) previousSaveNotice.value = "journal.reflection.previous.save.unknown";
+      return undefined;
     });
+    if (!res) return;
 
     if (res.data?.rslt) {
-      const createdChapterId = !isModify.value ? model.value.journalChapterId : null;
+      const createdChapterId = !modifying ? saved.journalChapterId : null;
       // 일회성 접힘 ID는 챕터 펼침·부분 패치(마운트)보다 먼저 심어 expand signal 경합을 막는다.
-      if (!isModify.value) {
+      if (!modifying) {
         const createdReflectionId = resolveSavedReflectionId(res.data as Record<string, unknown>);
         if (createdReflectionId) {
           modalStore.requestReflectionCreatedCollapse(createdReflectionId);
@@ -268,15 +309,17 @@ async function submit() {
       if (createdChapterId != null) {
         modalStore.requestEntryCreatedChapterExpand(createdChapterId);
       }
-      // close() 전에 부분 갱신에 필요한 target 정보를 캡처한다.
-      const refId = model.value.refId;
-      const refContentType = model.value.refContentType;
-      close();
-      await swalAjaxResult({
-        rslt: true,
-        message: res.data?.message,
-        successFallback: isModify.value ? t("common.result.modified") : t("common.result.registered"),
-      });
+      const { refId, refContentType } = saved;
+      if (stillCurrent()) {
+        close();
+        await swalAjaxResult({
+          rslt: true,
+          message: res.data?.message,
+          successFallback: modifying ? t("common.result.modified") : t("common.result.registered"),
+        });
+      } else {
+        previousSaveNotice.value = "journal.reflection.previous.save.success";
+      }
       // 부분 갱신: 응답에 target reflectionList 가 있으면 dayList in-place 교체로 fetchDays() 생략
       const rsltMap = res.data?.rsltMap;
       if (rsltMap?.targetReflectionList && refId && refContentType) {
@@ -292,12 +335,17 @@ async function submit() {
         // enrichment 실패 fallback: 전체 재조회
         void refreshJournalEntryHostForRoute(journalStore, threadStore, route);
       }
-    } else {
+    } else if (stillCurrent()) {
       void swalAjaxResult({
         rslt: false,
         message: res.data?.message,
         failureFallback: t("common.result.failure"),
+        response: res,
       });
+    } else {
+      previousSaveNotice.value = res.data?.rslt === false
+        ? "journal.reflection.previous.save.rejected"
+        : "journal.reflection.previous.save.unknown";
     }
   } catch (e: unknown) {
     void swalRequestError(e);

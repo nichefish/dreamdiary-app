@@ -23,6 +23,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class PersonSynthesisHybridServiceTest {
 
+    /**
+     * 규칙 응답 조립을 실제 스냅샷·인물 표시 협력자와 함께 검증한다.
+     */
+    private static PersonSynthesisResponseBuilder newResponseBuilder() {
+        final RagSearchFacade facade = new RagSearchFacade(null, null);
+        final PersonFocusResolver resolver = new PersonFocusResolver(null, null, facade);
+        return new PersonSynthesisResponseBuilder(new PersonSnapshotService(resolver), resolver);
+    }
+
     @BeforeAll
     static void bindMessageSourceForChatCatalog() throws Exception {
         final ReloadableResourceBundleMessageSource messageSource = new ReloadableResourceBundleMessageSource();
@@ -35,13 +44,13 @@ class PersonSynthesisHybridServiceTest {
     }
 
     /**
-     * 테스트용 PersonSynthesisHybridService. 실 협력자(PersonFocusResolver·PersonSnapshotService)를 주입한다.
+     * 테스트용 PersonSynthesisPromptBuilder. 실 협력자(PersonFocusResolver·PersonSnapshotService)를 주입한다.
      */
-    private static PersonSynthesisHybridService newHybridService() {
+    private static PersonSynthesisPromptBuilder newPromptBuilder() {
         final RagSearchFacade ragSearchFacade = new RagSearchFacade(null, null);
         final PersonFocusResolver personFocusResolver = new PersonFocusResolver(null, null, ragSearchFacade);
         final PersonSnapshotService personSnapshotService = new PersonSnapshotService(personFocusResolver);
-        return new PersonSynthesisHybridService(null, personSnapshotService, personFocusResolver);
+        return new PersonSynthesisPromptBuilder(personSnapshotService, personFocusResolver, new PersonSynthesisResponseBuilder(personSnapshotService, personFocusResolver));
     }
 
     /**
@@ -49,8 +58,8 @@ class PersonSynthesisHybridServiceTest {
      */
     @Test
     void buildPersonMeaningInterpretiveLead_shouldComposeLeadSentence() throws Exception {
-        final PersonSynthesisHybridService service = newHybridService();
-        final Method method = PersonSynthesisHybridService.class.getDeclaredMethod(
+        final PersonSynthesisResponseBuilder service = newResponseBuilder();
+        final Method method = PersonSynthesisResponseBuilder.class.getDeclaredMethod(
                 "buildPersonMeaningInterpretiveLead",
                 String.class,
                 Map.class,
@@ -84,8 +93,8 @@ class PersonSynthesisHybridServiceTest {
      */
     @Test
     void buildPersonStanceInterpretiveLead_shouldAvoidThirdPersonSubject() throws Exception {
-        final PersonSynthesisHybridService service = newHybridService();
-        final Method method = PersonSynthesisHybridService.class.getDeclaredMethod(
+        final PersonSynthesisResponseBuilder service = newResponseBuilder();
+        final Method method = PersonSynthesisResponseBuilder.class.getDeclaredMethod(
                 "buildPersonStanceInterpretiveLead",
                 String.class,
                 Map.class,
@@ -118,8 +127,8 @@ class PersonSynthesisHybridServiceTest {
      */
     @Test
     void buildPersonMeaningInterpretiveLead_shouldUseDisplayTagFormat() throws Exception {
-        final PersonSynthesisHybridService service = newHybridService();
-        final Method method = PersonSynthesisHybridService.class.getDeclaredMethod(
+        final PersonSynthesisResponseBuilder service = newResponseBuilder();
+        final Method method = PersonSynthesisResponseBuilder.class.getDeclaredMethod(
                 "buildPersonMeaningInterpretiveLead",
                 String.class,
                 Map.class,
@@ -149,7 +158,7 @@ class PersonSynthesisHybridServiceTest {
      */
     @Test
     void appendRulePrimaryEvidenceSection_stanceOptions_shouldIncludeUpToTwentySnippets() throws Exception {
-        final PersonSynthesisHybridService service = newHybridService();
+        final PersonSynthesisResponseBuilder service = newResponseBuilder();
         final Class<?> optionsClass = Class.forName(
                 "io.nicheblog.dreamdiary.feature.ai.person.PersonSnapshotService$PersonMeaningSnapshotOptions"
         );
@@ -157,7 +166,7 @@ class PersonSynthesisHybridServiceTest {
         stanceRich.setAccessible(true);
         final Object stanceOptions = stanceRich.invoke(null);
 
-        final Method method = PersonSynthesisHybridService.class.getDeclaredMethod(
+        final Method method = PersonSynthesisResponseBuilder.class.getDeclaredMethod(
                 "appendRulePrimaryEvidenceSection",
                 StringBuilder.class,
                 List.class,
@@ -187,7 +196,7 @@ class PersonSynthesisHybridServiceTest {
      */
     @Test
     void buildPersonSynthesisHybridSystemPrompt_shouldIncludeSnapshotWithDisplayTags() throws Exception {
-        final PersonSynthesisHybridService service = newHybridService();
+        final PersonSynthesisPromptBuilder service = newPromptBuilder();
 
         final RagContext ragContext = (RagContext) AiRagTestSupport.buildTestRagContextWithTaggedResults("민수");
         final String prompt = service.buildHybridSystemPrompt(
@@ -210,7 +219,7 @@ class PersonSynthesisHybridServiceTest {
      */
     @Test
     void appendRulePrimaryEvidenceSection_shouldIncludeUpToThreeSnippets() throws Exception {
-        final PersonSynthesisHybridService service = newHybridService();
+        final PersonSynthesisResponseBuilder service = newResponseBuilder();
 
         final StringBuilder sb = new StringBuilder();
         service.appendRulePrimaryEvidenceSection(sb, List.of("장면A", "장면B", "장면C", "장면D"));
@@ -229,7 +238,7 @@ class PersonSynthesisHybridServiceTest {
      */
     @Test
     void compactRulePrimaryEvidenceSnippet_shouldStripDialogueQuotes() throws Exception {
-        final PersonSynthesisHybridService service = newHybridService();
+        final PersonSynthesisResponseBuilder service = newResponseBuilder();
 
         final String compact = service.compactRulePrimaryEvidenceSnippet(
                 "... \"예상과 달랐다고\" \"말했다\" 지연님: \"오전 회의\" 나: \"자료 확인\" 민수님은 옆에서 지켜봤고."
@@ -248,7 +257,7 @@ class PersonSynthesisHybridServiceTest {
      */
     @Test
     void buildPersonStanceDeterministicFallback_shouldWriteGroundedSecondPersonProse() throws Exception {
-        final PersonSynthesisHybridService service = newHybridService();
+        final PersonSynthesisResponseBuilder service = newResponseBuilder();
 
         final RagContext ragContext = (RagContext) AiRagTestSupport.buildTestRagContextWithTaggedResults("민수");
         final String fallback = service.buildPersonStanceDeterministicFallback(

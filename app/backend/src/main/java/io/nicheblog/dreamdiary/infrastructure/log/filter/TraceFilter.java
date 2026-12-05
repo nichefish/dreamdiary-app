@@ -14,8 +14,10 @@ import java.util.UUID;
 public class TraceFilter
         implements Filter {
 
-    private static final String TRACE_ID = "traceId";
-    private static final String TRACE_HEADER = "X-Trace-Id";
+    /** 요청 attribute와 MDC의 공통 추적 키. */
+    public static final String TRACE_ID = "traceId";
+    /** 요청·응답 추적 헤더. 오류 응답 본문도 같은 값을 사용한다. */
+    public static final String TRACE_HEADER = "X-Trace-Id";
     /** MDC: HTTP 메서드 (요청 단위, 로그 패턴에서 한 줄에 맥락 부여) */
     public static final String MDC_REQ_METHOD = "reqMethod";
     /** MDC: 요청 URI (동일) */

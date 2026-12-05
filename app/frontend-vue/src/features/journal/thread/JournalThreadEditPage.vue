@@ -45,6 +45,7 @@
 </template>
 
 <script setup lang="ts">
+import { onBeforeUnmount } from "vue";
 import { useRoute, useRouter, onBeforeRouteLeave } from "vue-router";
 import { swalConfirm } from "@/shared/utils/swal";
 import { useSafeModalClose } from "@/shared/utils/safeModalClose";
@@ -56,6 +57,8 @@ const route = useRoute();
 const router = useRouter();
 const store = useJournalThreadStore();
 const { t } = useLocaleStore();
+let disposed = false;
+onBeforeUnmount(() => { disposed = true; });
 
 /**
  * 버튼 취소·저장 경로는 편집 상태를 먼저 닫으므로 라우터 이탈 확인을 중복 표시하지 않는다.
@@ -92,11 +95,17 @@ const { closeArmed, requestSafeClose } = useSafeModalClose(() => {
 
 /** 독립 편집 저장 뒤 같은 탭에서 해당 스레드의 독립 상세로 복귀한다. */
 async function submit(): Promise<void> {
-  const confirmed = await swalConfirm(t("common.confirm.mdf"));
+  const confirmed = await swalConfirm(t("common.confirm.mdf"), { action: "modify" });
   if (!confirmed) return;
   const id = Number(store.registModel?.id ?? route.params.id);
-  const succeeded = await store.submitRegist();
-  if (!succeeded) return;
+  const visit = router.currentRoute.value;
+  const isCurrentVisit = () => !disposed && router.currentRoute.value === visit;
+  let closedOrigin = false;
+  const succeeded = await store.submitRegist(() => {
+    closedOrigin = isCurrentVisit();
+    return closedOrigin;
+  });
+  if (!succeeded || !closedOrigin || !isCurrentVisit() || store.registOpen) return;
   if (!Number.isInteger(id) || id <= 0) {
     console.warn("[journal-thread] edit save returned to list: thread id is invalid", { id });
     await router.replace({ name: "thread-list" });

@@ -9,6 +9,8 @@ import { joinAppBasePath } from "@/shared/utils/appPath";
 
 /** localStorage 키 접두. 미리보기 ID를 붙여 창 간에 렌더 결과를 전달한다. */
 export const JOURNAL_ENTRY_PREVIEW_STORAGE_PREFIX = "dreamdiary.journal.entry.preview.";
+export const PREVIEW_WAIT_MS = 20_000;
+const previewOwners = new WeakMap<Window, { id: string }>();
 
 /**
  * 미리보기 창에 적용할 콘텐츠 유형. 목록 item/content 클래스 분기와 같다.
@@ -59,7 +61,7 @@ export interface JournalEntryPreviewDraft {
 }
 
 /** 미리보기 창이 렌더하는 확정 페이로드. */
-export interface JournalEntryPreviewView extends JournalEntryPreviewDraft {
+export interface JournalEntryPreviewView extends Omit<JournalEntryPreviewDraft, "content"> {
   markdownContent: string;
   error?: string | null;
 }
@@ -114,9 +116,16 @@ function createPreviewId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function writePreviewView(previewId: string, view: JournalEntryPreviewView): void {
+interface PreviewHandoff {
+  expiresAt: number;
+  view: JournalEntryPreviewView;
+}
+
+function writePreviewView(previewId: string, view: JournalEntryPreviewView, expiresAt: number): void {
   try {
-    localStorage.setItem(previewStorageKey(previewId), JSON.stringify(view));
+    const envelope: PreviewHandoff = { expiresAt, view };
+    localStorage.setItem(previewStorageKey(previewId), JSON.stringify(envelope));
+    window.setTimeout(() => clearPreviewView(previewId), Math.max(0, expiresAt - Date.now()));
   } catch (error) {
     console.error("[journalEntryPreview] preview payload write failed", { previewId, error });
     throw error;
@@ -135,7 +144,9 @@ export async function openJournalEntryPreview(
   draft: JournalEntryPreviewDraft,
   failureMessage: string,
 ): Promise<"opened" | "blocked"> {
+  pruneExpiredPreviewViews();
   const previewId = createPreviewId();
+  const expiresAt = Date.now() + PREVIEW_WAIT_MS;
   const width = resolveJournalEntryPreviewWidth();
   const height = Math.round(window.innerHeight * 0.9);
   const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
@@ -147,40 +158,42 @@ export async function openJournalEntryPreview(
     console.warn("[journalEntryPreview] popup blocked", { contentType: draft.contentType });
     return "blocked";
   }
+  const previous = previewOwners.get(popup);
+  if (previous) clearPreviewView(previous.id);
+  const owner = { id: previewId };
+  previewOwners.set(popup, owner);
+  const canPublish = () => !popup.closed && previewOwners.get(popup) === owner && Date.now() < expiresAt;
   popup.focus();
 
+  const { content, ...metadata } = draft;
+  let rendered: { markdownContent?: string } | null | undefined;
   try {
     const res = await apiPost<{ markdownContent?: string }>("/api/journal/entries/preview", {
-      content: draft.content ?? "",
+      content: content ?? "",
     });
-    const rendered = unwrapObj(res, failureMessage);
-    writePreviewView(previewId, {
-      ...draft,
-      markdownContent: rendered?.markdownContent ?? "",
-      error: null,
-    });
-    console.info("[journalEntryPreview] preview rendered", {
-      contentType: draft.contentType,
-      contentLength: (draft.content ?? "").length,
-    });
-    return "opened";
+    if (!canPublish()) return "opened";
+    rendered = unwrapObj(res, failureMessage);
   } catch (error) {
+    if (!canPublish()) return "opened";
     const message = error instanceof Error ? error.message : failureMessage;
-    writePreviewView(previewId, {
-      ...draft,
-      markdownContent: "",
-      error: message,
-    });
+    writePreviewView(previewId, { ...metadata, markdownContent: "", error: message }, expiresAt);
     console.error("[journalEntryPreview] preview render failed", {
       contentType: draft.contentType,
       message,
     });
     throw error;
   }
+  if (canPublish()) {
+    writePreviewView(previewId, {
+      ...metadata, markdownContent: rendered?.markdownContent ?? "", error: null,
+    }, expiresAt);
+  }
+  return "opened";
 }
 
-/** localStorage에 쌓인 미리보기 페이로드를 읽는다. 파싱 실패 시 null. */
+/** localStorage에 쌓인 미리보기 페이로드를 읽는다. 유효 기간이 지나면 제거한다. */
 export function readPreviewView(previewId: string): JournalEntryPreviewView | null {
+  if (!isPreviewId(previewId)) return null;
   let raw: string | null = null;
   try {
     raw = localStorage.getItem(previewStorageKey(previewId));
@@ -189,17 +202,43 @@ export function readPreviewView(previewId: string): JournalEntryPreviewView | nu
     return null;
   }
   if (!raw) return null;
+  const view = parseLivePreview(raw);
+  if (!view) clearPreviewView(previewId);
+  return view;
+}
+
+function parseLivePreview(raw: string): JournalEntryPreviewView | null {
   try {
-    const parsed = JSON.parse(raw) as JournalEntryPreviewView;
-    if (!parsed || typeof parsed !== "object") return null;
-    return parsed;
-  } catch (error) {
-    console.error("[journalEntryPreview] preview payload parse failed", { previewId, error });
+    const envelope = JSON.parse(raw) as Partial<PreviewHandoff> | null;
+    if (!envelope || typeof envelope.expiresAt !== "number" || !Number.isFinite(envelope.expiresAt) ||
+        envelope.expiresAt <= Date.now() || typeof envelope.view?.markdownContent !== "string") return null;
+    return envelope.view;
+  } catch {
     return null;
+  }
+}
+
+/** 이전 실행에서 남은 미리보기 키만 정리한다. 활성 다른 창의 전달 데이터는 보존한다. */
+export function pruneExpiredPreviewViews(): void {
+  try {
+    const previewKeys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
+      .filter((key): key is string => key != null && key.startsWith(JOURNAL_ENTRY_PREVIEW_STORAGE_PREFIX) &&
+        isPreviewId(key.slice(JOURNAL_ENTRY_PREVIEW_STORAGE_PREFIX.length)));
+    for (const key of previewKeys) {
+      const raw = localStorage.getItem(key);
+      if (raw && !parseLivePreview(raw)) localStorage.removeItem(key);
+    }
+  } catch {
+    // A storage restriction should not block opening the preview.
   }
 }
 
 /** 전달이 끝난 미리보기 페이로드를 제거한다. */
 export function clearPreviewView(previewId: string): void {
-  localStorage.removeItem(previewStorageKey(previewId));
+  if (!isPreviewId(previewId)) return;
+  try {
+    localStorage.removeItem(previewStorageKey(previewId));
+  } catch {
+    // Storage may be unavailable; do not let cleanup mask the view or its error.
+  }
 }

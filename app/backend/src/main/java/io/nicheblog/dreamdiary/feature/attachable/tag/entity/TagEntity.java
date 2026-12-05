@@ -45,8 +45,9 @@ public class TagEntity extends BaseCrudEntity {
     @Comment("태그 카테고리 ID")
     private Integer tagCategoryId;
 
-    @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "tag_category_id", referencedColumnName = "id", insertable = false, updatable = false)
+    @Fetch(FetchMode.SELECT)
     @NotFound(action = NotFoundAction.IGNORE)
     private TagCategoryEntity tagCategory;
 

@@ -319,7 +319,8 @@ import axios from "axios";
 import { useJournalThreadStore } from "@/features/journal/stores/journalThread";
 import { THREAD_PREFIX_SCOPE_NONE } from "@/features/journal/stores/journalThreadList";
 import PersonalPrefixManageModal from "@/features/user/components/PersonalPrefixManageModal.vue";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { useCommentModalStore } from "@/features/attachable/stores/commentModal";
+import { useHistoryModalStore } from "@/features/attachable/stores/historyModal";
 import type { JournalThreadDto } from "@/features/journal/stores/journalThread";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import TagChip from "@/shared/ui/tag/TagChip.vue";
@@ -336,7 +337,8 @@ interface SearchTagDto {
 }
 
 const store = useJournalThreadStore();
-const attachableStore = useAttachableModalStore();
+const historyStore = useHistoryModalStore();
+const commentStore = useCommentModalStore();
 const { t } = useLocaleStore();
 const router = useRouter();
 
@@ -446,7 +448,7 @@ function hasHistory(thread: JournalThreadDto): boolean {
 /** 스레드 본문 이력 모달을 연다. */
 function openHistory(thread: JournalThreadDto): void {
   if (!thread.id) return;
-  void attachableStore.openHistory(thread.contentType ?? "JOURNAL_THREAD", thread.id);
+  void historyStore.openHistory(thread.contentType ?? "JOURNAL_THREAD", thread.id);
 }
 
 /** 스레드 태그 보유 여부 */
@@ -483,7 +485,7 @@ function membershipPeriodOf(thread: JournalThreadDto): string {
 function openCommentList(thread: JournalThreadDto): void {
   const contentType = thread.contentType ?? "JOURNAL_THREAD";
   if (!thread.id || !contentType) return;
-  void attachableStore.openCommentList(thread.id, contentType);
+  void commentStore.openCommentList(thread.id, contentType);
 }
 
 /**

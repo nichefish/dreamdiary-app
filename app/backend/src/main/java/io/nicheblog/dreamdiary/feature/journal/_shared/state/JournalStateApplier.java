@@ -23,6 +23,7 @@ public final class JournalStateApplier {
         if (state == null || stateKey == null) return;
         switch (stateKey) {
             case COLLAPSED -> state.setCollapsed(isEnabled);
+            case EXPANDED -> state.setExpanded(isEnabled);
             case IMPRTC -> state.setImprtc(isEnabled);
             case REFRNC -> state.setRefrnc(isEnabled);
             case NHTMR -> state.setNhtmr(isEnabled);

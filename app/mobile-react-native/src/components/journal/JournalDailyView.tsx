@@ -13,6 +13,7 @@ import { JournalDatePickerModal } from "./JournalDatePickerModal";
 import { JournalDayRegistModal } from "./JournalDayRegistModal";
 import { JournalDayList } from "./JournalDayList";
 import { JournalPeriodTagCloudPanel } from "./JournalPeriodTagCloudPanel";
+import { useJournalPeriodRefresh } from "../../hooks/useJournalPeriodRefresh";
 import { JournalPeriodThreadPanel } from "./JournalPeriodThreadPanel";
 import { JournalCopyShareBar } from "./JournalCopyShareBar";
 import { buildEntriesCopyText, entriesOfDay } from "../../utils/journalCopy";
@@ -59,10 +60,12 @@ export function JournalDailyView({
     chapters,
     topDreams,
     hasAny,
+    hasUnconfirmedRefresh,
     canRegister,
     load,
     onRefresh
   } = useJournalDay(selectedDate);
+  const periodRefresh = useJournalPeriodRefresh(selectedDate, onRefresh);
 
   function openRegistration() {
     if (!canRegister) {
@@ -136,13 +139,13 @@ export function JournalDailyView({
     <ScrollView
       contentContainerStyle={styles.container}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />
+        <RefreshControl refreshing={refreshing || periodRefresh.refreshing} onRefresh={periodRefresh.onRefresh} tintColor={colors.accent} />
       }
     >
-      <JournalPeriodTagCloudPanel period={{ stdrdDt: selectedDate }} title="이 날의 태그" />
-      <JournalPeriodThreadPanel query={{ viewType: "DAILY", stdrdDt: selectedDate }} title="이 날의 스레드" />
+      <JournalPeriodTagCloudPanel refreshRef={periodRefresh.tags} period={{ stdrdDt: selectedDate }} title="이 날의 태그" />
+      <JournalPeriodThreadPanel refreshRef={periodRefresh.threads} query={{ viewType: "DAILY", stdrdDt: selectedDate }} title="이 날의 스레드" />
 
-      {!loading && error == null && hasAny && day != null && (
+      {!loading && error == null && !hasUnconfirmedRefresh && hasAny && day != null && (
         <JournalCopyShareBar
           label="이 날 기록"
           buildText={() => buildEntriesCopyText(entriesOfDay(day))}
@@ -153,6 +156,7 @@ export function JournalDailyView({
       <JournalDayList
         loading={loading}
         error={error}
+        onRetry={() => { void load(); }}
         hasAny={hasAny}
         chapters={chapters}
         topDreams={topDreams}

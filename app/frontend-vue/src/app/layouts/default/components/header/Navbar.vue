@@ -1,49 +1,6 @@
 <template>
   <!--begin::Navbar-->
   <div class="app-navbar flex-shrink-0">
-    <!--begin::Activities-->
-    <div class="app-navbar-item ms-1 ms-md-4">
-      <!--begin::Drawer toggle-->
-      <div
-        class="btn btn-icon btn-custom btn-icon-muted btn-active-light btn-active-color-primary w-35px h-35px"
-        id="kt_activities_toggle"
-      >
-        <KTIcon icon-name="messages" icon-class="fs-2" />
-      </div>
-      <!--end::Drawer toggle-->
-    </div>
-    <!--end::Activities-->
-    <!--begin::Notifications-->
-    <div class="app-navbar-item ms-1 ms-md-4">
-      <!--begin::Menu- wrapper-->
-      <div
-        class="btn btn-icon btn-custom btn-icon-muted btn-active-light btn-active-color-primary w-35px h-35px"
-        data-kt-menu-trigger="{default: 'click', lg: 'hover'}"
-        data-kt-menu-attach="parent"
-        data-kt-menu-placement="bottom-end"
-        id="kt_menu_item_wow"
-      >
-        <KTIcon icon-name="notification-status" icon-class="fs-2" />
-      </div>
-      <KTNotificationMenu />
-      <!--end::Menu wrapper-->
-    </div>
-    <!--end::Notifications-->
-    <!--begin::Chat-->
-    <div class="app-navbar-item ms-1 ms-md-4">
-      <!--begin::Menu wrapper-->
-      <div
-        class="btn btn-icon btn-custom btn-icon-muted btn-active-light btn-active-color-primary w-35px h-35px position-relative"
-        id="kt_drawer_chat_toggle"
-      >
-        <KTIcon icon-name="message-text-2" icon-class="fs-2" />
-        <span
-          class="bullet bullet-dot bg-success h-6px w-6px position-absolute translate-middle top-0 start-50 animation-blink"
-        ></span>
-      </div>
-      <!--end::Menu wrapper-->
-    </div>
-    <!--end::Chat-->
     <!--begin::Theme mode-->
     <div class="app-navbar-item ms-1 ms-md-3">
       <!--begin::Menu toggle-->
@@ -133,7 +90,6 @@ import {
 } from "@/shared/utils/profileImage";
 import { computed, defineComponent } from "vue";
 import { useRouter } from "vue-router";
-import KTNotificationMenu from "@/app/layouts/default/components/menus/NotificationsMenu.vue";
 import KTUserMenu from "@/app/layouts/default/components/menus/UserAccountMenu.vue";
 import { useAuthStore } from "@/shared/auth/stores/auth";
 import { useMenuStore, type MenuMode } from "@/shared/menu/stores/menu";
@@ -143,7 +99,6 @@ import { useLocaleStore } from "@/shared/i18n/stores/locale";
 export default defineComponent({
   name: "header-navbar",
   components: {
-    KTNotificationMenu,
     KTUserMenu,
   },
   setup() {
@@ -167,9 +122,12 @@ export default defineComponent({
     const toggleLocale = () => {
       localeStore.setLocale(localeStore.locale === "ko" ? "en" : "ko");
     };
+    let menuModeIntent = 0;
     const onMenuModeChange = async (event: Event) => {
+      const intent = ++menuModeIntent;
       const nextMode = (event.target as HTMLSelectElement).value as MenuMode;
       await menuStore.setMenuMode(nextMode);
+      if (intent !== menuModeIntent) return;
       await router.push(nextMode === "MNGR" ? "/admin" : "/journal/day/home");
     };
     return {

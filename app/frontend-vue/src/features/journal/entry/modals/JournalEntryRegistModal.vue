@@ -172,7 +172,7 @@
                 <label class="d-flex align-items-center mb-2">
                   <span class="text-gray-700 fs-6 fw-bolder">{{ t('common.body') }}</span>
                 </label>
-                <RichEditor :model-value="model.content" @update:model-value="model && (model.content = $event)" :enable-templates="true" />
+                <RichEditor :upload-session="model" :model-value="model.content" @update:model-value="model && (model.content = $event)" :enable-templates="true" />
               </div>
             </div>
             <!--end::본문-->
@@ -232,7 +232,7 @@
 <script setup lang="ts">
 import { swalConfirm, swalAlert, swalRequestError, swalAjaxResult } from "@/shared/utils/swal";
 import { useSafeModalClose } from "@/shared/utils/safeModalClose";
-import { ref, computed, watch, onMounted, nextTick } from "vue";
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from "vue";
 import RichEditor from "@/shared/ui/editor/RichEditor.vue";
 import TagifyEditor from "@/shared/ui/tag/TagifyEditor.vue";
 import { Modal } from "bootstrap";
@@ -267,6 +267,8 @@ const emit = defineEmits<{
 const modalEl = ref<HTMLElement | null>(null);
 const submitting = ref(false);
 let bsModal: InstanceType<typeof Modal> | null = null;
+let disposed = false;
+onBeforeUnmount(() => { disposed = true; });
 const { closeArmed, requestSafeClose, resetSafeClose } = useSafeModalClose(() => {
   modalStore.closeEntryRegist();
 });
@@ -366,9 +368,16 @@ onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value, { backdrop: "static", keyboard: false });
     /* bootstrap 이벤트로 store 와 상태를 동기화한다 */
+    modalEl.value.addEventListener("hide.bs.modal", () => {
+      if (modalStore.entryRegistOpen) modalStore.closeEntryRegist();
+    });
+    /** 전환 중 무시된 show/hide 요청은 완료 시 최신 상태에 맞춘다. */
+    modalEl.value.addEventListener("shown.bs.modal", () => {
+      if (!modalStore.entryRegistOpen) bsModal?.hide();
+    });
     modalEl.value.addEventListener("hidden.bs.modal", () => {
       resetSafeClose();
-      modalStore.closeEntryRegist();
+      if (modalStore.entryRegistOpen) bsModal?.show();
     });
   }
 });
@@ -460,10 +469,10 @@ function refreshEntryTagCloud(contentType?: string): void {
   }
 }
 
-async function refreshCurrentDayView(contentType?: string): Promise<boolean> {
+async function refreshCurrentDayView(contentType?: string, savedDate?: string): Promise<boolean> {
   if (threadStore.detailOpen || route.name === "thread-detail") {
     if (route.name !== "journal-entry-search") refreshEntryTagCloud(contentType);
-    await refreshJournalEntryHostForRoute(journalStore, threadStore, route, model.value?.stdrdDt);
+    await refreshJournalEntryHostForRoute(journalStore, threadStore, route, savedDate);
     return false;
   }
 
@@ -475,7 +484,7 @@ async function refreshCurrentDayView(contentType?: string): Promise<boolean> {
   const detailRefreshed = await prepareOpenDayDetail();
   if (detailRefreshed) return true;
 
-  await refreshJournalEntryHostForRoute(journalStore, threadStore, route, model.value?.stdrdDt);
+  await refreshJournalEntryHostForRoute(journalStore, threadStore, route, savedDate);
   return false;
 }
 
@@ -510,33 +519,43 @@ function resolveSavedDate(responseData: Record<string, unknown>, fallbackDate?: 
 
 /** 등록/수정 처리. API 는 등록/수정 모두 POST. */
 async function submit() {
-  if (submitting.value) return;
-  if (!model.value) return;
-  const wasModify = isModify.value;
-  const fallbackEntryId = model.value.id;
-  const fallbackDate = model.value.stdrdDt;
+  const target = model.value;
+  if (submitting.value || !target || !modalStore.entryRegistOpen || modalStore.entryRegistLoading) return;
+  const intent = modalStore.currentEntryRegistIntent();
+  const hostPath = route.fullPath;
+  const hostThreadId = threadStore.detailModel?.id;
+  const sameHost = () => !disposed && hostPath === route.fullPath && hostThreadId === threadStore.detailModel?.id;
+  const stillCurrent = () => sameHost() && modalStore.entryRegistOpen
+    && model.value === target && modalStore.currentEntryRegistIntent() === intent;
+  const wasModify = !!target.id;
+  const fallbackEntryId = target.id;
+  const fallbackDate = target.stdrdDt;
+  const savedContentType = target.contentType;
+  const savedChapterId = target.journalChapterId;
+  const hasTag = showTag.value;
   submitting.value = true;
   try {
-    const confirmed = await swalConfirm(wasModify ? t("common.confirm.mdf") : t("common.confirm.reg"));
-    if (!confirmed) return;
-
+    // 확인 시작 시의 작성 내용을 전송한다. 다른 편집 의도의 모델을 다시 읽지 않는다.
     const formData = new FormData();
-    if (model.value.id) formData.append("id", String(model.value.id));
-    formData.append("contentType", model.value.contentType ?? "");
-    formData.append("journalDayId", String(model.value.journalDayId ?? ""));
-    formData.append("journalChapterId", String(model.value.journalChapterId ?? ""));
-    formData.append("title", model.value.title ?? "");
-    formData.append("prefixId", model.value.prefixId == null ? "" : String(model.value.prefixId));
-    formData.append("content", model.value.content ?? "");
-    if (model.value.sortOrder != null) formData.append("sortOrder", String(model.value.sortOrder));
+    if (fallbackEntryId) formData.append("id", String(fallbackEntryId));
+    formData.append("contentType", savedContentType ?? "");
+    formData.append("journalDayId", String(target.journalDayId ?? ""));
+    formData.append("journalChapterId", String(savedChapterId ?? ""));
+    formData.append("title", target.title ?? "");
+    formData.append("prefixId", target.prefixId == null ? "" : String(target.prefixId));
+    formData.append("content", target.content ?? "");
+    if (target.sortOrder != null) formData.append("sortOrder", String(target.sortOrder));
     if (isDiary.value) {
-      formData.append("collapsedYn", model.value.collapsedYn ?? "");
-      formData.append("imprtcYn", model.value.imprtcYn ?? "");
+      formData.append("collapsedYn", target.collapsedYn ?? "");
+      formData.append("imprtcYn", target.imprtcYn ?? "");
     }
     if (isDream.value) {
-      formData.append("dreamerName", model.value.dreamerName?.trim() ?? "");
+      formData.append("dreamerName", target.dreamerName?.trim() ?? "");
     }
-    if (showTag.value) formData.append("tag.tagListStr", model.value.tag?.tagListStrWithCtgr ?? "");
+    if (hasTag) formData.append("tag.tagListStr", target.tag?.tagListStrWithCtgr ?? "");
+
+    const confirmed = await swalConfirm(wasModify ? t("common.confirm.mdf") : t("common.confirm.reg"), { action: wasModify ? "modify" : undefined });
+    if (!confirmed || !stillCurrent()) return;
 
     /* 등록/수정 API 는 모두 POST (backend @PostMapping) */
     const url = wasModify
@@ -547,17 +566,20 @@ async function submit() {
     });
 
     if (res.data?.rslt) {
-      if (showTag.value && model.value.contentType) {
-        modalStore.applyCategoryMapsFromSaveResponse(
-          res.data?.rsltMap,
-          model.value.contentType,
-        );
-      }
       const savedEntryId = resolveSavedEntryId(res.data ?? {}, fallbackEntryId);
       const savedDate = resolveSavedDate(res.data ?? {}, fallbackDate);
-      const savedContentType = model.value.contentType;
-      const savedChapterId = model.value.journalChapterId;
+      if (!stillCurrent()) {
+        // 이미 처리된 저장은 동일 호스트에서 원래 날짜 기준으로만 다시 읽는다.
+        if (sameHost()) {
+          if (route.name !== "journal-entry-search") refreshEntryTagCloud(savedContentType);
+          await refreshJournalEntryHostForRoute(journalStore, threadStore, route, savedDate);
+        }
+        return;
+      }
+      if (hasTag && savedContentType) modalStore.applyCategoryMapsFromSaveResponse(res.data?.rsltMap, savedContentType);
       close();
+      const closedIntent = modalStore.currentEntryRegistIntent();
+      const stillClosed = () => sameHost() && modalStore.currentEntryRegistIntent() === closedIntent;
       const successPayload = { entryId: savedEntryId, stdrdDt: savedDate, isModify: wasModify };
       const prepareTasks: Promise<void>[] = [];
       if (route.name === "journal-entry-search") {
@@ -576,11 +598,15 @@ async function submit() {
         message: res.data?.message,
         successFallback: wasModify ? t("common.result.modified") : t("common.result.registered"),
       });
+      if (!stillClosed()) {
+        if (sameHost()) await refreshJournalEntryHostForRoute(journalStore, threadStore, route, savedDate);
+        return;
+      }
       if (route.name === "journal-entry-search") {
         if (threadStore.detailOpen) {
           await refreshJournalEntryHostForRoute(journalStore, threadStore, route, savedDate);
         }
-        emit("success", successPayload);
+        if (stillClosed()) emit("success", successPayload);
       } else {
         const shouldExpandCreatedChapter = !wasModify
           && savedChapterId !== undefined
@@ -594,8 +620,8 @@ async function submit() {
           });
         }
         try {
-          const detailRefreshed = await refreshCurrentDayView(savedContentType);
-          scrollDayDetailIfRefreshed(savedEntryId, detailRefreshed);
+          const detailRefreshed = await refreshCurrentDayView(savedContentType, savedDate);
+          if (stillClosed()) scrollDayDetailIfRefreshed(savedEntryId, detailRefreshed);
           await nextTick();
         } finally {
           if (shouldExpandCreatedChapter) {
@@ -603,7 +629,7 @@ async function submit() {
           }
         }
       }
-    } else {
+    } else if (stillCurrent()) {
       void swalAjaxResult({
         rslt: false,
         message: res.data?.message,
@@ -611,7 +637,7 @@ async function submit() {
       });
     }
   } catch (e: unknown) {
-    void swalRequestError(e);
+    if (stillCurrent()) void swalRequestError(e);
   } finally {
     submitting.value = false;
   }

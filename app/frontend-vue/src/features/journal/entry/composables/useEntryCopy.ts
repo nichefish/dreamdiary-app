@@ -7,10 +7,11 @@
 import { computed, type ComputedRef } from "vue";
 import { joinAppBasePath } from "@/shared/utils/appPath";
 import { swalFire } from "@/shared/utils/swal";
+import { showManualCopy, tryWriteClipboard } from "@/features/journal/utils/manualClipboardCopy";
 import { useAuthStore } from "@/shared/auth/stores/auth";
 import type { JournalEntryDto } from "@/features/journal/stores/journal";
 import { getWeekDayStr } from "@/features/journal/utils/journalDate";
-import { htmlToPlainText } from "@/features/journal/utils/htmlToPlainText";
+import { htmlToPlainText } from "@/shared/utils/htmlToPlainText";
 import {
   appendReflectionsToCopyText,
   type CopyReflectionMode,
@@ -53,17 +54,12 @@ export function useEntryCopy(options: UseEntryCopyOptions) {
     const baseText = [dateLine, raw].filter(Boolean).join(JOURNAL_COPY_LINE_BREAK);
     /* 공통 formatter가 모드별 리플렉션 포함 여부와 본문 사이의 CRLF 빈 줄 경계를 함께 보장한다. */
     const text = appendReflectionsToCopyText(baseText, reflections.value, mode);
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await tryWriteClipboard(text)) {
       /* 성공 토스트는 복사 범위를 명시한다: 전체/보류 제외/본문만, 리플렉션이 없으면 공용 문구. */
       const successKey = copySuccessKey(mode, reflections.value.length > 0);
       void swalFire({ icon: "success", text: t(successKey) });
-    } catch (error: unknown) {
-      console.error("[journal-entry-copy] clipboard copy failed", {
-        entryId: entry.value.id,
-        mode,
-      }, error);
-      void swalFire({ icon: "error", text: t("common.copy.failure") });
+    } else {
+      await showManualCopy(text, t);
     }
   }
 
@@ -84,15 +80,10 @@ export function useEntryCopy(options: UseEntryCopyOptions) {
     }
     const path = joinAppBasePath(`/journal/daily?stdrdDt=${encodeURIComponent(stdrdDt)}&entryId=${entry.value.id}`);
     const url = `${window.location.origin}${path}`;
-    try {
-      await navigator.clipboard.writeText(url);
+    if (await tryWriteClipboard(url)) {
       void swalFire({ icon: "success", text: t("common.copy.success") });
-    } catch (error: unknown) {
-      console.error("[journal-entry-copy] link copy failed", {
-        entryId: entry.value.id,
-        stdrdDt,
-      }, error);
-      void swalFire({ icon: "error", text: t("common.copy.failure") });
+    } else {
+      await showManualCopy(url, t);
     }
   }
 

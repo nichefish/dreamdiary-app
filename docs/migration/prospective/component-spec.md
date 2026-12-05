@@ -6,6 +6,8 @@
 
 `useProspectiveKeepModalStore.registModel`의 말머리·제목·순서·일시·유효 기한·위치·Project·본문·태그를 편집한다. 제목은 유일한 필수값이며 라벨의 공통 `required` 클래스로 필수 표시를 제공한다. PC에서는 Project를 말머리 왼쪽에 두고 Project·말머리·제목·수정 순서를 한 행에 표시하며 모바일에서는 세로로 표시한다. 말머리가 없으면 제목이 해당 영역까지 확장하고 위치는 전체 행을 사용한다. Project 선택지는 사용자 활성 목록이며 미지정 또는 하나를 선택한다. 선택한 Project 탭의 신규 모달은 해당 Project를 초기값으로 사용한다. 태그는 `TagifyEditor`와 `PROSPECTIVE_KEEP` categoryMap을 사용한다. 말머리는 `PROSPECTIVE_KEEP` 개인 활성 목록을 사용하며, 선택지가 없으면 필드를 표시하지 않는다. 저장된 비활성 말머리는 수정 시 표시해 같은 선택의 유지·해제를 허용한다.
 
+웹 Keep 등록 폼의 태그 자동완성은 같은 초기 조회를 공유한다. 저장 후 최신 조회가 추천을 갱신하며, 실패 시 마지막 추천을 유지하고 다음 열기에서 다시 읽는다.
+
 일시 원문은 그대로 보존하고 유효 기한은 클라이언트가 확정한 절대 날짜만 전송한다. 신규는 `POST /api/prospective/keeps`, 수정은 `POST /api/prospective/keep/{id}`를 사용한다.
 
 **미리보기**: 푸터 저장 왼쪽에 `btn-sm btn-light-primary` · `bi-eye` · `common.preview` 버튼을 둔다. 저널 엔트리 등록 모달과 같은 `/journal/entry/preview-pop` 새 창·`POST /api/journal/entries/preview` 계약을 쓰며 콘텐츠 유형은 `PROSPECTIVE_KEEP`이다. 말머리·제목·순서·중요 별(수정 모달을 연 시점의 `IMPRTC` 보유 여부)과 작성 중 본문을 Keep `markdownContent`와 같은 렌더로 표시하고 저장하지 않는다. 제목 아래에는 값이 있는 일시·유효 기한(남은/지난 일수 포함)·위치·Project를 `라벨 값` 줄로, 태그를 `TagChip`으로 표시하며 라벨은 모달 필드와 같은 i18n 키를 쓴다. 본문은 저널 목록의 좌우 여백 칸 없이 표시한다. 툴팁·실패 문구는 `journal.entry.preview.*`, 팝업 차단은 `common.error.popup`을 쓴다.
@@ -58,13 +60,15 @@ Keep 행의 컨텍스트 메뉴에서 Project 미지정과 Project 목록을 단
 
 ✓ `utils/keepFormData.ts`의 `KeepCreateInput`과 `toKeepFormData`는 신규 등록 입력만 직렬화한다. 제목은 공백 제거 후 1~100자, 일시 원문은 최대 200자, 기한은 실제 존재하는 절대 날짜 또는 빈 값, Project는 양의 정수 ID 또는 미지정이다. 제목·일시·기한·Project와 신규 빈 말머리·위치·본문·태그의 8개 필드를 FormData로 보내며 순번은 서버가 배정한다. 기한은 호출자가 확정하고 직렬화는 일시 원문을 재해석하지 않는다.
 
-✓ `utils/keepQuickAdd.ts`는 모바일 빠른 추가 규칙을 소유한다. 기본 Project(현재 Project 칩, `전체`·`미지정`은 미지정), 일시 → 기한 추출, 기한 입력 해석과 안내 문구, 저장 전 입력 검사(`toKeepFormData`와 같은 길이·날짜 규칙, 말머리 ID 전달), 등록 실패 메시지 분류(서버 응답 실패 / 응답 없는 전송 오류)가 여기에 있다. `components/keep/KeepQuickAddSheet.tsx`는 입력 상태, 기한의 자동/직접 수정 구분, 말머리 칩(`prefixes` prop: 활성 PROSPECTIVE_KEEP 선택지, 비면 숨김, `textClass` 색), 저장 중 잠금을 관리하고 저장 자체는 `onSubmit`으로 `KeepHomeScreen`에 위임한다. 등록 성공(후속 단계 실패 포함)·응답 없는 오류 뒤 시트 닫기와 목록 안내(`notifyBrief`)는 `KeepHomeScreen`이 맡는다(연속 입력 없음). 빠른 추가 시트는 신규 등록 입력을 소유하며 `tagMap` prop(웹 자동완성 맵)으로 기존 태그 선택 칩을 그린다. `utils/keepTags.ts`는 태그 후보 펼치기·검색·토글·Tagify 직렬화·상세 태그 해석을, `utils/keepEdit.ts`는 수정 초기값·선택지(비활성 말머리·종결 Project 유지)·동시 수정 판정·실패 메시지를, `keepFormData.toKeepEditFormData`는 웹 수정 모달과 같은 전체 재전송(보존 필드 복사, 불가 시 `KeepEditPreserveError`)을 소유한다. `utils/keepTerminalSort.ts`는 종결 정렬과 함께 `splitTerminalByWindow`(`KEEP_TERMINAL_WINDOW_DAYS`=7, 종결 시각 기준 최근/이전 분리, 순서 유지)를 소유하고 `KeepHomeScreen`이 펼침 상태(`showOlderTerminal`)와 `이전 종결 N개 더 보기`/`접기` 줄을 맡는다. 수정 흐름(초기화·임시 값·보존·동시 수정·저장 뒤 콜백)은 `components/keep/useKeepEdit.ts`가 소유하고 `KeepDetailScreen`이 읽기·편집 통합 화면으로 사용한다. `KeepInlineEditor`는 항목 아래 편집 영역 하나, 기한 달력, 기존 태그 선택과 임시 값 표시를 소유한다. 목록 ⋯ `수정`은 같은 화면의 제목 편집을 연다. `utils/keepManage.ts`는 삭제 확인 문구·파괴적 확인(`confirmKeepDelete`, Alert 주입)·Project 대상 판정·안내·실패 메시지를 소유한다. `KeepLifecycleMenu`는 `onEdit`를 받아 메뉴 아래 `✎ 수정`을 그린다. Project 변경은 통합 화면의 임시 값과 전체 저장에 포함하고 삭제는 같은 화면의 확인 대화상자를 거친다. Keep 말머리 색은 `types/prospectiveKeep.keepPrefixColor`(textClass → 색, 없으면 `#287D94`) 하나를 목록·상세·시트·필터가 공유한다.
+✓ `utils/keepQuickAdd.ts`는 모바일 빠른 추가 규칙을 소유한다. 기본 Project(현재 Project 칩, `전체`·`미지정`은 미지정), 일시 → 기한 추출, 기한 입력 해석과 안내 문구, 저장 전 입력 검사(`toKeepFormData`와 같은 길이·날짜 규칙, 말머리 ID 전달), 등록 실패 메시지 분류(서버 응답 실패 / 응답 없는 전송 오류)가 여기에 있다. `components/keep/KeepQuickAddSheet.tsx`는 입력 상태, 기한의 자동/직접 수정 구분, 말머리 칩(`prefixes` prop: 활성 PROSPECTIVE_KEEP 선택지, 비면 숨김, `textClass` 색), 저장 중 잠금을 관리하고 저장 자체는 `onSubmit`으로 `KeepHomeScreen`에 위임한다. 등록 성공(후속 단계 실패 포함)·응답 없는 오류 뒤 시트 닫기와 목록 안내(`notifyBrief`)는 `KeepHomeScreen`이 맡는다(연속 입력 없음). 빠른 추가 시트는 신규 등록 입력을 소유하며 `tagMap` prop(웹 자동완성 맵)으로 기존 태그 선택 칩을 그린다. `utils/keepTags.ts`는 태그 후보 펼치기·검색·토글·Tagify 직렬화·상세 태그 해석을, `utils/keepEdit.ts`는 수정 초기값·선택지(비활성 말머리·종결 Project 유지)·동시 수정 판정·실패 메시지를, `keepFormData.toKeepEditFormData`는 웹 수정 모달과 같은 전체 재전송(보존 필드 복사, 불가 시 `KeepEditPreserveError`)을 소유한다. `utils/keepTerminalSort.ts`는 종결 정렬과 함께 `splitTerminalByWindow`(`KEEP_TERMINAL_WINDOW_DAYS`=7, 종결 시각 기준 최근/이전 분리, 순서 유지)를 소유하고 `KeepHomeScreen`이 펼침 상태(`showOlderTerminal`)와 `이전 종결 N개 더 보기`/`접기` 줄을 맡는다. 수정 흐름(초기화·임시 값·보존·동시 수정·저장 뒤 콜백)은 `components/keep/useKeepEdit.ts`가 소유하고 `KeepDetailScreen`이 읽기·편집 통합 화면으로 사용한다. `KeepInlineEditor`는 항목 아래 편집 영역 하나, 기한 달력, 기존 태그 선택과 임시 값 표시를 소유한다. 목록 ⋯ `수정`은 같은 화면의 제목 편집을 연다. `utils/keepManage.ts`는 삭제 확인 문구·Project 대상 판정·안내·실패 메시지를 소유한다. `KeepLifecycleMenu`는 `onEdit`를 받아 메뉴 아래 `✎ 수정`을 그린다. Project 변경은 통합 화면의 임시 값과 전체 저장에 포함하고 삭제는 같은 화면의 확인 대화상자를 거친다. Keep 말머리 색은 `types/prospectiveKeep.keepPrefixColor`(textClass → 색, 없으면 `#287D94`) 하나를 목록·상세·시트·필터가 공유한다.
 
 ## 모바일 Keep 서버 알림 (2-5)
 
 ✓ `KeepPushRegistration`은 인증 세대·직렬 등록/해제·로그아웃 잠금을 소유한다. `keepPush.ts`는 expo-notifications 채널·권한·Expo 토큰 조회와 expo-crypto 설치 UUID의 SecureStore 저장을 담당한다. 원본 토큰·개인 제목·본문은 로그와 수신 상태에 포함하지 않는다. `keepPushTap.ts`는 날짜·슬롯 검증과 인증 준비 후 새 KeepHome 진입을 담당한다. `KeepReminderRestController`는 현재 인증 소유자의 최신 알림 대상 DTO 조회를 제공하고 동일 `KeepReminderPolicy`를 사용한다.
 
 ## 모바일 Keep 읽기·편집 통합 기반
+
+✓ `components/ChangeConfirmModal.tsx`의 `useChangeConfirmation`과 `ChangeConfirmModal`이 수정 저장·삭제 확인의 `3 → 2 → 1 → OK`, 조기 실행 차단·단일 결정·취소·타이머 정리를 소유한다. `KeepDetailScreen`은 본문·입력 검사 뒤 확인을 연결하고, 확인 뒤 기존 수정·삭제 경로를 실행한다. 대기와 취소 계약은 [모바일 화면 스펙](../mobile/screen-spec.md#수정삭제-확인-대기)을 따른다.
 
 ✓ `KeepEditDraft`는 제목·일시·확정 기한·Project·말머리·중요·태그·위치·본문 원문을 임시 값으로 소유한다. `keepEditDraft`는 상세의 위치·본문과 태그를 확인한 뒤 초기화하며 확인할 수 없는 원문·태그는 시작을 차단한다. `copyKeepEditDraft`는 태그 객체까지 복사해 편집 기준값을 보존한다. `keepEditDraftChanged`는 모든 편집 필드와 태그 집합을 비교하고 태그 표시 순서만 달라진 경우는 변경으로 판정하지 않는다. 이 함수들은 API 요청을 수행하지 않는다. `useKeepEdit.patch`는 일시의 유효 날짜를 기한에 자동 반영하고 이번 편집에서 직접 지정한 기한·빈 값은 보존한다. 해석 실패는 기존 기한을 유지하며 초기화·취소는 직접 지정 구분을 초기화한다.
 
@@ -85,3 +89,15 @@ Keep 행의 컨텍스트 메뉴에서 Project 미지정과 Project 목록을 단
 ## 모바일 Keep 본문 읽기 간격
 
 ✓ Keep 통합 화면의 본문 읽기는 16 글자 크기·24 줄 높이를 사용한다. HTML 구조 문단 경계는 한 개행으로 표시하고 명시적 br·빈 문단은 보존한다. 블록 태그 사이의 HTML 정렬용 공백은 추가 빈 줄로 표시하지 않는다. 이 표시 옵션은 Keep 읽기에 적용하며 저장·리치 텍스트 편집 원문·복사 변환의 기본 규칙을 유지한다.
+
+### Project 관리 목록 범위
+
+✓ Project 관리 모달은 `전체`(기본) → 활성 개인 말머리(서버 정렬 순) → `말머리 없음` 탭과 `전체 상태`(기본)·진행 중·보류·완료·내려놓음 필터를 제공한다. 두 조건은 이미 조회한 Project 전체 목록에 AND로 적용하며 전역 정렬을 유지한다. 비활성 말머리가 붙은 Project는 전체 탭에 표시한다. 선택 말머리가 활성 선택지에서 빠지면 전체 탭으로 맞춘다. 필터 변경은 편집값을 보존하며 수정 대상이 다시 표시되면 같은 폼을 표시한다. 필터가 적용된 동안 위·아래 순서 이동 버튼을 비활성화한다. 목록 범위 변경 뒤 Metronic 메뉴를 다시 바인딩한다.
+
+✓ `ProspectiveProjectTitle`은 `[말머리]`에 서버 색상·굵기를 적용하고 오른쪽 `me-1` 간격으로 제목과 구분한다. Keep의 Project 탭·관리 행·이동 메뉴가 같은 표현을 공유하며 평문 표시 이름은 `[말머리]이름`을 사용한다.
+
+✓ 웹 Keep의 `useKeepProjection`은 Project·검색·말머리·태그·기한·중요 필터, 진행·최근 완료·종결 그룹과 정렬·펼침 상태·최근 완료 만료 타이머를 소유한다. 원본 목록은 `useKeepData`가 제공하고 화면이 투영에 전달한다. Project 모달·메뉴 재바인딩은 화면이 담당한다. 화면은 브라우저 복귀 이벤트를 투영 시계 갱신 함수에 연결하며, 투영 scope 종료 시 타이머와 감시가 해제된다.
+
+✓ `useKeepData`는 원본 Keep 목록·태그 클라우드·조회 오류와 상태/라이프사이클·말머리 변경·Project 이동·삭제 요청 및 기존 성공 후 재조회를 소유한다. `useKeepProjects`는 연결 개수·Project 조회 오류·말머리/Project 재조회와 선택 Project 범위 조정을 담당한다. 화면은 등록/수정 모달과 Project 레이어·포커스·모달 종료 재조회·메뉴 재바인딩을 연결하며 기존 API 호출 순서·횟수를 유지한다.
+
+✓ `keep/components/ProspectiveKeepPrefixMenu`는 Keep 행 컨텍스트 메뉴의 `말머리 변경` 서브메뉴다. `prefix`(현재 말머리)·`options`(`PROSPECTIVE_KEEP` 활성 개인 선택지)를 받아 `말머리 없음`과 선택지를 그리고, 표시 여부와 비활성 현재 말머리는 등록 모달과 같은 `resolveJournalPrefixField`로 계산한다. 현재와 다른 항목을 고를 때만 `change(prefixId | null)`를 emit하며 요청은 화면이 `useKeepData.changeKeepPrefix`로 보낸다. 진행·종결 행 모두 상태 서브메뉴와 `ProspectiveKeepProjectMoveMenu` 사이에 둔다.

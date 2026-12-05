@@ -84,12 +84,13 @@
             :tags="tagCloud"
             :label="t('common.tag')"
             :loading="tagCloudLoading"
-            :error-message="tagCloudError || null"
+            :error-message="tagCloud.length === 0 ? tagCloudError || null : null"
             :tag-title="t('journal.tag-cloud.menu.tooltip')"
             :selected-tag-id="filterTagId"
             key-prefix="keep-tc-"
             @tag-click="openTagContextMenu"
           />
+          <p v-if="tagCloudError && tagCloud.length" class="text-danger fs-7 mb-0" role="alert">{{ tagCloudError }}</p>
         </div>
         <!--end::태그 클라우드-->
 
@@ -223,6 +224,11 @@
                   </div>
                 </div>
                 <!--end::상태 서브메뉴-->
+                <ProspectiveKeepPrefixMenu
+                  :prefix="item.prefix"
+                  :options="prefixOptions"
+                  @change="changeKeepPrefix(item.id, $event)"
+                />
                 <ProspectiveKeepProjectMoveMenu
                   :project-id="item.projectId"
                   :projects="projectStore.projects"
@@ -373,6 +379,11 @@
                   </div>
                 </div>
                 <!--end::상태 서브메뉴-->
+                <ProspectiveKeepPrefixMenu
+                  :prefix="item.prefix"
+                  :options="prefixOptions"
+                  @change="changeKeepPrefix(item.id, $event)"
+                />
                 <ProspectiveKeepProjectMoveMenu
                   :project-id="item.projectId"
                   :projects="projectStore.projects"
@@ -444,16 +455,18 @@
 </template>
 
 <script setup lang="ts">
+import { useKeepData } from "./composables/useKeepData";
+import { useKeepProjects } from "./composables/useKeepProjects";
+
+import { KEEP_RECENT_PREVIEW_SIZE } from "./utils/recentCompletion";
+import type { JournalPrefixDto } from "@/features/journal/stores/journal";
+import { useKeepProjection, type KeepItem } from "./composables/useKeepProjection";
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from "vue";
 import axios from "axios";
-import { isRecentKeep, recentKeeps, nextKeepCompletionExpiry, KEEP_RECENT_PREVIEW_SIZE } from "./utils/recentCompletion";
-import { byTerminalRecentDesc, splitTerminalByWindow } from "./utils/terminalWindow";
-import { swalAlert, swalConfirm, swalRequestError } from "@/shared/utils/swal";
+import { swalAlert, swalRequestError } from "@/shared/utils/swal";
 import { reinitMetronicAfterDom } from "@/shared/utils/metronicReinit";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { useProspectiveKeepModalStore } from "@/features/prospective/keep/stores/prospectiveKeepModal";
-import type { JournalPrefixDto } from "@/features/journal/stores/journal";
-import { usePersonalPrefixOptionsStore } from "@/features/attachable/stores/personalPrefixOptions";
 import TagCloud, { type TagCloudTag } from "@/shared/ui/tag/TagCloud.vue";
 import TagChip from "@/shared/ui/tag/TagChip.vue";
 import ProspectiveKeepRegistModal from "@/features/prospective/keep/modals/ProspectiveKeepRegistModal.vue";
@@ -462,44 +475,21 @@ import TagContextMenu from "@/shared/ui/tag/TagContextMenu.vue";
 import TagProfileModal from "@/features/attachable/TagProfileModal.vue";
 import { useTagContextMenuStore } from "@/shared/ui/tag/tagContextMenu";
 import { useTagProfileAction } from "@/features/attachable/composables/useTagProfileAction";
-import { PROJECT_PREFIX_CONTENT_TYPE, useProspectiveProjectStore } from "@/features/prospective/project/stores/prospectiveProject";
+import { PROJECT_PREFIX_CONTENT_TYPE } from "@/features/prospective/project/stores/prospectiveProject";
 import ProspectiveProjectManageModal from "@/features/prospective/project/modals/ProspectiveProjectManageModal.vue";
 import ProspectiveProjectTitle from "@/features/prospective/project/components/ProspectiveProjectTitle.vue";
 import PersonalPrefixManageModal from "@/features/user/components/PersonalPrefixManageModal.vue";
 import { MODAL_BASE_Z, MODAL_STEP } from "@/shared/utils/overlayZIndex";
 import ProspectiveKeepProjectMoveMenu from "@/features/prospective/project/components/ProspectiveKeepProjectMoveMenu.vue";
+import ProspectiveKeepPrefixMenu from "@/features/prospective/keep/components/ProspectiveKeepPrefixMenu.vue";
 
-/** Keep 전 범위 항목 — 백엔드 ProspectiveKeepDto 직렬화(scope=all) 중 화면 표시·검색분. */
-interface KeepItem {
-  id: number;
-  title?: string;
-  content?: string;
-  /** 등록 일시 (`yyyy-MM-dd HH:mm:ss`). 목록의 시점 표기에 쓴다. */
-  createdAt?: string;
-  /** 선택된 개인 말머리(표시용). 선택이 없으면 null. */
-  prefix?: JournalPrefixDto | null;
-  /** 부착된 태그(표시·필터용). `tag_content` 연결에서 조립된다. */
-  tag?: { list?: Array<{ tagId?: number; name?: string; ctgr?: string | null }> } | null;
-  /** 부착된 상태(다중). 진행 단계(lifecycle)와 별개 축이다. */
-  state?: { list?: Array<{ stateKey?: string }> } | null;
-  /** 라이프사이클 현재값(백엔드 enrich). 부재 시 OPEN. */
-  lifecycle?: { lifecycleKey?: string | null; resolvedAt?: string | null; changedAt?: string | null } | null;
-  /** 수정 일시 (서버 로컬 `yyyy-MM-dd HH:mm:ss`). 종결 시각 fallback 에 쓴다. */
-  updatedAt?: string | null;
-  /** 유효 기한 (ISO `yyyy-MM-dd`). 일시 원문에서 파생한 값이며 없을 수 있다. */
-  expireDt?: string | null;
-  /** 선택한 Project ID. null이면 Project 미지정이다. */
-  projectId?: number | null;
-}
-
+const { list, error, tagCloud, tagCloudLoading, tagCloudError, fetchList, fetchTagCloud, toggleState, moveKeepProject, changeKeepPrefix, setLifecycle, completeKeep, deleteKeep } = useKeepData();
+const { selectedProjectScope, keyword, filterPrefixId, filterTagId, filterOverdue, filterImportant, filtered, byExpireDtAsc, openItems, completionNow, showAllRecent, recentItems, visibleRecentItems, resolvedItems, terminalSplit, showOlderTerminal, visibleTerminalItems, olderTerminalMoreLabel, terminalGroups, refreshCompletionClock, isOverdueOpen, lifecycleKeyOf, TERMINAL_KEYS, hasState } = useKeepProjection(list);
+const { projectStore, personalPrefixOptionsStore, projectError, projectKeepCounts, loadProjects, refreshProjectPrefixes, handleProjectPrefixesChanged, handleProjectsChanged } = useKeepProjects(list, selectedProjectScope, fetchList);
 const { t } = useLocaleStore();
 const modalStore = useProspectiveKeepModalStore();
-const personalPrefixOptionsStore = usePersonalPrefixOptionsStore();
 const tagContextMenuStore = useTagContextMenuStore();
 const { tagProfileAction } = useTagProfileAction();
-const projectStore = useProspectiveProjectStore();
-/** 기본 범위는 아직 Project에 배치하지 않은 Keep이다. */
-const selectedProjectScope = ref<"UNASSIGNED" | "ALL" | number>("UNASSIGNED");
 const projectManageOpen = ref(false);
 /** Project 말머리 관리 모달 (Project 관리 모달 위 별도 레이어). */
 const projectPrefixManageOpen = ref(false);
@@ -508,171 +498,23 @@ const projectPrefixLayerRef = ref<HTMLElement | null>(null);
 /** 모달 스택 기준(6100) 위, TinyMCE 보조(6190)·SweetAlert(6200) 아래. */
 const PROJECT_PREFIX_LAYER_Z = MODAL_BASE_Z + MODAL_STEP * 5;
 
-/** Project 삭제 확인에 표시할 현재 전 범위 Keep 연결 개수. */
-const projectKeepCounts = computed<Record<number, number>>(() => {
-  const counts: Record<number, number> = {};
-  for (const item of list.value) {
-    if (item.projectId != null) counts[item.projectId] = (counts[item.projectId] ?? 0) + 1;
-  }
-  return counts;
-});
-
 /** Keep 말머리 Scope content_type. 등록/수정 모달과 같은 목록을 쓴다. */
 const PREFIX_CONTENT_TYPE = "PROSPECTIVE_KEEP";
 
 /** 필터 선택지로 쓰는 활성 개인 말머리 목록. */
 const prefixOptions = computed(() => personalPrefixOptionsStore.optionsFor(PREFIX_CONTENT_TYPE));
-
-/** 전 범위 항목(미해결+완료) 원본 목록 */
-const list = ref<KeepItem[]>([]);
-/** 조회 실패 메시지 */
-const error = ref<string | null>(null);
-/** Project 탭 목록 조회 실패 메시지. Keep 목록 실패와 구분한다. */
-const projectError = ref<string | null>(null);
-/** 제목·본문 검색어 (클라이언트 필터) */
-const keyword = ref("");
-/** 말머리 필터 (클라이언트 필터). null 이면 전체. */
-const filterPrefixId = ref<number | null>(null);
-
-/** 태그클라우드 (PROSPECTIVE_KEEP 전체 태그). 표시 계약은 공통 `TagCloud` 를 따른다. */
-const tagCloud = ref<TagCloudTag[]>([]);
-const tagCloudLoading = ref(false);
-const tagCloudError = ref("");
-/** 태그 필터 (클라이언트 필터). null 이면 전체. */
-const filterTagId = ref<number | null>(null);
-/**
- * 기한 지남 필터 (클라이언트 필터).
- * 켜면 「유효 기한이 지났는데 아직 종결되지 않은」 항목만 남긴다 -- 처리하지 않고 쌓인 것을 모아 본다.
- * 종결된 항목은 이미 처리가 끝났으므로 기한이 지났어도 대상이 아니다.
- */
-const filterOverdue = ref(false);
-
-/**
- * 중요 필터 (클라이언트 필터).
- * 켜면 중요(IMPRTC) 상태를 가진 항목만 남긴다. 라이프사이클과 무관하므로 종결 섹션도 그대로 투영한다.
- */
-const filterImportant = ref(false);
-
-/**
- * 말머리·태그·검색어로 거른 목록.
- * 말머리와 태그는 선택 일치(AND), 검색어는 제목·본문 부분일치다.
- * 전 범위 목록을 이미 받아 두므로 세 필터 모두 클라이언트에서 투영한다.
- */
-const filtered = computed<KeepItem[]>(() => {
-  const k = keyword.value.trim().toLowerCase();
-  const prefixId = filterPrefixId.value;
-  const tagId = filterTagId.value;
-  return list.value.filter((it) => {
-    if (selectedProjectScope.value === "UNASSIGNED" && it.projectId != null) return false;
-    if (typeof selectedProjectScope.value === "number" && it.projectId !== selectedProjectScope.value) return false;
-    if (prefixId != null && it.prefix?.id !== prefixId) return false;
-    if (tagId != null && !(it.tag?.list ?? []).some((tag) => tag.tagId === tagId)) return false;
-    if (filterOverdue.value && !isOverdueOpen(it)) return false;
-    if (filterImportant.value && !hasState(it, "IMPRTC")) return false;
-    if (!k) return true;
-    return (it.title ?? "").toLowerCase().includes(k)
-      || (it.content ?? "").toLowerCase().includes(k);
-  });
-});
-/**
- * 기한 오름차순 비교자. 기한이 없는 항목은 뒤로 보낸다.
- * ISO `yyyy-MM-dd` 는 사전순이 곧 날짜순이라 문자열 비교로 충분하다.
- */
-function byExpireDtAsc(a: KeepItem, b: KeepItem): number {
-  const left = a.expireDt ?? "";
-  const right = b.expireDt ?? "";
-  if (left === right) return 0;
-  if (!left) return 1;
-  if (!right) return -1;
-  return left < right ? -1 : 1;
-}
-
-/**
- * 진행 투영 = OPEN·PENDING (종결 4종 제외). 임박한 것이 위로 오도록 기한 오름차순으로 정렬한다.
- *
- * 기한이 없는 항목은 맨 아래에 모으고, 그 안에서는 서버가 준 순서(sortOrder → id)를 그대로 둔다.
- * `Array.prototype.sort` 가 안정 정렬이라 기한이 같은 항목들의 상대 순서도 보존된다.
- * 즉 사용자가 손으로 맞춰 둔 순번은 기한이 붙지 않은 항목 사이에서 그대로 유지되고,
- * 기한이 붙은 항목만 그 위로 끌어올려진다. 지난 기한이 가장 이른 날짜라 자연히 맨 위에 선다.
- */
-const openItems = computed<KeepItem[]>(() =>
-  filtered.value
-    .filter((it) => !TERMINAL_KEYS.includes(lifecycleKeyOf(it)))
-    .slice()
-    .sort(byExpireDtAsc)
-);
-const completionNow = ref(Date.now());
-const showAllRecent = ref(false);
-const recentItems = computed(() => recentKeeps(filtered.value, completionNow.value));
-const visibleRecentItems = computed(() => showAllRecent.value ? recentItems.value : recentItems.value.slice(0, KEEP_RECENT_PREVIEW_SIZE));
-/** 종결 투영 = RESOLVED·FAILED·EXPIRED·DROPPED. 끝난 이유는 행 배지로 구분하고 최근 종결 순으로 정렬한다. */
-const resolvedItems = computed<KeepItem[]>(() =>
-  filtered.value
-    .filter((it) => TERMINAL_KEYS.includes(lifecycleKeyOf(it)) && !isRecentKeep(it, completionNow.value))
-    .sort(byTerminalRecentDesc)
-);
-/** 종결을 최근 7일(7×24시간)과 그 이전으로 나눈다. 검색·필터는 filtered 에서 이미 적용됐다. */
-const terminalSplit = computed(() => splitTerminalByWindow(resolvedItems.value, completionNow.value));
-/** 이전 종결 펼침 여부. Project·필터·검색이 바뀌면 접는다. */
-const showOlderTerminal = ref(false);
-const visibleTerminalItems = computed(() => showOlderTerminal.value
-  ? [...terminalSplit.value.recent, ...terminalSplit.value.older]
-  : terminalSplit.value.recent);
-/** `이전 종결 N개 더 보기` 문구. 서버 catalog 에 키가 아직 없으면 한국어 기본 문구를 쓴다. */
-const olderTerminalMoreLabel = computed(() => {
-  const key = "prospective.keep.terminal.older.more";
-  const count = String(terminalSplit.value.older.length);
-  const message = t(key);
-  return message === key ? `이전 종결 ${count}개 더 보기` : message.replace("{0}", count);
-});
-
-/** 종결 행 렌더를 공유하는 최근 완료·나머지 종결 그룹. */
-const terminalGroups = computed(() => [
-  ...(recentItems.value.length ? [{ key: "recent", label: t("prospective.keep.group.recent"), count: recentItems.value.length, items: visibleRecentItems.value }] : []),
-  { key: "terminal", label: t("prospective.keep.group.terminal"), count: resolvedItems.value.length, items: visibleTerminalItems.value },
-]);
-
-watch(
-  [selectedProjectScope, keyword, filterPrefixId, filterTagId, filterOverdue, filterImportant],
-  () => { showOlderTerminal.value = false; },
-);
-
-/** API 재호출 없이 첫 만료 경계에서 그룹을 갱신한다. */
-let completionTimer: ReturnType<typeof setTimeout> | undefined;
-watch(filtered, refreshCompletionClock, { flush: "sync" });
-watch([filtered, completionNow], () => {
-  if (completionTimer != null) clearTimeout(completionTimer);
-  const expiry = nextKeepCompletionExpiry(filtered.value, completionNow.value);
-  if (expiry != null) completionTimer = setTimeout(() => {
-    console.info("[KeepPage] recent completion expiry reached");
-    completionNow.value = Date.now();
-  }, Math.max(1, expiry - Date.now()));
-}, { immediate: true });
-
-/** 브라우저 백그라운드 복귀 시 현재 시각으로 그룹을 맞춘다. */
-function refreshCompletionClock(): void {
-  completionNow.value = Date.now();
-}
 /**
  * 화면에 실제 렌더되는 Keep 행 구성.
  * Project 탭·말머리·태그·검색어·기한 필터와 라이프사이클 그룹 이동이 행 DOM을 교체하므로,
  * 이 구성을 기준으로 Metronic 메뉴를 재바인딩한다.
+ * 말머리 변경 서브메뉴는 선택지 유무에 따라 렌더되므로, 목록보다 늦게 도착하는 선택지 구성도 포함한다.
  */
 const renderedKeepRowSignature = computed(() => [
   openItems.value.map((item) => item.id).join(","),
   visibleRecentItems.value.map((item) => item.id).join(","),
   resolvedItems.value.map((item) => item.id).join(","),
+  prefixOptions.value.map((prefix) => prefix.id).join(","),
 ].join("|"));
-
-/**
- * 기한이 지났는데 아직 종결되지 않은 항목인지 여부.
- * 종결 어휘가 붙은 항목은 이미 처리가 끝났으므로 기한이 지났어도 제외한다.
- */
-function isOverdueOpen(item: KeepItem): boolean {
-  if (!item.expireDt) return false;
-  if (TERMINAL_KEYS.includes(lifecycleKeyOf(item))) return false;
-  return daysUntilExpire(item.expireDt) < 0;
-}
 
 /**
  * 목록 행에 붙일 유효 기한 표기.
@@ -701,11 +543,6 @@ function isPending(item: KeepItem): boolean {
   return item.lifecycle?.lifecycleKey === "PENDING";
 }
 
-/** 항목의 현재 라이프사이클 키. 저장 row 가 없으면 OPEN 이 기본값이다. */
-function lifecycleKeyOf(item: KeepItem): string {
-  return item.lifecycle?.lifecycleKey ?? "OPEN";
-}
-
 /**
  * 라이프사이클 단계.
  * <pre>
@@ -723,9 +560,6 @@ const lifecycleOptions = computed(() => [
   { key: "DROPPED", label: t("lifecycle.dropped"), activeClass: "text-muted", terminal: true },
 ]);
 
-/** 종결(RESOLVED·FAILED·EXPIRED·DROPPED) 키 집합. 진행 투영은 이들을 제외한다. */
-const TERMINAL_KEYS = ["RESOLVED", "FAILED", "EXPIRED", "DROPPED"];
-
 /**
  * Keep 상태 옵션 (다중 속성).
  * lifecycle 이 「어디까지 왔나」라면 state 는 「어떤 성격인가」다.
@@ -736,43 +570,6 @@ const stateOptions = computed(() => [
   { key: "DEMANDED", label: t("state.demanded"), activeClass: "text-danger" },
   { key: "IMPRTC", label: t("state.important"), activeClass: "text-warning" },
 ]);
-
-/** 항목이 해당 상태를 갖고 있는지. */
-function hasState(item: KeepItem, stateKey: string): boolean {
-  return (item.state?.list ?? []).some((st) => st.stateKey === stateKey);
-}
-
-/**
- * 상태 토글 (POST /api/states). 성공 시 목록을 재조회한다.
- * 저널 엔트리와 같은 계약이며 Keep 은 캐시 문맥이 없어 contentType 만 보낸다.
- */
-async function toggleState(id: number, stateKey: string): Promise<void> {
-  try {
-    const res = await axios.post("/api/states", { id, contentType: "PROSPECTIVE_KEEP", stateKey });
-    if (res.data?.rslt === true) {
-      void fetchList();
-    } else {
-      void swalAlert(res.data?.message ?? t("common.result.failure"));
-    }
-  } catch (e: unknown) {
-    void swalRequestError(e);
-  }
-}
-
-/** Keep의 다른 필드는 유지하고 단일 Project 소속만 즉시 이동한다. */
-async function moveKeepProject(id: number, projectId: number | null): Promise<void> {
-  try {
-    const res = await axios.patch(`/api/prospective/keep/${id}/project`, { projectId });
-    if (res.data?.rslt === true) {
-      void fetchList();
-    } else {
-      void swalAlert(res.data?.message ?? t("prospective.project.move.failure"));
-    }
-  } catch (error: unknown) {
-    console.error("[keep] project move failed", { id, projectId }, error);
-    void swalRequestError(error);
-  }
-}
 
 /** 종결 항목의 좌측 아이콘. 끝난 이유를 한눈에 가른다. */
 function terminalIconClass(item: KeepItem): string {
@@ -800,44 +597,6 @@ function terminalBadge(item: KeepItem): { label: string; badgeClass: string } | 
 function registeredMonth(item: KeepItem): string {
   const m = /^(\d{4})-(\d{2})/.exec(item.createdAt ?? "");
   return m ? `${m[1]}.${m[2]}` : "";
-}
-
-/**
- * 전 범위 목록 조회 (GET /api/prospective/keeps?scope=all).
- * 미해결·완료를 함께 받아 클라이언트에서 그룹·검색 투영한다.
- */
-async function fetchList(): Promise<void> {
-  error.value = null;
-  try {
-    const res = await axios.get("/api/prospective/keeps", { params: { scope: "all" } });
-    if (!res.data?.rslt) {
-      error.value = res.data?.message ?? t("prospective.keep.list.load.failure");
-      return;
-    }
-    list.value = (res.data?.rsltList ?? []) as KeepItem[];
-  } catch (e: unknown) {
-    error.value = t("prospective.keep.list.load.failure");
-    console.error("[keep] fetchList failed", e);
-  }
-}
-
-/**
- * 태그클라우드 조회 (GET /api/tags?contentType=PROSPECTIVE_KEEP).
- * 게시판 목록과 같은 계약이며, 실패는 빈 목록으로 가장하지 않고 별도 문구로 표시한다.
- */
-async function fetchTagCloud(): Promise<void> {
-  tagCloudLoading.value = true;
-  tagCloudError.value = "";
-  try {
-    const res = await axios.get("/api/tags", { params: { contentType: "PROSPECTIVE_KEEP" } });
-    tagCloud.value = Array.isArray(res.data?.rsltList) ? res.data.rsltList : [];
-  } catch (e: unknown) {
-    console.error("[keep] fetchTagCloud failed", e);
-    tagCloud.value = [];
-    tagCloudError.value = t("prospective.keep.tag-cloud.load.failure");
-  } finally {
-    tagCloudLoading.value = false;
-  }
 }
 
 /** 태그 필터 토글 — 같은 태그를 다시 누르면 해제한다. 목록은 클라이언트 투영이라 재조회하지 않는다. */
@@ -881,43 +640,6 @@ function openRowTagMenu(event: MouseEvent, tag: { tagId?: number; name?: string;
   openTagMenu(event, tag.tagId, tag.name ?? "", tag.ctgr ?? null);
 }
 
-/**
- * 라이프사이클 전이 (PUT /api/lifecycles). 성공 시 목록을 재조회한다.
- * 아사이드 카드와 동일 계약이며, keep 은 완료(RESOLVED)도 화면에 유지한다.
- */
-async function setLifecycle(id: number, lifecycleKey: string): Promise<void> {
-  try {
-    const res = await axios.put("/api/lifecycles", { id, contentType: "PROSPECTIVE_KEEP", lifecycleKey });
-    if (res.data?.rslt === true) {
-      void fetchList();
-    } else {
-      void swalAlert(res.data?.message ?? t("common.result.failure"));
-    }
-  } catch (e: unknown) {
-    void swalRequestError(e);
-  }
-}
-/** 완료 처리 (RESOLVED 전이) — 체크박스 전용 단축. 완료 그룹으로 이동한다. */
-function completeKeep(id: number): void { void setLifecycle(id, "RESOLVED"); }
-
-/**
- * 항목 삭제 (DELETE /api/prospective/keep/:id). 확인 후 목록을 재조회한다.
- * 사이드바 Keep 카드와 같은 계약이다.
- */
-async function deleteKeep(id: number): Promise<void> {
-  if (!await swalConfirm(t("prospective.keep.delete.confirm"))) return;
-  try {
-    const res = await axios.delete(`/api/prospective/keep/${id}`);
-    if (res.data?.rslt === true) {
-      void fetchList();
-    } else {
-      void swalAlert(res.data?.message ?? t("common.result.failure"));
-    }
-  } catch (e: unknown) {
-    void swalRequestError(e);
-  }
-}
-
 /** 신규 추가 모달 열기. 현재 Project 탭을 초기 선택으로 넘기며 전체 탭은 미지정이다. */
 function openAdd(): void {
   void modalStore.openRegist({
@@ -930,8 +652,10 @@ function openAdd(): void {
  * 저장 성공 시 모달 close 를 watch 하여 목록을 재조회한다.
  */
 async function openKeepEdit(id: number): Promise<void> {
+  const sequence = modalStore.beginRegistOpening();
   try {
     const res = await axios.get(`/api/prospective/keep/${id}`);
+    if (!modalStore.isRegistOpeningCurrent(sequence)) return;
     const dto = (res.data?.rsltObj ?? res.data?.obj) as {
       id?: number;
       title?: string;
@@ -963,9 +687,9 @@ async function openKeepEdit(id: number): Promise<void> {
       projectId: dto.projectId ?? null,
       tag: { tagListStrWithCtgr: dto.tag?.tagListStrWithCtgr ?? "" },
       important: (dto.state?.list ?? []).some((st) => st.stateKey === "IMPRTC"),
-    });
+    }, sequence);
   } catch (e: unknown) {
-    void swalRequestError(e);
+    if (modalStore.isRegistOpeningCurrent(sequence)) void swalRequestError(e);
   }
 }
 
@@ -994,11 +718,7 @@ onMounted(() => {
   void personalPrefixOptionsStore.fetchOptions(PREFIX_CONTENT_TYPE);
   void fetchTagCloud();
   void fetchList();
-  void projectStore.fetchProjects().then(() => {
-    projectError.value = null;
-  }).catch(() => {
-    projectError.value = t("prospective.project.list.failure");
-  });
+  void loadProjects();
 });
 
 /** Project 관리 모달 위에 말머리 관리 모달을 열고 포커스를 옮긴다. 아래 모달은 suspended(inert)가 된다. */
@@ -1016,35 +736,8 @@ async function closeProjectPrefixManage(): Promise<void> {
   void refreshProjectPrefixes();
 }
 
-/** 말머리 저장·활성 변경 직후: 이름·색·활성 상태가 Project 표시와 선택지에 바로 반영되게 다시 조회한다. */
-function handleProjectPrefixesChanged(): void {
-  void refreshProjectPrefixes();
-}
-
-async function refreshProjectPrefixes(): Promise<void> {
-  try {
-    await Promise.all([
-      personalPrefixOptionsStore.fetchOptions(PROJECT_PREFIX_CONTENT_TYPE, true),
-      projectStore.fetchProjects(),
-    ]);
-    projectError.value = null;
-  } catch (error) {
-    console.error("[keep] project prefix refresh failed", error);
-    projectError.value = t("prospective.project.list.failure");
-  }
-}
-
-/** Project 변경 뒤 삭제된 선택을 전체로 되돌리고 탭 목록을 현재 store와 맞춘다. */
-function handleProjectsChanged(): void {
-  if (typeof selectedProjectScope.value === "number"
-      && !projectStore.openProjects.some((project) => project.id === selectedProjectScope.value)) {
-    selectedProjectScope.value = "UNASSIGNED";
-  }
-  void fetchList();
-}
-
 onBeforeUnmount(() => {
-  if (completionTimer != null) clearTimeout(completionTimer);
+  modalStore.beginRegistOpening();
   document.removeEventListener("visibilitychange", refreshCompletionClock);
 });
 </script>

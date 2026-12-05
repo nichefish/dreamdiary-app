@@ -31,7 +31,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { useRoute, useRouter, type RouteLocationNormalizedLoaded } from "vue-router";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { useBoardPostStore } from "@/features/board/stores/boardPost";
 import BoardPostDetailContent from "@/features/board/components/BoardPostDetailContent.vue";
@@ -57,8 +57,9 @@ function goToList(): void {
   void router.push({ name: "board-post-list", params: { boardKey: String(route.params.boardKey) } });
 }
 
-/** 삭제 후에는 더 이상 볼 상세가 없으므로 목록으로 교체 이동한다. */
-function onDeleted(): void {
+/** 삭제를 시작한 독립 상세 방문에서만 목록으로 교체 이동한다. */
+function onDeleted(id: number, visit: RouteLocationNormalizedLoaded): void {
+  if (router.currentRoute.value !== visit || Number(visit.params.id) !== id) return;
   void router.replace({ name: "board-post-list", params: { boardKey: String(route.params.boardKey) } });
 }
 </script>

@@ -138,8 +138,15 @@ const journalDreamSectionList = computed(() => day.value?.journalDreamSectionLis
 onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value);
+    modalEl.value.addEventListener("hide.bs.modal", () => {
+      if (modalStore.dayDetailOpen) modalStore.closeDayDetail();
+    });
+    /** Bootstrap은 전환 중 show/hide 요청을 무시하므로 완료 시 현재 상태를 적용한다. */
+    modalEl.value.addEventListener("shown.bs.modal", () => {
+      if (!modalStore.dayDetailOpen) bsModal?.hide();
+    });
     modalEl.value.addEventListener("hidden.bs.modal", () => {
-      modalStore.closeDayDetail();
+      if (modalStore.dayDetailOpen) bsModal?.show();
     });
   }
 });

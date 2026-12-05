@@ -24,11 +24,17 @@
                 </div>
               </div>
               <div class="user-admin-actions">
-                <button type="button" class="btn btn-sm btn-light-warning" @click="passwordReset(store.detail.id)">
+                <button v-if="isLocked(store.detail)" type="button" class="btn btn-sm btn-light-success"
+                  :disabled="store.unlocking" :aria-busy="store.unlocking" @click="unlockUser(store.detail.id)">
+                  <span v-if="store.unlocking" class="spinner-border spinner-border-sm me-1"></span>
+                  <i v-else class="bi bi-unlock"></i>
+                  {{ t('user.admin.detail.unlock') }}
+                </button>
+                <button type="button" class="btn btn-sm btn-light-warning" :disabled="store.unlocking" @click="passwordReset(store.detail.id)">
                   <i class="bi bi-key"></i>
                   {{ t('user.admin.detail.reset-password') }}
                 </button>
-                <button type="button" class="btn btn-sm btn-light-primary" @click="emit('edit', store.detail.id)">
+                <button type="button" class="btn btn-sm btn-light-primary" :disabled="store.unlocking" @click="emit('edit', store.detail.id)">
                   <i class="bi bi-pencil-square"></i>
                   {{ t('common.mdf') }}
                 </button>
@@ -96,7 +102,7 @@
 
 <script setup lang="ts">
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
-import { swalConfirm, swalAlert, swalFire } from "@/shared/utils/swal";
+import { swalConfirm, swalAlert, swalFire, swalRequestError } from "@/shared/utils/swal";
 import { useUserAdminStore, type UserRow } from "@/features/admin/stores/userAdmin";
 
 /**
@@ -142,11 +148,20 @@ function emplymText(row: UserRow): string {
 }
 
 async function passwordReset(id: number) {
-  if (!await swalConfirm(t("user.admin.reset-password.confirm"))) return;
+  if (!await swalConfirm(t("user.admin.reset-password.confirm"), { action: "modify" })) return;
   try {
     void swalFire({ icon: "success", text: await store.passwordReset(id) });
   } catch (e) {
     void swalAlert(e instanceof Error ? e.message : t("user.admin.reset-password.failure"));
+  }
+}
+
+/** 공통 오류 처리를 유지하면서 관리자 잠금 해제를 실행한다. */
+async function unlockUser(id: number): Promise<void> {
+  try {
+    await store.unlockUser(id);
+  } catch (e) {
+    await swalRequestError(e, t("user.admin.unlock.failure"));
   }
 }
 </script>

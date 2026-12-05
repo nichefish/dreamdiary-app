@@ -25,8 +25,6 @@ export const useJournalThreadStore = defineStore("journalThread", () => {
   const detail = createJournalThreadDetail({
     t,
     fetchList: list.fetchList,
-    fetchPrefixOptions: list.fetchPrefixOptions,
-    prefixOptions: list.prefixOptions,
     threadList: list.threadList,
   });
   const picker = createJournalThreadPicker({ t });
@@ -54,7 +52,6 @@ export const useJournalThreadStore = defineStore("journalThread", () => {
     fetchList: list.fetchList,
     fetchPrefixOptions: list.fetchPrefixOptions,
     ensurePrefixOptions: list.ensurePrefixOptions,
-    quickAddPrefix: detail.quickAddPrefix,
     fetchPeriodSummary: list.fetchPeriodSummary,
     refreshPeriodSummary: list.refreshPeriodSummary,
     clearPeriodSummaryQuery: list.clearPeriodSummaryQuery,
@@ -83,6 +80,7 @@ export const useJournalThreadStore = defineStore("journalThread", () => {
     detailOpen: detail.detailOpen,
     detailSurface: detail.detailSurface,
     detailEntries: detail.detailEntries,
+    detailCopyReady: detail.detailCopyReady,
     detailEntriesLoading: detail.detailEntriesLoading,
     detailEntriesError: detail.detailEntriesError,
     detailLoading: detail.detailLoading,

@@ -123,6 +123,8 @@ export const useMenuStore = defineStore("menu", () => {
   const menuMetaList = ref<MenuDto[]>([]);
   const mode = ref<MenuMode>(normalizeMode(localStorage.getItem(MENU_MODE_LS_KEY)));
   const loaded = ref(false);
+  /** 진행 중인 메뉴 조회는 마지막 요청 또는 초기화 이전까지만 유효하다. */
+  let menuLoadVersion = 0;
 
   function applyMode(nextMode: MenuMode) {
     mode.value = nextMode;
@@ -131,6 +133,7 @@ export const useMenuStore = defineStore("menu", () => {
 
   /** 인증 해제 시 사이드바 메뉴 상태를 사용자 기본 모드로 되돌린다. */
   function resetMenu() {
+    menuLoadVersion += 1;
     mode.value = "USER";
     menuList.value = [];
     menuMetaList.value = [];
@@ -152,6 +155,7 @@ export const useMenuStore = defineStore("menu", () => {
     if (loaded.value) return;
     const allowedMode = resolveAllowedMode();
     applyMode(allowedMode);
+    const loadVersion = ++menuLoadVersion;
     try {
       const [{ data }, metaResponse] = await Promise.all([
         ApiService.query("/api/menus", {
@@ -161,6 +165,7 @@ export const useMenuStore = defineStore("menu", () => {
           params: { mode: allowedMode, includeHidden: true },
         }),
       ]);
+      if (loadVersion !== menuLoadVersion) return;
       // 변경: AjaxResponse 필드명 rsltList (기존 data.list 는 항상 undefined → fallback만 사용되던 결함)
       const list = Array.isArray(data.rsltList) ? data.rsltList : [];
       menuList.value = data.rslt && list.length > 0 ? list : fallbackMenus(allowedMode);
@@ -168,11 +173,12 @@ export const useMenuStore = defineStore("menu", () => {
       const metaList = Array.isArray(metaData.rsltList) ? metaData.rsltList : [];
       menuMetaList.value = metaData.rslt && metaList.length > 0 ? metaList : fallbackMenuMeta(allowedMode);
     } catch (e) {
+      if (loadVersion !== menuLoadVersion) return;
       menuList.value = fallbackMenus(allowedMode);
       menuMetaList.value = fallbackMenuMeta(allowedMode);
       console.error("메뉴 로딩 실패", e);
     }
-    loaded.value = true;
+    if (loadVersion === menuLoadVersion) loaded.value = true;
   }
 
   /** 메뉴 캐시를 초기화하고 재조회한다. (메뉴 변경 후 갱신용) */

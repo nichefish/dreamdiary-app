@@ -23,9 +23,13 @@ export interface SearchTagCatalogDeps {
  */
 export function useSearchTagCatalog(deps: SearchTagCatalogDeps) {
   const { type, tagIds } = deps;
-  const tagCategoryMap = ref<Record<string, string[]>>({});
-  const tagCatalog = ref<SearchTagDto[]>([]);
-  const tagSelectorLoadedType = ref("");
+  const selectorData = ref<{ type: string; catalog: SearchTagDto[]; categories: Record<string, string[]> } | null>(null);
+  const tagCatalog = computed(() => selectorData.value?.type === type.value ? selectorData.value.catalog : []);
+  const tagCategoryMap = computed<Record<string, string[]>>(
+    () => selectorData.value?.type === type.value ? selectorData.value.categories : {},
+  );
+  let selectorRequest = 0;
+  let pendingSelector: { type: string; promise: Promise<boolean> } | null = null;
   /** tagId 를 화면 표시명으로 바꾸기 위한 로컬 캐시. URL 검색 조건에는 tagIds 만 사용한다. */
   const tagLabelMap = ref<Record<string, string>>({});
   /**
@@ -74,28 +78,45 @@ export function useSearchTagCatalog(deps: SearchTagCatalogDeps) {
     }
   }
 
-  async function ensureTagSelectorData(): Promise<void> {
+  /** 현재 유형의 추천 데이터만 반환한다. 같은 유형의 진행 중 조회는 공유한다. */
+  async function ensureTagSelectorData(): Promise<boolean> {
     const requestedType = type.value;
-    if (tagSelectorLoadedType.value === requestedType) return;
+    if (selectorData.value?.type === requestedType) return true;
+    if (pendingSelector?.type === requestedType) return pendingSelector.promise;
+    const request = ++selectorRequest;
+    const promise = loadTagSelectorData(requestedType, request);
+    pendingSelector = { type: requestedType, promise };
+    try {
+      return await promise;
+    } finally {
+      if (pendingSelector?.promise === promise) pendingSelector = null;
+    }
+  }
 
+  async function loadTagSelectorData(requestedType: string, request: number): Promise<boolean> {
     try {
       const [categoryRes, tagRes] = await Promise.all([
         axios.get("/api/journal/entry/tag/categories", { params: { type: requestedType } }),
         axios.get("/api/journal/entry/tags", { params: { type: requestedType } }),
       ]);
-      if (requestedType !== type.value) return;
-      tagCatalog.value = (tagRes.data?.rsltList ?? []) as SearchTagDto[];
-      tagCategoryMap.value = mergeCatalogIntoCategoryMap(
+      if (request !== selectorRequest || requestedType !== type.value) return false;
+      if (categoryRes.data?.rslt === false || tagRes.data?.rslt === false) throw new Error("Tag selector request failed.");
+      const catalog = (tagRes.data?.rsltList ?? []) as SearchTagDto[];
+      const categories = mergeCatalogIntoCategoryMap(
         normalizeCategoryMap(categoryRes.data?.rsltMap ?? categoryRes.data?.rsltObj),
-        tagCatalog.value,
+        catalog,
       );
-      tagCatalog.value.forEach((tag) => {
+      catalog.forEach((tag) => {
         cacheTagName(tag.id ?? tag.tagId, tag.name);
         cacheTagCategory(tag.id ?? tag.tagId, tag.ctgr);
       });
-      tagSelectorLoadedType.value = requestedType;
+      selectorData.value = { type: requestedType, catalog, categories };
+      return true;
     } catch {
-      console.warn("[JournalEntrySearchPage] tag selector data load failed.", { type: requestedType });
+      if (request === selectorRequest && requestedType === type.value) {
+        console.warn("[JournalEntrySearchPage] tag selector data load failed.", { type: requestedType });
+      }
+      return false;
     }
   }
 

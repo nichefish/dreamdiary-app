@@ -37,7 +37,7 @@ export const useJournalModalStore = defineStore("journalModal", () => {
     ensureCategoryMap: (url) => categoryMaps.ensure(url),
   });
   const chapter = createJournalModalChapter({ personalPrefixOptionsStore });
-  const reflection = createJournalModalReflection();
+  const reflection = createJournalModalReflection(t);
   const entry = createJournalModalEntry({
     t,
     ensureCategoryMap: (url) => categoryMaps.ensure(url),
@@ -109,6 +109,7 @@ export const useJournalModalStore = defineStore("journalModal", () => {
     reflectionRegistModel: reflection.reflectionRegistModel,
     openReflectionRegist: reflection.openReflectionRegist,
     closeReflectionRegist: reflection.closeReflectionRegist,
+    currentReflectionRegistIntent: reflection.currentReflectionRegistIntent,
     // 엔트리 등록/수정·읽기 전용
     entryRegistOpen: entry.entryRegistOpen,
     entryRegistLoading: entry.entryRegistLoading,
@@ -126,6 +127,7 @@ export const useJournalModalStore = defineStore("journalModal", () => {
     openDreamEntryRegist: entry.openDreamEntryRegist,
     openEntryModify: entry.openEntryModify,
     closeEntryRegist: entry.closeEntryRegist,
+    currentEntryRegistIntent: entry.currentEntryRegistIntent,
     requestEntryCreatedChapterExpand: oneShot.requestEntryCreatedChapterExpand,
     clearEntryCreatedChapterExpand: oneShot.clearEntryCreatedChapterExpand,
     requestReflectionCreatedCollapse: oneShot.requestReflectionCreatedCollapse,

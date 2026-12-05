@@ -188,6 +188,10 @@
                       :title="t('journal.entry.search.open-daily.tooltip')"
                       @click="openDailyView(day.stdrdDt)"
                     ><i class="bi bi-box-arrow-up-right fs-8 p-0"></i></button>
+                    <span v-if="blockedDailyDate === day.stdrdDt" class="fs-8 fw-normal" role="status">
+                      {{ t("journal.day.popup-blocked") }}
+                      <a :href="blockedDailyHref" data-daily-popup-fallback>{{ t("journal.day.open-current-tab") }}</a>
+                    </span>
                     <span class="fs-7 ms-1 text-muted" v-html="day.weather"></span>
                   </div>
                   <!--end::날짜 행-->
@@ -303,7 +307,7 @@ import type { JournalDayDto, MetaContentItem, TagItem } from "@/features/journal
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import TagChip from "@/shared/ui/tag/TagChip.vue";
 import { getWeekDayStr } from "@/features/journal/utils/journalDate";
-import { joinAppBasePath } from "@/shared/utils/appPath";
+import { useJournalDailyPopup } from "@/features/journal/utils/useJournalDailyPopup";
 import { isJournalDayOff } from "@/features/journal/utils/journalVacation";
 import { summaryEntryCollapsedHtmlOf, summaryEntryHtmlOf } from "@/features/journal/utils/summaryEntryPreview";
 import JournalDayVacationIndicator from "../components/JournalDayVacationIndicator.vue";
@@ -445,6 +449,7 @@ watch(
       bsModal?.show();
       void ensureTagSelectorData();
     } else {
+      clearDailyFallback();
       bsModal?.hide();
     }
   }
@@ -580,14 +585,14 @@ function flattenTagCatalog(rawList: unknown): DayTagCatalogItem[] {
  * 일자 태그 categoryMap·태그 목록을 최초 1회 로드한다.
  * journalModalStore 의 dayTagCategoryMap(SSOT)과 /api/journal/day/tags 를 병합한다.
  */
-async function ensureTagSelectorData(): Promise<void> {
-  if (tagSelectorLoaded.value) return;
+async function ensureTagSelectorData(): Promise<boolean> {
+  if (tagSelectorLoaded.value) return true;
   try {
     await modalStore.preloadAllCategoryMaps();
     const res = await axios.get("/api/journal/day/tags");
     if (!res.data?.rslt) {
       console.warn("[JournalDayMetaModal] tag list rslt=false");
-      return;
+      return false;
     }
     const catalog = flattenTagCatalog(res.data?.rsltList ?? []);
     tagCatalog.value = catalog;
@@ -596,8 +601,10 @@ async function ensureTagSelectorData(): Promise<void> {
       catalog,
     );
     tagSelectorLoaded.value = true;
+    return true;
   } catch (e: unknown) {
     console.warn("[JournalDayMetaModal] tag selector data load failed.", e);
+    return false;
   }
 }
 
@@ -632,10 +639,13 @@ function selectTagSuggestion(tagName: string): void {
 
 /**
  * 입력한 태그명을 categoryMap·카탈로그에서 찾아 AND 필터에 추가한다.
- * 카탈로그에 없으면 인라인 안내(모달 유지), 동명 태그는 카테고리 선택으로 분기한다.
+ * 조회 실패와 정상 조회 후 미등록을 인라인으로 구분하며, 동명 태그는 카테고리를 선택한다.
  */
 async function addTagFromInput(): Promise<void> {
-  await ensureTagSelectorData();
+  if (!await ensureTagSelectorData()) {
+    tagInputHint.value = t("journal.entry.search.tag.catalog.load.failure");
+    return;
+  }
   tagInputHint.value = "";
   const tagName = findKnownTagName(tagInput.value);
   const categories = tagCategoryMap.value[tagName] ?? [];
@@ -713,10 +723,5 @@ function otherTagItems(day: JournalDayDto): TagItem[] {
 }
 
 /** 일자 뷰를 새 창으로 연다. */
-function openDailyView(stdrdDt: string | undefined): void {
-  if (!stdrdDt) return;
-  const w = Math.min(1600, window.screen.availWidth);
-  const h = Math.min(1080, window.screen.availHeight);
-  window.open(joinAppBasePath(`/journal/daily-popup?stdrdDt=${stdrdDt}`), "_blank", `width=${w},height=${h}`);
-}
+const { blockedDailyDate, blockedDailyHref, openDailyView, clearDailyFallback } = useJournalDailyPopup();
 </script>

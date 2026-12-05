@@ -54,7 +54,7 @@
               v-html="store.annualDetail.markdownContent"
             ></div>
             <!--begin::요약 태그-->
-            <!-- TODO: 태그 클릭 → JournalDayTagService 연동 미구현 (Sub-2 범위 외) -->
+            <!-- 결산 태그 클릭은 결산 타입의 프로필 설정 메뉴를 연다. -->
             <div v-if="hasSummaryTags" class="mt-2 ms-5 mt-3">
               <i class="bi bi-tag"></i>
               <TagChip
@@ -62,6 +62,8 @@
                 :key="String(tag.tagId) + ':' + tag.name"
                 :name="tag.name"
                 :ctgr="tag.ctgr"
+                clickable
+                @click="openAnnualTagMenu($event, tag, 'JOURNAL_ANNUAL')"
               />
             </div>
             <!--end::요약 태그-->
@@ -99,6 +101,8 @@
                       :key="String(tag.tagId) + ':' + tag.name"
                       :name="tag.name"
                       :ctgr="tag.ctgr"
+                      clickable
+                      @click="openAnnualTagMenu($event, tag, 'JOURNAL_ANNUAL_REVIEW')"
                     />
                   </div>
                   <!--end::리뷰 태그-->
@@ -170,12 +174,18 @@
               <TagCloud
                 :tags="row.tags.map((tg) => ({ ...tg, id: tg.id ?? tg.tagId }))"
                 :label="row.label"
-                :loading="store.entriesLoading"
+                :loading="!!store.tagRowsLoading[row.type] && row.tags.length === 0"
                 :loading-text="t('journal.annual.detail.loading')"
                 :tag-title="t('journal.annual.tag.menu.tooltip')"
                 :key-prefix="`${row.id}-`"
                 @tag-click="(tag, event) => openTagContextMenu(event, tag, row.contentType)"
               />
+              <div v-if="store.tagRowsFailed[row.type]" class="text-danger fs-7">
+                {{ t("journal.annual.tags.load.failure") }}
+                <button type="button" :data-tag-retry="row.type" class="btn btn-sm btn-light ms-2" @click="store.retryTagRow(yy, row.type)">
+                  {{ t("journal.annual.tags.retry") }}
+                </button>
+              </div>
             </div>
             <div v-if="row.hasSeparator" class="separator"></div>
           </template>
@@ -232,6 +242,9 @@
           <div v-if="store.activeSection === 'DIARY'" id="journal_annual_diary_list_div">
             <div v-if="store.entriesError" class="text-center text-danger py-6 fs-7">
               {{ store.entriesError }}
+              <button type="button" class="btn btn-sm btn-light ms-2" @click="store.retryEntries(yy)">
+                {{ t("journal.annual.entries.retry") }}
+              </button>
             </div>
             <div v-else-if="!store.diaryEntries.length" class="text-center text-muted py-6 fs-7">
               {{ t('journal.annual.diary.empty') }}
@@ -299,6 +312,9 @@
           <div v-else id="journal_annual_imprtc_dream_list_div">
             <div v-if="store.entriesError" class="text-center text-danger py-6 fs-7">
               {{ store.entriesError }}
+              <button type="button" class="btn btn-sm btn-light ms-2" @click="store.retryEntries(yy)">
+                {{ t("journal.annual.entries.retry") }}
+              </button>
             </div>
             <div v-else-if="!store.dreamEntries.length" class="text-center text-muted py-6 fs-7">
               {{ t('journal.annual.dream.empty') }}
@@ -368,24 +384,31 @@
 
     </template>
 
-    <!--begin::데이터 없음-->
-    <div v-else-if="!store.detailLoading" class="text-center text-muted py-10 fs-6">
-      {{ t('journal.annual.detail.load.failure') }}
+    <!--begin::상세 오류·미등록-->
+    <div v-else-if="store.detailOutcome === 'failed'" class="text-center text-muted py-10 fs-6">
+      <p role="alert">{{ t('journal.annual.detail.load.failure') }}</p>
+      <button type="button" class="btn btn-sm btn-light-primary" @click="store.retryDetail(yy)">
+        {{ t('journal.annual.detail.retry') }}
+      </button>
     </div>
-    <!--end::데이터 없음-->
+    <div v-else-if="store.detailOutcome === 'empty'" class="text-center text-muted py-10 fs-6">
+      {{ t('journal.annual.detail.empty') }}
+    </div>
+    <!--end::상세 오류·미등록-->
 
   </div>
   <!--end::결산 상세-->
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, watch } from "vue";
+import { computed, onScopeDispose, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useJournalAnnualStore } from "@/features/journal/stores/journalAnnual";
 import { useJournalTagMenu } from "@/features/journal/shared/composables/useJournalTagMenu";
 import type { AnnualSection, AnnualEntryDto, AnnualTagItem, JournalAnnualReviewDto } from "@/features/journal/stores/journalAnnual";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import TagChip from "@/shared/ui/tag/TagChip.vue";
+import { useAnnualTagMenu } from "@/features/journal/shared/composables/useAnnualTagMenu";
 import { getWeekDayStr } from "@/features/journal/utils/journalDate";
 import { hasDreamerName } from "@/features/journal/utils/journalDream";
 import JournalPeriodThreadSummary from "@/features/journal/day/components/JournalPeriodThreadSummary.vue";
@@ -394,6 +417,7 @@ import TagCloud from "@/shared/ui/tag/TagCloud.vue";
 const route = useRoute();
 const store = useJournalAnnualStore();
 const { t } = useLocaleStore();
+const { openAnnualTagMenu } = useAnnualTagMenu();
 const { openJournalTagMenu } = useJournalTagMenu();
 
 const yy = computed(() => Number(route.params.yy));
@@ -447,6 +471,7 @@ const tagCloudRows = computed(() =>
         {
           id: "journal_annual_day_tag_header",
           label: t("journal.annual.tag.day"),
+          type: "DAY" as const,
           tags: store.tagRows.DAY,
           hasSeparator: true,
           contentType: "JOURNAL_DAY",
@@ -454,6 +479,7 @@ const tagCloudRows = computed(() =>
         {
           id: "journal_annual_diary_tag_header",
           label: t("journal.annual.tag.diary"),
+          type: "DIARY" as const,
           tags: store.tagRows.DIARY,
           hasSeparator: false,
           contentType: "JOURNAL_DIARY",
@@ -463,6 +489,7 @@ const tagCloudRows = computed(() =>
         {
           id: "journal_annual_dream_tag_header",
           label: t("journal.annual.tag.dream"),
+          type: "DREAM" as const,
           tags: store.tagRows.DREAM,
           hasSeparator: false,
           contentType: "JOURNAL_DREAM",
@@ -470,30 +497,14 @@ const tagCloudRows = computed(() =>
       ]
 );
 
-async function loadAnnualDetail(targetYy: number) {
-  if (!Number.isFinite(targetYy) || targetYy <= 0) return;
-  store.filterYy = targetYy;
-  await store.fetchDetail(targetYy);
-  store.activeSection = "DIARY";
-  void store.fetchEntries(targetYy, "DIARY");
-  void store.fetchTagRows(targetYy, "DIARY");
-}
-
-onMounted(async () => {
-  await loadAnnualDetail(yy.value);
-  return;
-  await store.fetchDetail(yy.value);
-  /* 초기 탭: DIARY — 엔트리 + 태그 행 로드 */
-  store.activeSection = "DIARY";
-  void store.fetchEntries(yy.value, "DIARY");
-  void store.fetchTagRows(yy.value, "DIARY");
-});
+/** 현재 라우트만 상세 방문을 소유한다. */
+watch(yy, (nextYy) => {
+  if (Number.isFinite(nextYy) && nextYy > 0) void store.loadDetailView(nextYy);
+  else store.leaveDetailView();
+}, { immediate: true, flush: "sync" });
+onScopeDispose(store.leaveDetailView);
 
 /** 탭 클릭 시 섹션 전환 + 엔트리/태그 재조회 */
-watch(yy, (nextYy, prevYy) => {
-  if (nextYy === prevYy) return;
-  void loadAnnualDetail(nextYy);
-});
 
 async function onTabClick(section: AnnualSection) {
   if (store.activeSection === section) return;

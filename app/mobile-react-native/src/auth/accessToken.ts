@@ -1,6 +1,11 @@
 import * as SecureStore from "expo-secure-store";
+import { API_BASE_URL, getApiGeneration } from "../config/env";
 
-const SECURE_KEY = "dreamdiary.accessToken";
+/** 서버 origin별 키로 access JWT를 보존한다. 쿠키 세션은 선택한 서버가 검증한다. */
+function secureKey(): string {
+  return "dreamdiary.accessToken." + Array.from(API_BASE_URL).map((char) => char.charCodeAt(0).toString(16)).join("-");
+}
+let memoryOrigin = "";
 
 /** REST·WebSocket 동기 조회용 메모리 캐시 (SecureStore 와 동기화) */
 let memoryToken: string | null = null;
@@ -18,13 +23,21 @@ export function subscribeAccessToken(listener: () => void): () => void {
 }
 
 export function getAccessToken(): string | null {
-  return memoryToken;
+  return memoryOrigin === API_BASE_URL ? memoryToken : null;
 }
 
 /** 앱 시작 시 SecureStore → 메모리 (이후 refresh 로 갱신) */
 export async function hydrateAccessTokenFromSecureStore(): Promise<void> {
   try {
-    const stored = await SecureStore.getItemAsync(SECURE_KEY);
+    const generation = getApiGeneration();
+    const origin = API_BASE_URL;
+    const stored = await SecureStore.getItemAsync(secureKey());
+    if (generation !== getApiGeneration()) {
+      console.info("[accessToken] discarded previous server hydration");
+      return;
+    }
+    memoryOrigin = origin;
+    memoryToken = stored && stored.length > 0 ? stored : null;
     if (stored && stored.length > 0) {
       memoryToken = stored;
       notifyAccessTokenListeners();
@@ -35,19 +48,22 @@ export async function hydrateAccessTokenFromSecureStore(): Promise<void> {
 }
 
 export async function setAccessToken(token: string | null): Promise<void> {
+  const key = secureKey();
+  const generation = getApiGeneration();
+  memoryOrigin = API_BASE_URL;
   const next = token && token.length > 0 ? token : null;
   const changed = memoryToken !== next;
   memoryToken = next;
   try {
     if (next) {
-      await SecureStore.setItemAsync(SECURE_KEY, next);
+      await SecureStore.setItemAsync(key, next);
     } else {
-      await SecureStore.deleteItemAsync(SECURE_KEY);
+      await SecureStore.deleteItemAsync(key);
     }
   } catch (e) {
     console.warn("[accessToken] SecureStore write failed", e);
   }
-  if (changed) notifyAccessTokenListeners();
+  if (changed && generation === getApiGeneration()) notifyAccessTokenListeners();
 }
 
 export async function clearAccessToken(): Promise<void> {

@@ -49,6 +49,8 @@ function hooks() {
   const slots = [];
   let cursor = 0;
   const focused = [];
+  const effects = [];
+  const cleanups = [];
   const react = {
     useState(initial) {
       const index = cursor++;
@@ -58,9 +60,12 @@ function hooks() {
     useRef(initial) { const index = cursor++; return slots[index] ?? (slots[index] = { current: initial }); },
     useCallback(callback) { return callback; },
     useMemo(factory) { return factory(); },
-    useEffect() {}
+    useEffect(fn, deps) { if (deps?.length === 0) effects.push(fn); }
   };
-  return { react, focused, reset() { cursor = 0; focused.length = 0; } };
+  return { react, focused, reset() { cursor = 0; focused.length = 0; effects.length = 0; },
+    mount() { cleanups.push(...effects.map((fn) => fn())); },
+    unmount() { cleanups.splice(0).forEach((fn) => fn?.()); }
+  };
 }
 
 const jsx = (type, props, key) => ({ type, props, key });
@@ -82,7 +87,10 @@ function screenHarness(apiOverrides = {}, screenProps = {}) {
     "react-native": nativeSurface,
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
     "@react-navigation/native": { useNavigation: () => ({ navigate() {} }), useFocusEffect: (callback) => { h.focused.push(callback); } },
-    "../api/dreamDiaryApi": { getKeepList: async () => FIXTURE_LIST, getKeepProjects: async () => [FIXTURE_PROJECT], getKeepTags: async () => [],
+    "../api/keepApi": { getKeepList: async () => FIXTURE_LIST, getKeepProjects: async () => [FIXTURE_PROJECT], getKeepTags: async () => [],
+      getKeepPrefixOptions: async () => [FIXTURE_PREFIX], setKeepLifecycle: async () => {}, toggleKeepState: async () => {},
+      createKeep: async () => ({ id: FIXTURE_NEW_ID }), getKeepTagCategoryMap: async () => ({}), ...apiOverrides },
+"../api/keepReminderApi": { getKeepList: async () => FIXTURE_LIST, getKeepProjects: async () => [FIXTURE_PROJECT], getKeepTags: async () => [],
       getKeepPrefixOptions: async () => [FIXTURE_PREFIX], setKeepLifecycle: async () => {}, toggleKeepState: async () => {},
       createKeep: async () => ({ id: FIXTURE_NEW_ID }), getKeepTagCategoryMap: async () => ({}), ...apiOverrides },
     "../api/client": { isUnauthorizedError: (error) => error?.status === 401 },
@@ -102,7 +110,8 @@ function screenHarness(apiOverrides = {}, screenProps = {}) {
   return {
     briefs,
     render() { h.reset(); return KeepHomeScreen(screenProps); },
-    focus() { for (const callback of [...h.focused]) callback(); }
+    focus() { for (const callback of [...h.focused]) callback(); },
+    mount: h.mount, unmount: h.unmount
   };
 }
 
@@ -129,6 +138,39 @@ async function openedScreen(apiOverrides) {
 function sheetOf(tree) { return [...walk(tree)].find((node) => node.type === "QuickAddSheet" && node.props.initial === undefined).props; }
 function fabOf(tree) { return [...walk(tree)].find((node) => node.props?.accessibilityLabel === "Keep 빠른 추가"); }
 const INPUT = { title: FIXTURE_TITLE, dateText: "10/24", expireDt: "2001-10-24", projectId: null, important: false };
+
+describe("Keep 빠른 추가 태그 후보 조회 순서", () => {
+  for (const latestFails of [false, true]) {
+    test("새 조회 뒤 늦은 이전 후보는 표시되지 않는다: " + latestFails, async () => {
+      const pending = [];
+      const screen = await loadedScreen({ getKeepTagCategoryMap: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) });
+      screen.mount();
+      const open = () => fabOf(screen.render()).props.onPress();
+      open(); pending[0].resolve({ FIXTURE_EXISTING: [] }); await settle();
+      sheetOf(screen.render()).onClose(); open();
+      sheetOf(screen.render()).onClose(); open();
+      if (latestFails) pending[2].reject(new Error("FIXTURE_LATEST_FAILURE"));
+      else pending[2].resolve({ FIXTURE_LATEST: [] });
+      await settle();
+      pending[1].resolve({ FIXTURE_STALE: [] }); await settle();
+      sameValue(sheetOf(screen.render()).tagMap, latestFails ? { FIXTURE_EXISTING: [] } : { FIXTURE_LATEST: [] });
+      assert.equal(sheetOf(screen.render()).visible, true);
+      screen.unmount();
+    });
+  }
+
+  test("언마운트된 조회는 마운트 재실행 뒤에도 후보를 갱신하지 않는다", async () => {
+    let finish;
+    const screen = await loadedScreen({ getKeepTagCategoryMap: () => new Promise((resolve) => { finish = resolve; }) });
+    screen.mount();
+    fabOf(screen.render()).props.onPress();
+    screen.unmount();
+    screen.mount();
+    finish({ FIXTURE_DISCARDED: [] }); await settle();
+    sameValue(sheetOf(screen.render()).tagMap, {});
+    screen.unmount();
+  });
+});
 
 describe("KeepHomeScreen 빠른 추가", () => {
   test("+ 버튼이 시트를 열고 기본 Project는 현재 칩(전체는 미지정)", async () => {
@@ -247,6 +289,37 @@ describe("KeepHomeScreen 빠른 추가", () => {
     assert.equal(screen.briefs[0].startsWith(FIXTURE_ERROR), true);
     assert.match(screen.briefs[0], /목록에서 확인/);
   });
+
+  for (const status of [502, 504]) {
+    test("DD-179 게이트웨이 " + status + "는 목록 성공 확인 전 POST를 막는다", async () => {
+      const calls = [];
+      let reads = 0;
+      const screen = await openedScreen({
+        createKeep: async () => { calls.push("POST"); throw Object.assign(new Error(FIXTURE_ERROR), { status }); },
+        toggleKeepState: async () => { calls.push("TOGGLE"); },
+        getKeepList: async () => {
+          calls.push("GET");
+          if (++reads === 2) throw new Error("fixture list unavailable");
+          return FIXTURE_LIST;
+        }
+      });
+      calls.length = 0;
+      const sheet = () => sheetOf(screen.render());
+      const result = await sheet().onSubmit({ ...INPUT, important: true });
+      assert.equal(result.ok, false);
+      assert.match(result.message, /등록 결과를 확인하지 못했습니다/);
+      assert.equal(sheet().visible, true);
+      assert.equal(sheet().submissionUncertain, true);
+      await sheet().onSubmit(INPUT);
+      assert.equal(await sheet().onCheckList(), false);
+      await sheet().onSubmit(INPUT);
+      sameValue(calls, ["POST", "GET"]);
+      assert.equal(await sheet().onCheckList(), true);
+      assert.equal(sheet().submissionUncertain, false);
+      assert.equal(sheet().visible, true);
+      sameValue(calls, ["POST", "GET", "GET"]);
+    });
+  }
 
   test("401은 시트 메시지 없이 공통 로그아웃 처리에 맡김", async () => {
     const screen = await loadedScreen({ createKeep: async () => { throw Object.assign(new Error(FIXTURE_ERROR), { status: 401 }); } });
@@ -443,4 +516,66 @@ test("알림 대상 목록은 서버 판정 결과를 조회하고 완료 후 �
   assert.equal(listOf(tree).data.filter((entry) => entry.kind === "item").length, 0);
   assert.match(JSON.stringify(listOf(tree).ListEmptyComponent), /현재 남아있는 알림 대상/);
   sameValue(calls, [["2001-10-24", "MORNING"], ["2001-10-24", "MORNING"]]);
+});
+for (const latestFails of [false, true]) {
+  test("DD-103: 저장 후 조회 전용 재시도가 오래된 당기기 표시를 정리한다: " + latestFails, async () => {
+    const pending = [];
+    const writes = [];
+    let calls = 0;
+    const screen = await loadedScreen({
+      getKeepList: () => ++calls === 1 ? Promise.resolve(FIXTURE_LIST)
+        : new Promise((resolve, reject) => pending.push({ resolve, reject })),
+      setKeepLifecycle: async (id, state) => { writes.push([id, state]); },
+    });
+    const flat = () => [...walk(screen.render())].find((node) => node.type === "FlatList").props;
+    const retry = () => [...walk(flat().ListHeaderComponent)].find((node) => node.type === "Pressable" &&
+      [...walk(node.props.children)].some((child) => child.props?.children === "목록 다시 조회"));
+    const gesture = () => flat().refreshControl.props;
+    const firstRow = flat().data.find((row) => row.kind === "item");
+    flat().renderItem({ item: firstRow }).props.onComplete();
+    await settle();
+    pending[0].reject(Error("fixture failed after saved mutation"));
+    await settle();
+    assert.ok(retry());
+    gesture().onRefresh();
+    assert.equal(gesture().refreshing, true);
+    retry().props.onPress();
+    assert.equal(pending.length, 3);
+    if (latestFails) pending[2].reject(Error("fixture latest list failed"));
+    else pending[2].resolve(FIXTURE_CREATED_LIST);
+    await settle();
+    assert.equal(gesture().refreshing, false);
+    pending[1].resolve([]);
+    await settle();
+    assert.equal(gesture().refreshing, false);
+    assert.deepEqual(writes, [[FIXTURE_LIST[0].id, "RESOLVED"]]);
+    assert.equal(Boolean(retry()), latestFails);
+    assert.equal(flat().data.filter((row) => row.kind === "item").length, latestFails ? 1 : 2);
+  });
+}
+
+test("DD-103: 재시도 중 당겨도 중복 조회나 쓰기는 하지 않는다", async () => {
+  let calls = 0, writes = 0;
+  let finish;
+  const screen = await loadedScreen({
+    getKeepList: () => {
+      if (++calls === 1) return Promise.resolve(FIXTURE_LIST);
+      if (calls === 2) return Promise.reject(Error("fixture offline"));
+      return new Promise((resolve) => { finish = resolve; });
+    },
+    setKeepLifecycle: async () => { writes += 1; },
+  });
+  const flat = () => [...walk(screen.render())].find((node) => node.type === "FlatList").props;
+  flat().renderItem({ item: flat().data.find((row) => row.kind === "item") }).props.onComplete();
+  await settle();
+  const retry = [...walk(flat().ListHeaderComponent)].find((node) => node.type === "Pressable" &&
+    [...walk(node.props.children)].some((child) => child.props?.children === "목록 다시 조회"));
+  assert.ok(retry);
+  retry.props.onPress();
+  flat().refreshControl.props.onRefresh();
+  assert.equal(calls, 3);
+  assert.equal(writes, 1);
+  finish(FIXTURE_LIST);
+  await settle();
+  assert.equal(flat().refreshControl.props.refreshing, false);
 });

@@ -175,6 +175,22 @@ public class UserRestController
     }
 
     /**
+     * 사용자 관리 > 계정 잠금 해제.
+     *
+     * @param id 잠금을 해제할 계정 식별자
+     * @return 잠금 해제 결과와 현재 locale 안내
+     * @throws Exception 계정을 찾거나 저장하지 못한 경우
+     */
+    @PostMapping(Url.USER_UNLOCK)
+    @PreAuthorize("hasAuthority('menu.admin.user_account')")
+    public ResponseEntity<AjaxResponse> userUnlockAjax(final @PathVariable("id") Integer id) throws Exception {
+        final ServiceResponse result = userService.userUnlock(id);
+        final boolean isSuccess = result.getRslt();
+        final String message = MessageUtils.getMessage(isSuccess ? "user.admin.unlock.success" : "user.admin.unlock.failure");
+        return ResponseEntity.ok(AjaxResponse.withAjaxResult(isSuccess, message));
+    }
+
+    /**
      * 사용자 관리 > 계정 및 권한 관리 > 사용자 삭제 (Ajax)
      * (관리자MNGR만 접근 가능.)
      *

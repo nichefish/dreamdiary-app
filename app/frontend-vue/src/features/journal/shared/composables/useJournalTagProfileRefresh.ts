@@ -39,6 +39,11 @@ export function useJournalTagProfileRefresh() {
    * @param contentType 변경된 프로필의 콘텐츠 타입
    */
   async function refreshAfterTagProfileChange(contentType: string): Promise<void> {
+    /** 결산·리뷰 인라인 태그는 ID·이름·분류를 표시하고 프로필 편집은 모달의 저장 상태로 반영한다. */
+    if (contentType === "JOURNAL_ANNUAL" || contentType === "JOURNAL_ANNUAL_REVIEW") {
+      return;
+    }
+
     if (threadStore.detailOpen || route.name === "thread-detail") {
       await threadStore.refreshOpenDetail();
       if (route.name === "thread-detail") return;

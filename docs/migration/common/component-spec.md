@@ -28,8 +28,9 @@ Import alias: `@/features/...`, `@/shared/...`, `@/app/...`, `@metronic/...`(→
 |------|----------|-------------------|------|
 | 리치 에디터 | `shared/ui/editor/RichEditor.vue` | TinyMCE | 저널·게시판 등록 모달. TinyMCE 런타임·플러그인·스킨은 `RichEditor` 최초 렌더 시 단일 공유 Promise로 로드하고 준비 중에는 spinner를 표시하며, 로드 실패는 앱 런타임 상태와 콘솔에 기록한다. placeholder(`rich-editor.placeholder`), 이미지·접기 섹션 버튼 tooltip, 새 섹션 기본 문구, 이미지 검증·업로드 실패 문구는 에디터 초기화 시점 locale의 클라이언트 카탈로그를 사용한다. 작성 중 내용·커서 보존을 위해 locale 변경만으로 열린 TinyMCE 인스턴스를 재생성하지 않는다. 모달 안 code/link 등 `.tox-tinymce-aux`는 `TINYMCE_AUX_Z`(6190)로 Bootstrap 모달 위에 표시하며, `draggable_modal=true`로 소스 코드·링크·표 등 TinyMCE 모달을 헤더 드래그로 이동할 수 있다. `.tox-tinymce-aux`로의 focusin은 `installModalStacking`이 capture 단계에서 가로채 Bootstrap 모달 FocusTrap의 포커스 회수를 면제해, 모달 안에서 find/replace 등 다이얼로그 입력창 타이핑이 막히지 않는다. 선택적 `enableTemplates` prop 을 켜면 툴바에 `tmplat` 메뉴버튼(드롭다운)을 노출하고, 열 때마다 `GET /api/tmplats/active`(활성 템플릿)를 조회해 선택 시 커서 위치에 `mceInsertContent`로 비파괴 삽입한다. 기본값 false 라 다른 사용처의 툴바·동작은 변하지 않는다. |
 | 태그 입력 | `shared/ui/tag/TagifyEditor.vue` + `shared/utils/tagifyHelper.ts` | Tagify | ✓ 카테고리·메타 2단계 흐름. Tagify 런타임과 기본 스타일은 `TagifyEditor` 최초 렌더 시 단일 공유 Promise로 로드하고 준비 중에는 spinner를 표시하며, 로드 실패는 앱 런타임 상태와 콘솔에 기록한다. 카테고리·메타 값 placeholder, 태그 삭제 접근성 레이블, 직접입력 선택지는 현재 locale의 클라이언트 카탈로그를 사용한다. helper는 번역 레이블을 옵션으로 주입받으며 locale 변경 시 Tagify 인스턴스를 재생성하지 않고 기존 태그·draft·포커스를 보존한다. 자동완성은 `categoryMap` 태그명 prefix를 영문 대소문자 구분 없이 비교하고 카탈로그의 원래 표기를 후보·저장에 유지한다. dropdown은 `document.body`에 append 하고 Bootstrap 모달보다 높은 z-index로 표시한다. |
-| 댓글 목록/등록 | `features/attachable/CommentListModal.vue` 등 | `list_comment`, `CommentList.modal` | `useAttachableModalStore.openCommentList` |
+| 댓글 목록/등록 | `features/attachable/CommentListModal.vue` 등 | `list_comment`, `CommentList.modal` | `useCommentModalStore.openCommentList` |
 | 파일 그룹 | `FileGroupListModal.vue`, `FileGroupDetail.vue`, `FileGroupSection.vue` | `list_file_group` | `openFileList`. 다운로드 레이블과 파일 크기 단위는 현재 locale의 클라이언트 카탈로그를 사용하며 다운로드 URL·클릭 흐름은 유지한다. |
+| 개인 파일 보관함 | `features/user/components/UserMyFilesTab.vue` | — | `/my/files` 내 설정 탭. 인증 사용자의 전용 폴더를 조회·업로드·다운로드하며 직접 복사한 파일도 목록에 반영한다. 파일 목록·선택·요청은 계정 변경 시 폐기한다. 상세 계약은 인증/사용자 화면 spec의 개인 보관함 절을 따른다. |
 | 이력 | `HistoryModal.vue` | — | `openHistory`. 각 이력 카드에 텍스트 복사 버튼(`bi bi-copy`) 구현 완료 |
 | 태그 목록/프로필 | `JournalTagListModal.vue` 등 | `list_tag` | `openTagList`, `openTagProfile` |
 | 게시판 목록 행 | `BoardPostList.vue` 인라인 | `list_comment`, `list_tag`, `list_dtl_modal` | `useBoardPostStore.fetchList` + 페이지 버튼 |
@@ -40,17 +41,17 @@ Import alias: `@/features/...`, `@/shared/...`, `@/app/...`, `@metronic/...`(→
 | 사이드바 로고 | `app/layouts/default/components/sidebar/SidebarLogo.vue` | 앱 로고 | 브랜드명은 locale과 무관하게 `DreamDiary`로 고정 표시한다. locale 변경은 브랜드 표기·홈 링크·DOM·CSS를 변경하지 않는다. |
 | Footer | `app/layouts/default/components/footer/Footer.vue` | footer | `2024©` tooltip은 프로젝트 기간(`2024.03.20 ~ (진행중)`), 사이트 링크 tooltip은 작업인원(`nysnyari`)을 표시한다. 프로젝트 기간·진행 상태·작업인원·About 레이블은 현재 locale의 클라이언트 카탈로그를 사용한다. tooltip은 `v-tooltip`로 locale 변경 시 재생성하며 링크·DOM·배치는 유지한다. |
 | 모달 헤더/버튼 | 각 `modals/*.vue` | `modal_header`, `modal_btn_*` | 공통 추출 **MISSING** |
-| AI 채팅 드로어 | `features/chat/AppChat.vue` | Metronic app-chat | 인증 후 전역 플로팅 버튼·드로어. `chat.*` 카탈로그로 셸 UI·RAG 메타 레이블·person-role·response-mode·guard 문구를 표시한다. assistant 메시지에 `metadataJson` RAG 근거가 있으면 접이식 상세(출처 건수·intent·responseMode·personFocus·태그/타임라인·`ragSources` score/snippet)를 렌더한다. 출처는 기본 5건이며 `+N more`로 펼친다. `journalEntryId`가 있는 출처 행은 `journalModal.openEntryView`로 읽기 전용 원문 모달을 연다(`App.vue` 전역 `JournalEntryViewModal`, 팝업 라우트 제외). 모달 footer의 편집은 `openEntryModifyFromView`로 기존 수정 모달로 전환한다. 응답 대기 중에는 서버 `PROGRESS` 단계(`SEARCHING`/`GENERATING`)를 typing 인디케이터 옆에 `chat.waiting.*`로 표시한다. assistant 버블은 `markdownContent`(서버 `renderChatMarkdown`)를 `v-html`로 렌더하고 USER는 평문이다. 메시지가 비어 있으면 `chat.empty.prompt` 아래에 카탈로그 시드 질문(`chat.empty.seed.1`..`4`) 칩을 보이고, 클릭 시 즉시 전송한다. 세션 칩 제목은 더블클릭 인라인 편집으로 `PATCH /chat/sessions/{id}` 저장한다. 본경로 응답 생성 중에는 WS `DELTA`로 임시 assistant 버블(`streamingContent`)을 평문 누적하고, 완성 ASSISTANT 메시지가 도착하면 교체한다. locale 변경은 WebSocket·세션 목록·작성 중 메시지를 초기화하지 않는다. |
+| AI 채팅 드로어 | `features/chat/AppChat.vue` | Metronic app-chat | 인증 후 전역 플로팅 버튼·드로어. `chat.*` 카탈로그로 셸 UI·RAG 메타 레이블·person-role·response-mode·guard 문구를 표시한다. assistant 메시지에 `metadataJson` RAG 근거가 있으면 접이식 상세(출처 건수·intent·responseMode·personFocus·태그/타임라인·`ragSources` score/snippet)를 렌더한다. 출처는 기본 5건이며 `+N more`로 펼친다. `journalEntryId`가 있는 출처 행은 `journalModal.openEntryView`로 읽기 전용 원문 모달을 연다(`App.vue` 전역 `JournalEntryViewModal`, 팝업 라우트 제외). 모달 footer의 편집은 `openEntryModifyFromView`로 기존 수정 모달로 전환한다. 응답 대기 중에는 서버 `PROGRESS` 단계(`SEARCHING`/`GENERATING`)를 typing 인디케이터 옆에 `chat.waiting.*`로 표시한다. assistant 버블은 `markdownContent`(서버 `renderChatMarkdown`)를 `v-html`로 렌더하고 USER는 평문이다. 메시지가 비어 있으면 `chat.empty.prompt` 아래에 카탈로그 시드 질문(`chat.empty.seed.1`..`4`) 칩을 보이고, 클릭 시 즉시 전송한다. 직접 입력한 질문은 열린 소켓에 넘긴 뒤 해당 입력이 그대로일 때만 비운다. 전송하지 못한 질문과 그 뒤에 입력한 글은 유지하며 전송을 자동으로 반복하지 않는다. 세션 칩 제목은 더블클릭 인라인 편집으로 `PATCH /chat/sessions/{id}` 저장한다. 본경로 응답 생성 중에는 WS `DELTA`로 임시 assistant 버블(`streamingContent`)을 평문 누적하고, 완성 ASSISTANT 메시지가 도착하면 교체한다. 응답 대기 중 현재 소켓이 끊기면 대기와 미확정 조각만 정리해 중단을 표시하며, 확정 메시지와 입력은 유지한다. locale 변경은 WebSocket·세션 목록·작성 중 메시지를 초기화하지 않는다. |
 | 앱 런타임 상태 | `shared/components/system/AppRuntimeStatus.vue` + `shared/utils/appRuntimeStatus.ts` | — | 라우팅 지연·렌더 예외·전역 런타임 예외를 화면에 표시 |
 | 오류 화면 | `app/pages/ErrorPage.vue` | 오류 화면 | 오류 분류·제목·설명·메인 이동 레이블은 현재 locale의 클라이언트 카탈로그를 사용한다. URL query로 전달된 상세 메시지는 서버 원문을 그대로 표시하며 오류 유형·상태 코드·메인 이동 흐름은 유지한다. |
 | 앱 헤더 Navbar | `app/layouts/default/components/header/Header.vue`, `Navbar.vue` — 테마·사용자/관리자 모드·국기 버튼(🇰🇷/🇺🇸)·프로필·모바일 헤더/사이드바 메뉴 | — | `useLocaleStore.setLocale()` ko↔en 토글. 테마 전환 tooltip, 사용자/관리자 모드 선택지, 언어 전환 tooltip, 프로필 대체 텍스트, 모바일 헤더·사이드바 메뉴 tooltip은 현재 locale의 클라이언트 카탈로그를 사용하며 locale 변경은 테마·메뉴 모드·라우트·인증 상태를 변경하지 않는다. |
 | 사용자 계정 메뉴·사이드바 Footer | `app/layouts/default/components/menus/UserAccountMenu.vue`, `sidebar/SidebarFooter.vue` | — | 사용자 역할·내 설정·로그아웃·로그아웃 확인 문구는 현재 locale의 클라이언트 카탈로그를 사용한다. 사용자 계정 dropdown에는 권한별로 노출되는 메뉴 항목을 두지 않으며(역할 뱃지 아이콘만 isMngr 기준으로 구분), 로그아웃 API, 로그인 화면 이동 흐름은 유지한다. |
-| 내 설정 허브 | `features/user/UserMyPage.vue`, `components/UserMy*Tab.vue`, `stores/userMy.ts`, `stores/userJournalSetting.ts`, `stores/userPrefixes.ts` | 내 설정 화면 + 비밀번호 변경 모달 | ✓ `/my/profile`, `/my/security`, `/my/journal`, `/my/prefixes` URL 기반 탭. 공통 정체성 헤더 아래 내 정보·보안·저널 설정·말머리 관리를 분리하며 `/my`는 프로필 탭으로 redirect한다. 마이페이지 내부 섹션 이동은 요약 영역 버튼을 중복 제공하지 않고 이 탭만 사용한다. 내 정보 탭은 조회/편집 상태를 분리하고 닉네임·개인 연락처·생년월일·음력 여부·자기소개만 `PUT /api/user/my`로 저장한다. 생년월일과 양력/음력 토글은 같은 행에 두고 모바일에서 세로 배치한다. 이메일·재직 정보는 조회 전용이며, 저장 성공 후 내 정보와 인증 상태를 다시 조회해 공통 헤더 닉네임까지 서버 확정 상태로 갱신한다. 저널 설정 탭은 `GET/PUT /api/journal/settings/me`로 일간·주간·월간 기본 보기를 조회·저장한다. |
-| 언어 토글 (로그인) | `features/auth/SignIn.vue` — 로그인 패널 우상단 국기 버튼 | — | `localeStore.setLocale()` + `localeStore.t()` 카탈로그로 화면 텍스트 전환. 언어 선택지 레이블은 `locale.label.ko` / `locale.label.en` |
+| 내 설정 허브 | `features/user/UserMyPage.vue`, `components/UserMy*Tab.vue`, `stores/userMy.ts`, `stores/userJournalSetting.ts`, `stores/userPrefixes.ts` | 내 설정 화면 + 비밀번호 변경 모달 | ✓ `/my/profile`, `/my/security`, `/my/journal`, `/my/prefixes`, `/my/files` URL 기반 탭. 공통 정체성 헤더 아래 내 정보·보안·저널 설정·말머리 관리를 분리하며 `/my`는 프로필 탭으로 redirect한다. 마이페이지 내부 섹션 이동은 요약 영역 버튼을 중복 제공하지 않고 이 탭만 사용한다. 내 정보 탭은 조회/편집 상태를 분리하고 닉네임·개인 연락처·생년월일·음력 여부·자기소개만 `PUT /api/user/my`로 저장한다. 생년월일과 양력/음력 토글은 같은 행에 두고 모바일에서 세로 배치한다. 이메일·재직 정보는 조회 전용이며, 저장 성공 후 내 정보와 인증 상태를 다시 조회해 공통 헤더 닉네임까지 서버 확정 상태로 갱신한다. 저널 설정 탭은 `GET/PUT /api/journal/settings/me`로 일간·주간·월간 기본 보기를 조회·저장한다. |
+| 언어 토글 (로그인) | `features/auth/SignIn.vue` — 로그인 패널 우상단 국기 버튼 | — | `localeStore.setLocale()` + `localeStore.t()` 카탈로그로 화면 텍스트 전환. 비로그인 상태에서는 카탈로그·언어 저장값·요청 언어 헤더만 갱신하며 메뉴 API를 호출하지 않는다. 로그인 처리 중에는 로그인 패널의 다른 조작과 함께 비활성화한다. 언어 선택지 레이블은 `locale.label.ko` / `locale.label.en` |
 
 화면 위치/제목/설명 표시는 breadcrumb가 담당한다. 각 화면 본문 상단에는 breadcrumb와 중복되는 page title 또는 메뉴 설명을 별도로 렌더링하지 않고, 필요한 액션 버튼만 둔다.
 
-`useAttachableModalStore` (`features/attachable/stores/attachableModal.ts`) 주요 API: `openCommentRegist`, `openCommentModify`, `openCommentList`, `openHistory`, `openRelated`, `openTagList`, `openTagProfile`, `openFileList`.
+`useTagListModalStore`는 태그 목록, `useTagProfileModalStore`는 태그 프로필과 공유 색상 선택지를 소유한다. 상태·라이프사이클 요청은 `features/attachable/api/attachableActions.ts`의 `toggleState`·`setLifecycle`을 사용한다.
 `RelatedContentAddModal.vue`의 제목·필드·옵션·검색 상태·검증·결과 메시지는 현재 locale의 클라이언트 카탈로그를 사용하며, 저장 API가 서버 `message`를 반환하면 그 값을 우선 표시한다. 연결 대상 검색은 선택 유형을 `DIARY|DREAM`으로 변환해 통합 `GET /api/journal/entries`를 호출하고 제목 또는 본문 일치 결과를 최신순 최대 8건 표시한다. 요청 실패는 오류 메시지로 표시해 정상 0건과 구분한다. `openRelated`는 일반 관련글(RELATED) 전용이다.
 현재 `RelatedContentAddModal.vue`와 `/api/related` API는 일기·꿈 사이의 직접 관련글 1단계 연결을 구현한다. 엔트리 관련글 행의 직접 관계 해제도 **구현 완료(✓)**다.
 `TagProfileModal.vue`의 제목·필드·선택지·버튼·확인·결과 메시지는 현재 locale의 클라이언트 카탈로그를 사용하며, 저장·삭제 API가 서버 `message`를 반환하면 그 값을 우선 표시한다. 크기 고정(`cloudSizeLock`)은 태그클라우드에서 MAX면 `ts-9`, MIN이면 `ts-1`로 고정하며(AUTO는 빈도 산출) 엔트리 본문 태그줄에는 적용하지 않는다.
@@ -61,7 +62,17 @@ Import alias: `@/features/...`, `@/shared/...`, `@/app/...`, `@metronic/...`(→
 
 ### RichEditor 저장 HTML 계약
 
-`RichEditor.vue`는 TinyMCE HTML 원문을 전송하고, 서버 저장 정규화(`MarkdownUtils.normalize`)가 유효한 에디터 HTML 구조와 literal escaped HTML 텍스트를 보존한다. 단일 `<p>` 안에 직접 자식 `<br>`로 문단이 나뉘어 들어온 경우에는 저장 시 별도 `<p>` 문단으로 분리해 문단 간격을 보존한다.
+이미지 업로드의 성공·실패는 파일 선택을 시작한 편집 인스턴스의 현재 초안에만 적용한다. 다른 에디터로 포커스가 이동해도 초안이 열려 있으면 그 초안에 삽입한다. `RichEditor.vue`는 TinyMCE HTML 원문을 전송하고, 서버 저장 정규화(`MarkdownUtils.normalize`)가 유효한 에디터 HTML 구조와 literal escaped HTML 텍스트를 보존한다. 단일 `<p>` 안에 직접 자식 `<br>`로 문단이 나뉘어 들어온 경우에는 저장 시 별도 `<p>` 문단으로 분리해 문단 간격을 보존한다.
+
+---
+
+### 공통 요청 오류창
+
+`shared/utils/swal.ts`는 오류 메시지와 코드·HTTP 상태·사용 가능한 추적 ID를 SweetAlert2의 같은 창에 표시한다. 메시지·식별자는 `textContent`로 렌더한다. 「오류 정보 복사」는 코드·상태·추적 ID만 복사하며 요청 URL·본문·헤더·원시 예외를 포함하지 않는다. 복사 성공·실패는 버튼 레이블로 표시하고 오류창을 닫거나 재요청하지 않는다. 레이블과 전송 실패 안내는 ko/en 카탈로그를 사용한다. 인증 만료 중복 알림 억제·최상단 z-index·성공 알림은 유지한다. [코드 일람과 대응 기준](../../spec/ERROR_CODES.md)을 따른다.
+
+### 수정·삭제 확인 버튼 대기
+
+Vue·React의 `swalConfirm(text, { action: "modify" | "delete" })`는 `app/frontend-shared/confirmationCountdown.ts`의 웹 공통 훅을 사용한다. 이 모듈이 확인 버튼의 `3 → 2 → 1 → OK` 상태와 실행 전 3초 대기, Enter 차단, 창 종료·교체 시 타이머 정리를 소유한다. 문구는 텍스트로 표시하고 Vue의 기존 최상단 z-index를 유지한다. 호출자는 작업 종류와 확인 결과에 따른 실행만 소유한다. [SweetAlert2 공개 수명주기 API](https://sweetalert2.github.io/)의 `willOpen`에서 버튼을 잠그고 `preConfirm`으로 조기 실행을 막으며 `willClose`·`didDestroy`에서 정리한다. 세부 취소·실행 계약은 [공통 인터랙션의 CRUD 수정·삭제 확인](interaction-spec.md#crud-수정삭제-확인)을 따른다.
 
 ---
 
@@ -113,10 +124,11 @@ Vue SPA는 빌드가 성공했더라도 라우팅, 동적 import, 렌더링, 전
 | 화면 | 항목 |
 |---|---|
 | 저널 (`useJournalTagMenu`) | 검색 → (검색 팝업 안에서만) 검색에 추가 → 태그 설정 |
+| 결산 요약·리뷰 (`useAnnualTagMenu`) | 태그 설정 (결산·결산 리뷰 타입별 프로필) |
 | Keep (`KeepPage`) | 목록 필터 토글 → 태그 설정 |
 | 게시판 (`BoardPostList`) | 목록 필터 토글 → 태그 설정 |
 
-저널 전용 동작(엔트리 검색 팝업·일자 필터 모달·다중 태그 추가)은 `features/journal/shared/composables/useJournalTagMenu.ts` 가 소유한다. 도메인 공용인 「태그 설정」은 `features/attachable/composables/useTagProfileAction.ts` 가 제공하며 세 화면이 같은 것을 쓴다 — 프로필 조회 실패 시에도 모달은 열고 빈 프로필로 시작한다(프로필이 아직 없는 태그가 정상 경로).
+저널 전용 동작(엔트리 검색 팝업·일자 필터 모달·다중 태그 추가)은 `features/journal/shared/composables/useJournalTagMenu.ts` 가 소유한다. 도메인 공용인 「태그 설정」은 `features/attachable/composables/useTagProfileAction.ts` 가 제공하며 세 화면이 같은 것을 쓴다 — 정상 조회로 새 프로필 DTO를 받은 경우에는 빈 입력으로 시작한다. 일시 조회 실패에서는 현재 태그를 표시하고 그 조회만 다시 시도할 수 있으며 편집·저장·삭제를 제공하지 않는다.
 
 게시판은 태그·프로필의 `contentType` 으로 `boardKey` 를 쓴다(태그 조회와 같은 규약).
 
@@ -266,7 +278,7 @@ Vue SPA는 빌드가 성공했더라도 라우팅, 동적 import, 렌더링, 전
 | 기본 레이아웃 | `app/frontend-vue/src/app/layouts/default/DefaultLayout.vue` | 패키지명은 `layouts/default`로 둔다. `default-layout`처럼 의미가 중복되는 경로명은 쓰지 않는다. |
 | 사이드바 메뉴 | `layouts/default/components/sidebar/SidebarMenu.vue`, `SidebarMenuItem.vue` | 첫 진입 화면에서도 사용자가 이동할 수 있는 메뉴가 보여야 한다. 메뉴 accordion은 항상 펼쳐진 상태로 표시하고, `menuLabel`은 최상위 섹션 라벨에만 사용한다. |
 | 동적 메뉴 | `app/frontend-vue/src/shared/menu/stores/menu.ts` | `GET /api/menus?mode=USER|MNGR` 결과는 `sidebarVisibleYn=Y`인 사이드바 메뉴만 렌더링 대상으로 보존한다. 서버는 각 메뉴의 `required_perm_key`를 현재 사용자 유효 permission(롤∪그룹 합집합)으로 필터하며, 메뉴 캐시 키는 locale + permission 지문을 사용한다. `admin_yn`은 USER/MNGR 모드 트리 분리에 유지하고, 세부 노출은 permission 단일 경로로 판정한다. `GET /api/menus?mode=USER|MNGR&includeHidden=true` 결과는 `sidebarVisibleYn=N`인 숨김/시스템 메뉴까지 포함한 breadcrumb·화면 설명 메타 원천으로 보존한다. 하드코딩된 1차원 메뉴는 fallback으로만 허용한다. |
-| 사용자/관리자 전환 | `Navbar.vue` + `useMenuStore.setMenuMode()` | 관리자 메뉴 모드 진입 기준은 `menu.view.admin` permission(`canUseMngrMenuMode`, 서버 `AuthUtils.hasPermission`)이다. `isMngr`는 fallback. 모드 전환 시 메뉴 캐시를 무효화하고 다시 조회하며, 사용자 모드는 기본 저널 일간 화면(`/journal/daily`), 관리자 모드는 `/admin`으로 이동한다. |
+| 사용자/관리자 전환 | `Navbar.vue` + `useMenuStore.setMenuMode()` | 관리자 메뉴 모드 진입 기준은 `menu.view.admin` permission(`canUseMngrMenuMode`, 서버 `AuthUtils.hasPermission`)이다. `isMngr`는 fallback. 모드 전환 시 메뉴 캐시를 무효화하고 다시 조회한다. 조회 뒤 마지막 헤더 선택만 사용자 모드의 기본 저널 일간 화면(`/journal/day/home`) 또는 관리자 모드의 `/admin`으로 이동한다. |
 | 경로별 메뉴 모드 복구 | `app/router/index.ts` + `useMenuStore.setMenuMode()` | 세션 만료 후 재로그인 redirect, 직접 URL 진입, 새로고침으로 관리자 경로(`/admin/**`)에 들어오면 관리자 권한 계정에 한해 사이드바 메뉴 모드를 `MNGR`로 복구한다. 사용자 경로(`/journal/**`, `/annual/**`, `/thread/**`, `/schedule`, `/board/**`)에 들어오면 사이드바 메뉴 모드를 `USER`로 복구한다. `/my`는 현재 사용자/관리자 메뉴 모드를 유지하는 계정 화면이며, 모드 전환 트리거로 쓰지 않는다. |
 | URL 매핑 | `app/frontend-vue/src/shared/utils/urlMapping.ts` | `.do`/FTL 진입 URL은 Vue route로 흡수한다. 서버 redirect와 클라이언트 라우터가 같은 목적지를 가리켜야 한다. |
 | Bootstrap tooltip | `app/frontend-vue/src/main.ts` 전역 `v-tooltip` directive | Vue 렌더링 생명주기에 맞춰 Bootstrap Tooltip 인스턴스를 mount/update/unmount에서 생성·정리한다. Vue 템플릿에서는 `data-bs-toggle="tooltip"`을 직접 반복하지 않고 `v-tooltip` + `title`로 활성화한다. |
@@ -300,9 +312,9 @@ Vue SPA는 빌드가 성공했더라도 라우팅, 동적 import, 렌더링, 전
 
 | attachable 영역 | Vue 기준 |
 |-----------------|----------|
-| 댓글 등록/수정 | `useAttachableModalStore.openCommentRegist/openCommentModify` + `CommentRegistModal.vue` |
+| 댓글 등록/수정 | `useCommentModalStore.openCommentRegist/openCommentModify` + `CommentRegistModal.vue` |
 | 댓글 목록 | `openCommentList` + `CommentListModal.vue` |
-| 이력 | `openHistory` + `HistoryModal.vue`. 각 이력 카드에 텍스트 복사 버튼 구현 완료 |
+| 이력 | `openHistory` + `HistoryModal.vue`. 조회 실패는 정상 빈 목록과 구분해 표시하고, 같은 대상의 이력 조회만 다시 시도할 수 있다. 각 이력 카드는 저장된 원문을 기존 소스 변환기로 복사한다. 원문을 제공하지 않는 이전 응답만 렌더·미리보기 복사 방식을 유지한다. |
 | 관련글 추가 | `openRelated` + `RelatedContentAddModal.vue` — RELATED 직접 연결 ✓ |
 | 태그 목록 | `openTagList` + `JournalTagListModal.vue` |
 | 태그 프로필 | `openTagProfile` + `features/attachable/TagProfileModal.vue` (저널·Keep·게시판 공용. 저장 성공은 `@success(contentType)` 로만 알리고 화면 갱신은 마운트한 화면이 한다) |
@@ -316,7 +328,7 @@ Vue SPA는 빌드가 성공했더라도 라우팅, 동적 import, 렌더링, 전
 | 콘텐츠 연결 모델 | ✓ | 개인 저널과 게시글은 `prefix_content(ref_id, ref_content_type, prefix_id)` attachable 연결로 콘텐츠당 활성 Prefix 0..1을 표현한다. 게시글의 `ref_content_type`은 동적 boardKey이며 Prefix 선택은 공통 연결 모델에서 관리한다. |
 | Prefix 관리 서비스 | ✓ | 개인·게시판이 참조하는 PrefixScope 공통 경계에서 비활성 포함 이름 중복 금지, `sort_order,id` 정렬, 색 의미 코드와 Scope 소속을 서버에서 검증한다. 색은 hex 가 아니라 태그 프로필과 같은 `TEXT_CLASS_CD` 어휘(`prefix.text_class_cd`)로 저장하며, 렌더 클래스는 `TextClass.toCssClass()`(`text-<소문자 코드>`)가 해석해 `PrefixDto.textClass` 로 내려간다. 어휘를 공유하므로 말머리도 태그와 같은 테마 색을 따른다. 개인 API는 `/api/my/prefixes`, 게시판 관리자 API는 `/api/board/groups/{id}/prefixes`다. |
 | 게시판 GLOBAL Scope | ✓ | 게시판 ID로 boardKey를 확정하고 첫 Prefix 등록 시 `GLOBAL + boardKey` Scope를 lazy 생성한다. 게시판별 목록은 독립적이며 다른 게시판에 변경을 전파하지 않는다. |
-| 개인 Prefix 관리 UI | ✓ | 내 설정 `/my/prefixes` 초기 화면의 작은 `저널` 도메인 헤더 아래 Scope 존재 여부와 무관한 `일기 챕터 / 노트 챕터 / 일기 / 꿈 / 노트` 고정 5행을 표시한다. 화면 카탈로그는 도메인 그룹별 대상 배열로 구성해 다른 도메인을 같은 형식으로 아래에 추가할 수 있고, 영속 Prefix 구조는 바꾸지 않는다. 행을 누르면 실제 `JOURNAL_CHAPTER_DIARY / JOURNAL_CHAPTER_NOTE / JOURNAL_DIARY / JOURNAL_DREAM / JOURNAL_NOTE`별 공통 관리 모달(`PersonalPrefixManageModal`, `contentType` prop)을 열어 이름·색·정렬·활성 상태를 관리하며(색은 태그 프로필 모달과 같은 `TEXT_CLASS_CD` select 로 고르고 자유 hex 입력은 두지 않는다. 선택지는 `/api/code/items?groupCode=TEXT_CLASS_CD` 를 쓰는 `attachableStore.tagProfileTextClassOptions` 를 공유하며, 각 option 과 select 자체에 해당 색 클래스를 입혀 현재 색이 보이게 한다) 서버 응답을 store SSOT로 사용한다. 초기 화면은 목록과 말머리 미리보기를 조회하지 않고, 모달 마운트 시 해당 `contentType` 목록만 조회하며 모달 종료 시 목록과 진행 중 조회를 비우고 늦은 이전 응답을 폐기한다. 관리 등록·수정·활성 변경 성공 시 해당 `contentType`의 공통 활성 선택지 캐시만 무효화하고 모달은 `changed`를 발생시키며, 다음 소비 화면 진입이 서버 확정 목록을 다시 조회한다. 스레드 말머리(`JOURNAL_THREAD`)는 같은 모달을 저널 스레드 목록 말머리 탭 행에서 열어 관리하고, 목록 화면은 `changed`에서 선택지와 목록을 곧바로 다시 조회한다. 챕터의 attachable 정체성은 `JOURNAL_CHAPTER`를 유지하되 일기 챕터와 노트 챕터는 서로 다른 개인 Scope를 사용한다. 시스템 요약(`summaryYn=Y`)과 DREAM 챕터는 Prefix를 갖지 않는다. 일기·꿈·노트 엔트리도 각각의 개인 Prefix 목록을 등록·수정·조회·표시에 사용한다. NOTE 엔트리는 공통 `journal_entry`의 실제 연결 타입 `JOURNAL_DIARY`를 유지하되 선택 Scope만 소속 NOTE 챕터에서 `JOURNAL_NOTE`로 확정한다. |
+| 개인 Prefix 관리 UI | ✓ | 내 설정 `/my/prefixes` 초기 화면의 작은 `저널` 도메인 헤더 아래 Scope 존재 여부와 무관한 `일기 챕터 / 노트 챕터 / 일기 / 꿈 / 노트` 고정 5행을 표시한다. 화면 카탈로그는 도메인 그룹별 대상 배열로 구성해 다른 도메인을 같은 형식으로 아래에 추가할 수 있고, 영속 Prefix 구조는 바꾸지 않는다. 행을 누르면 실제 `JOURNAL_CHAPTER_DIARY / JOURNAL_CHAPTER_NOTE / JOURNAL_DIARY / JOURNAL_DREAM / JOURNAL_NOTE`별 공통 관리 모달(`PersonalPrefixManageModal`, `contentType` prop)을 열어 이름·색·정렬·활성 상태를 관리하며(색은 태그 프로필 모달과 같은 `TEXT_CLASS_CD` select 로 고르고 자유 hex 입력은 두지 않는다. 선택지는 `/api/code/items?groupCode=TEXT_CLASS_CD` 를 쓰는 `tagProfileStore.tagProfileTextClassOptions` 를 공유하며, 각 option 과 select 자체에 해당 색 클래스를 입혀 현재 색이 보이게 한다) 서버 응답을 store SSOT로 사용한다. 초기 화면은 목록과 말머리 미리보기를 조회하지 않고, 모달 마운트 시 해당 `contentType` 목록만 조회하며 모달 종료 시 목록과 진행 중 조회를 비우고 늦은 이전 응답을 폐기한다. 관리 등록·수정·활성 변경 성공 시 해당 `contentType`의 공통 활성 선택지 캐시만 무효화하고 모달은 `changed`를 발생시키며, 다음 소비 화면 진입이 서버 확정 목록을 다시 조회한다. 스레드 말머리(`JOURNAL_THREAD`)는 같은 모달을 저널 스레드 목록 말머리 탭 행에서 열어 관리하고, 목록 화면은 `changed`에서 선택지와 목록을 곧바로 다시 조회한다. 챕터의 attachable 정체성은 `JOURNAL_CHAPTER`를 유지하되 일기 챕터와 노트 챕터는 서로 다른 개인 Scope를 사용한다. 시스템 요약(`summaryYn=Y`)과 DREAM 챕터는 Prefix를 갖지 않는다. 일기·꿈·노트 엔트리도 각각의 개인 Prefix 목록을 등록·수정·조회·표시에 사용한다. NOTE 엔트리는 공통 `journal_entry`의 실제 연결 타입 `JOURNAL_DIARY`를 유지하되 선택 Scope만 소속 NOTE 챕터에서 `JOURNAL_NOTE`로 확정한다. 개인 말머리 등록·수정은 서버 저장 성공과 관리 목록 갱신을 구분한다. 저장이 확인되면 해당 편집 폼을 닫고 그 유형의 선택지 캐시와 현재 부모에만 알린다. 이후 목록 조회에 실패하면 마지막 확인 목록을 유지하고 목록만 다시 시도할 수 있다. 저장 자체가 실패하면 입력을 보존한다. |
 | 게시판 Prefix 관리 UI | ✓ | `BoardPrefixManagementModal.vue`와 `stores/boardPrefixes.ts`가 게시판 관리 행 문맥에서 boardKey별 비활성 포함 Prefix를 관리한다. Scope ID·공유·연결 변경 UI는 노출하지 않는다. |
 | 스레드 소비 | ✓ | DTO·저장·목록·후보·상세·내보내기·Vue 편집/필터/표시는 단일 `prefix`/`prefixId` 계약을 사용한다. 쓰기 MapStruct는 읽기용 중첩 `prefix`를 무시하고 서버가 검증한 `prefixId`만 FK에 반영한다. 비활성 과거 Prefix는 표시를 유지하고 신규 선택은 거부한다. |
 | 게시판 소비 | ✓ | 게시글 DTO·저장·목록·상세·Vue 편집/필터/표시는 `GLOBAL + boardKey` Scope의 단일 `prefix`/`prefixId` 계약을 사용한다. 선택은 `prefix_content`에 저장하고 `PrefixEmbed`로 조립하며 검색도 같은 연결을 사용한다. 활성 선택지만 신규 선택하고 비활성 과거 Prefix는 표시·동일 선택 유지를 허용한다. |
@@ -346,3 +358,17 @@ Vue SPA는 빌드가 성공했더라도 라우팅, 동적 import, 렌더링, 전
 ## 모바일 인증과 Keep 푸시 연결
 
 ✓ `AuthProvider`는 인증 소유자에 맞춰 Keep 푸시 등록을 연결하고 수신 상태를 인증 오류와 분리해 제공한다. 로그아웃은 실행 중 등록의 종료·기기 해제를 확인한 후 기존 서버 로그아웃과 로컬 토큰 정리를 수행한다. 해제 실패는 인증을 보존한다. 전역 401은 등록 인증 세대를 즉시 무효화한다. `NavigationContainer`의 ready·state change는 인증 후 대기 알림 진입을 재개한다.
+
+✓ 관련 글 연결 모달은 `useRelatedContentModalStore` (`features/attachable/stores/relatedContentModal.ts`)가 상태·검색·선택·검증·저장을 소유한다. 엔트리의 관련 글 추가와 `RelatedContentAddModal`은 이 store를 직접 사용한다. 열기 전 인증 확인, 출처와 같은 대상 유형 기본값, 검색 실패와 빈 결과 구분, 자기 자신 연결 금지 및 저장 결과 계약을 유지한다. 전송을 시작한 저장은 이전 창을 닫아도 완료될 수 있지만, 그 응답은 새 창의 폼·잠금·안내·호스트 갱신에 관여하지 않는다.
+
+✓ 댓글 등록/수정·목록은 `useCommentModalStore`, 이력 조회·복원·삭제는 `useHistoryModalStore`, 첨부파일 목록은 `useFileListModalStore`가 각 상태와 액션을 소유한다. 호출 화면과 모달은 전용 store에 직접 연결하며, 열기 전 인증 확인·닫기 초기화·이력 쓰기 잠금·인증 만료 오류 전파·호스트 갱신 책임을 유지한다. `CommentListItem`·`HistoryItem`·`FileRecord` 타입은 각 전용 store에서 제공한다.
+
+첨부파일 목록은 성공한 빈 응답만 첨부 없음으로 표시하며, 일시 조회 실패에는 현재 파일 그룹만 다시 시도한다. 닫힌 창과 이전 파일 그룹의 응답을 폐기한다.
+
+✓ 태그 목록·프로필 호출자는 각 전용 store에 직접 연결한다. 개인·게시판 말머리 관리의 TEXT_CLASS_CD 선택지는 태그 프로필 store의 동일 상태와 최초 로드 함수를 공유한다. 상태·라이프사이클 액션은 HTTP 요청·결과 변환·인증 만료 전파를 담당하고 모달 상태와 호스트 갱신은 호출자가 소유한다.
+
+✓ 일정 편집은 `useScheduleEditor`가 폼·저장 중 상태·선택지·휴가/종료일 조건·초기화·참여자·검증·저장을 소유한다. `ScheduleCalendar`는 모달·날짜 피커 수명·상세 조회/삭제·달력/목록 조회를 소유하고 종료일 표시 동기화·모달 닫기·현재 조회 갱신을 콜백으로 연결한다. 저장 성공은 모달 닫기 → 결과 안내 → 현재 조회 갱신 순서를 따른다.
+
+### 댓글 저장과 호스트 갱신
+
+공통 댓글 등록·수정 모달은 `features/attachable/CommentRegistModal.vue`가 소유한다. 저장 성공 안내 확인 뒤 `saved` 이벤트로 저장 대상 `refId`·`refContentType`을 전달하며, 화면별 재조회는 마운트한 호스트가 담당한다. 저널 일자·일간 팝업·검색·스레드 호스트는 현재 경로의 저널 갱신을 수행하고, 스레드 댓글이면 현재 스레드 목록도 갱신한다. 게시판 호스트는 같은 게시판의 현재 목록과 같은 게시물의 열린 상세를 갱신한다. 인증 확인·저장 확인·정적 backdrop·닫기 보호와 중첩 모달 스택은 공통 댓글 계약을 따른다. 댓글 등록·수정 시작부터 인증과 상세 조회는 최신 편집 방문만 반영하며, 창을 닫으면 진행 중인 조회의 소유권을 끝낸다.

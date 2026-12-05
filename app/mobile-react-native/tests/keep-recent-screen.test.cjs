@@ -15,8 +15,10 @@ const FIXTURE_LIST = [
 ];
 
 /** 실제 화면 함수를 가상 읽기 응답과 가벼운 React 훅·네이티브 표면으로 렌더한다. */
-function harness(apiOverrides = {}) {
+function harness(apiOverrides = {}, runEffects = false) {
   const slots = [];
+  const cleanups = new Map();
+  let effects = [];
   let cursor = 0;
   let focused = [];
   const jsx = (type, props, key) => ({ type, props, key });
@@ -29,15 +31,26 @@ function harness(apiOverrides = {}) {
     useRef(initial) { const index = cursor++; return slots[index] ?? (slots[index] = { current: initial }); },
     useCallback(callback) { return callback; },
     useMemo(factory) { return factory(); },
-    useEffect() {}
+    useEffect(callback, deps) {
+      if (!runEffects) return;
+      const index = cursor++;
+      const previous = slots[index];
+      if (deps && previous && deps.length === previous.length && deps.every((value, i) => Object.is(value, previous[i]))) return;
+      slots[index] = deps;
+      effects.push(() => {
+        cleanups.get(index)?.();
+        cleanups.set(index, callback());
+      });
+    }
   };
   const mocks = {
     react, "react/jsx-runtime": { jsx, jsxs: jsx },
-    "react-native": { ActivityIndicator: "ActivityIndicator", FlatList: "FlatList", Pressable: "Pressable", RefreshControl: "RefreshControl",
+    "react-native": { ActivityIndicator: "ActivityIndicator", AppState: { addEventListener: () => ({ remove() {} }) }, FlatList: "FlatList", Pressable: "Pressable", RefreshControl: "RefreshControl",
       ScrollView: "ScrollView", Text: "Text", TextInput: "TextInput", View: "View", StyleSheet: { create: (styles) => styles } },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
     "@react-navigation/native": { useNavigation: () => ({ navigate() {} }), useFocusEffect: (callback) => { focused.push(callback); } },
-    "../api/dreamDiaryApi": { getKeepList: async () => FIXTURE_LIST, getKeepProjects: async () => [], getKeepTags: async () => [], getKeepPrefixOptions: async () => [], getKeepTagCategoryMap: async () => ({}), setKeepLifecycle: async () => {}, toggleKeepState: async () => {}, ...apiOverrides },
+    "../api/keepApi": { getKeepList: async () => FIXTURE_LIST, getKeepProjects: async () => [], getKeepTags: async () => [], getKeepPrefixOptions: async () => [], getKeepTagCategoryMap: async () => ({}), setKeepLifecycle: async () => {}, toggleKeepState: async () => {}, ...apiOverrides },
+"../api/keepReminderApi": { getKeepList: async () => FIXTURE_LIST, getKeepProjects: async () => [], getKeepTags: async () => [], getKeepPrefixOptions: async () => [], getKeepTagCategoryMap: async () => ({}), setKeepLifecycle: async () => {}, toggleKeepState: async () => {}, ...apiOverrides },
     "../api/client": { isUnauthorizedError: (error) => error?.status === 401 },
     "../navigation/appMenu": { MENU_URL: { KEEP: "/keep" } },
     "../components/navigation/AppMenu": { MenuScreenHeader: "MenuHeader" },
@@ -65,7 +78,7 @@ function harness(apiOverrides = {}) {
       module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX
     } }).outputText;
     vm.runInNewContext(compiled, {
-      module, exports: module.exports, Date: FixedDate, Error, console: { info() {}, warn() {}, error() {} },
+      module, exports: module.exports, Date: FixedDate, Error, setTimeout: () => 1, clearTimeout: () => {}, console: { info() {}, warn() {}, error() {} },
       require(name) {
         if (name in mocks) return mocks[name];
         if (!name.startsWith(".")) throw new Error("Unexpected module: " + name);
@@ -75,8 +88,19 @@ function harness(apiOverrides = {}) {
     return module.exports;
   }
   const { KeepHomeScreen } = load(path.resolve(__dirname, "../src/screens/KeepHomeScreen.tsx"));
-  function render() { cursor = 0; focused = []; return KeepHomeScreen(); }
-  return { render, focus() { for (const callback of focused) callback(); } };
+  function render() {
+    cursor = 0;
+    focused = [];
+    effects = [];
+    const tree = KeepHomeScreen();
+    for (const effect of effects) effect();
+    return tree;
+  }
+  return {
+    render,
+    focus() { for (const callback of focused) callback(); },
+    unmount() { for (const cleanup of cleanups.values()) cleanup?.(); }
+  };
 }
 
 /** 네이티브 요소의 children을 화면 순서로 탐색한다. */
@@ -350,4 +374,152 @@ test("중요 필터를 유지한 채 중요 해제 결과를 서버 목록에서
   stateMenu(screen).props.onToggleState("IMPRTC");
   await settleAction();
   assert.equal(flatList(screen.render()).data.some((row) => row.item?.id === 201), false);
+});
+
+test("Keep의 중요 변경과 행 재조회는 미완료 필터 조회를 그대로 둔다", async () => {
+  const project = deferred(), tag = deferred(), prefix = deferred();
+  const calls = { list: 0, project: 0, tag: 0, prefix: 0, write: 0 };
+  const tagged = (rows) => rows.map((row) => row.id === 201 ? { ...row, tag: { list: [
+    { tagId: 94, name: "FIXTURE_SECOND_TAG", ctgr: null },
+    { tagId: 92, name: "FIXTURE_LATE_TAG", ctgr: null },
+  ] } } : row);
+  const screen = await loaded({
+    getKeepList: async () => tagged(++calls.list === 1 ? FIXTURE_LIST : FIXTURE_IMPORTANT_LIST),
+    getKeepProjects: () => { calls.project++; return project.promise; },
+    getKeepTags: () => { calls.tag++; return tag.promise; },
+    getKeepPrefixOptions: () => { calls.prefix++; return prefix.promise; },
+    toggleKeepState: async () => { calls.write++; }
+  });
+  stateMenu(screen).props.onToggleState("IMPRTC");
+  await settleAction();
+  project.resolve([{ id: 91, title: "FIXTURE_LATE_PROJECT", lifecycle: { lifecycleKey: "OPEN" } }]);
+  tag.resolve([{ id: 92, name: "FIXTURE_LATE_TAG", ctgr: null, contentSize: 1 }]);
+  prefix.resolve([{ id: 93, name: "FIXTURE_LATE_PREFIX", sortOrder: 1 }]);
+  await settleAction();
+  const tree = screen.render();
+  const sheet = [...walk(tree)].find((node) => node.type === "FilterSheet");
+  assert.ok([...walk(flatList(tree).ListHeaderComponent)].some((node) => node.key === "p91"));
+  assert.equal(sheet.props.tagOptions[0]?.id, 92);
+  assert.ok(sheet.props.prefixOptions.some((option) => option.id === 93));
+  assert.deepEqual(calls, { list: 2, project: 1, tag: 1, prefix: 1, write: 1 });
+});
+
+test("Keep 목록 성공과 당겨서 새로고침은 응답하지 않는 보조 조회를 기다리지 않는다", async () => {
+  const never = deferred();
+  const refreshList = deferred();
+  let reads = 0;
+  const screen = await loaded({
+    getKeepList: async () => ++reads === 1 ? FIXTURE_LIST : refreshList.promise,
+    getKeepProjects: () => never.promise,
+    getKeepTags: () => never.promise,
+    getKeepPrefixOptions: () => never.promise
+  });
+  await settleAction();
+  let list = flatList(screen.render());
+  assert.ok(list.data.some((row) => row.item?.id === 201));
+  list.refreshControl.props.onRefresh();
+  list = flatList(screen.render());
+  assert.equal(list.refreshControl.props.refreshing, true);
+  refreshList.resolve(FIXTURE_LIST.map((row) => row.id === 201 ? { ...row, title: "새로운 가상 행" } : row));
+  await settleAction();
+  list = flatList(screen.render());
+  assert.equal(list.refreshControl.props.refreshing, false);
+  assert.ok(list.data.some((row) => row.item?.title === "새로운 가상 행"));
+});
+
+test("첫 Keep 조회 실패의 다시 시도 버튼이 보조 조회 중에도 새 목록을 불러온다", async () => {
+  const never = deferred();
+  let reads = 0;
+  const screen = await loaded({
+    getKeepList: async () => {
+      if (++reads === 1) throw new Error("가상 첫 조회 실패");
+      return FIXTURE_LIST;
+    },
+    getKeepProjects: () => never.promise,
+    getKeepTags: () => never.promise,
+    getKeepPrefixOptions: () => never.promise
+  });
+  await settleAction();
+  const empty = flatList(screen.render()).ListEmptyComponent;
+  const retry = [...walk(empty)].find((node) => node.type === "Pressable" && node.props.children.props.children === "다시 시도");
+  assert.ok(retry);
+  retry.props.onPress();
+  await settleAction();
+  assert.equal(reads, 2);
+  assert.ok(flatList(screen.render()).data.some((row) => row.item?.id === 201));
+});
+
+test("현재 목록보다 늦은 보조 오류와 이전 목록은 새로고침 결과를 덮지 않는다", async () => {
+  const oldList = deferred();
+  const oldProject = deferred();
+  const never = deferred();
+  let reads = 0;
+  let projectReads = 0;
+  const screen = await loaded({
+    getKeepList: async () => ++reads === 1 ? oldList.promise : FIXTURE_LIST,
+    getKeepProjects: async () => {
+      if (++projectReads === 1) {
+        await oldProject.promise;
+        throw new Error("낡은 Project 오류");
+      }
+      return [];
+    },
+    getKeepTags: () => never.promise,
+    getKeepPrefixOptions: () => never.promise
+  });
+  flatList(screen.render()).refreshControl.props.onRefresh();
+  await settleAction();
+  assert.ok(flatList(screen.render()).data.some((row) => row.item?.id === 201));
+  oldList.resolve([]);
+  oldProject.resolve();
+  await settleAction();
+  const list = flatList(screen.render());
+  assert.ok(list.data.some((row) => row.item?.id === 201));
+  assert.doesNotMatch(JSON.stringify(list.ListHeaderComponent), /Project 목록을 불러오지 못했습니다/);
+});
+
+test("Project 확인이 끝날 때만 유효하지 않은 선택을 미지정으로 되돌린다", async () => {
+  const projects = deferred();
+  const never = deferred();
+  let reads = 0;
+  const scoped = FIXTURE_LIST.map((row) => row.id === 201 ? { ...row, projectId: 91 } : row);
+  const screen = harness({
+    getKeepList: async () => scoped,
+    getKeepProjects: async () => ++reads === 1 ? [{ id: 91, title: "가상 Project", lifecycle: { lifecycleKey: "OPEN" } }] : projects.promise,
+    getKeepTags: () => never.promise
+  }, true);
+  screen.render();
+  screen.focus();
+  await settleAction();
+  const scope = (list, key) => [...walk(list.ListHeaderComponent)].find((node) => node.key === key);
+  let list = flatList(screen.render());
+  scope(list, "p91").props.onPress();
+  list = flatList(screen.render());
+  assert.equal(scope(list, "p91").props.accessibilityState.selected, true);
+  list.refreshControl.props.onRefresh();
+  await settleAction();
+  list = flatList(screen.render());
+  assert.equal(scope(list, "p91").props.accessibilityState.selected, true);
+  assert.ok(list.data.some((row) => row.item?.id === 201));
+  projects.resolve([]);
+  await settleAction();
+  screen.render();
+  list = flatList(screen.render());
+  assert.equal(scope(list, "none").props.accessibilityState.selected, true);
+  assert.equal(list.data.some((row) => row.item?.id === 201), false);
+});
+
+test("Keep 화면을 떠난 뒤 늦은 목록과 Project 응답을 반영하지 않는다", async () => {
+  const primary = deferred();
+  const project = deferred();
+  const screen = harness({ getKeepList: () => primary.promise, getKeepProjects: () => project.promise }, true);
+  screen.render();
+  screen.focus();
+  screen.unmount();
+  primary.resolve(FIXTURE_LIST);
+  project.resolve([{ id: 91, title: "가상 Project", lifecycle: { lifecycleKey: "OPEN" } }]);
+  await settleAction();
+  const list = flatList(screen.render());
+  assert.equal(list.data.length, 0);
+  assert.doesNotMatch(JSON.stringify(list.ListHeaderComponent), /가상 Project/);
 });

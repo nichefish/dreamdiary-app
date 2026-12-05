@@ -9,6 +9,7 @@
     <BoardPostRegistModal />
     <BoardPostDetailModal />
     <CommentListModal />
+    <CommentRegistModal @saved="onCommentSaved" />
     <!--end::게시판 모달 컨테이너-->
   </div>
   <!--end::게시판 레이아웃-->
@@ -21,11 +22,22 @@ import BoardPostViewToolbar from "./components/BoardPostViewToolbar.vue";
 import BoardPostRegistModal from "./modals/BoardPostRegistModal.vue";
 import BoardPostDetailModal from "./modals/BoardPostDetailModal.vue";
 import CommentListModal from "@/features/attachable/CommentListModal.vue";
+import CommentRegistModal from "@/features/attachable/CommentRegistModal.vue";
+import type { CommentSavedTarget } from "@/features/attachable/stores/commentModal";
 import { useBoardPostStore } from "@/features/board/stores/boardPost";
 
 const route = useRoute();
 const router = useRouter();
 const store = useBoardPostStore();
+
+/** 게시판을 이동한 뒤 도착한 댓글 저장 성공은 현재 게시판 데이터에 반영하지 않는다. */
+function onCommentSaved(target: CommentSavedTarget): void {
+  if (String(route.params.boardKey) !== target.refContentType) {
+    console.warn("[boardPost] comment refresh skipped: board route changed", target);
+    return;
+  }
+  void store.refreshAfterComment(target.refId, target.refContentType);
+}
 
 let syncToken = 0;
 
@@ -49,7 +61,7 @@ async function syncBoardRoute(): Promise<void> {
     return;
   }
 
-  if (store.detailOpen && store.detailSurface === "page") store.closeDetail();
+  store.closeDetailPage();
 }
 
 watch(
@@ -62,7 +74,8 @@ watch(
 
 /** 게시판 영역을 벗어나면 열린 상세·편집 상태가 다음 route 위에 남지 않도록 정리한다. */
 onBeforeUnmount(() => {
+  syncToken += 1;
   if (store.registOpen) store.closeRegist();
-  if (store.detailOpen) store.closeDetail();
+  store.closeDetail();
 });
 </script>

@@ -2,6 +2,7 @@ import { ref } from "vue";
 import { defineStore } from "pinia";
 import axios from "axios";
 import { assertAuthenticatedBeforeModal } from "@/shared/auth/sessionPing";
+import { isAuthExpiredError } from "@/shared/utils/authError";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 
 export interface BoardPrefix {
@@ -42,9 +43,19 @@ export const useBoardPrefixesStore = defineStore("boardPrefixes", () => {
   const loading = ref(false);
   const saving = ref(false);
   const error = ref("");
+  const listRefreshFailed = ref(false);
+  const managementVisit = ref(0);
+  /** 열기 의도와 현재 창의 조회는 독립적으로 순서를 추적한다. */
+  let openToken = 0;
+  let fetchToken = 0;
 
   async function open(target: BoardPrefixTarget) {
-    if (!await assertAuthenticatedBeforeModal()) return;
+    const token = ++openToken;
+    if (!await assertAuthenticatedBeforeModal() || token !== openToken) return;
+    ++managementVisit.value;
+    prefixes.value = [];
+    saving.value = false;
+    listRefreshFailed.value = false;
     boardId.value = target.id;
     boardKey.value = target.boardKey;
     boardName.value = target.boardName;
@@ -53,6 +64,12 @@ export const useBoardPrefixesStore = defineStore("boardPrefixes", () => {
   }
 
   function close() {
+    ++openToken;
+    ++fetchToken;
+    ++managementVisit.value;
+    loading.value = false;
+    saving.value = false;
+    listRefreshFailed.value = false;
     modalOpen.value = false;
     boardId.value = null;
     boardKey.value = "";
@@ -67,19 +84,23 @@ export const useBoardPrefixesStore = defineStore("boardPrefixes", () => {
       console.error("[BoardPrefixes] 관리 대상 게시판 ID 누락");
       throw new Error(t("board.group.prefix.load.failure"));
     }
+    const token = ++fetchToken;
+    const isCurrent = () => token === fetchToken && modalOpen.value && boardId.value === targetBoardId;
     loading.value = true;
     error.value = "";
     try {
       const response = await axios.get(`/api/board/groups/${targetBoardId}/prefixes`);
+      if (!isCurrent()) return;
       if (!response.data?.rslt) {
         throw new Error(response.data?.message ?? t("board.group.prefix.load.failure"));
       }
-      if (boardId.value !== targetBoardId) return;
       const management = (response.data?.rsltObj ?? {}) as Partial<BoardPrefixManagement>;
       boardKey.value = management.boardKey ?? boardKey.value;
       boardName.value = management.boardName ?? boardName.value;
       prefixes.value = Array.isArray(management.prefixes) ? management.prefixes : [];
+      listRefreshFailed.value = false;
     } catch (cause) {
+      if (!isCurrent()) return;
       console.error("[BoardPrefixes] 게시판 말머리 관리 조회 실패", {
         boardId: targetBoardId,
         cause,
@@ -87,11 +108,30 @@ export const useBoardPrefixesStore = defineStore("boardPrefixes", () => {
       error.value = cause instanceof Error ? cause.message : t("board.group.prefix.load.failure");
       throw cause;
     } finally {
-      loading.value = false;
+      if (isCurrent()) loading.value = false;
     }
   }
 
+  /** 저장 뒤 목록만 읽는다. 현재 창의 실패는 이미 끝난 쓰기와 구분한다. */
+  async function refreshSavedPrefixes(): Promise<void> {
+    const visit = managementVisit.value;
+    try {
+      await fetchManagement();
+    } catch (cause) {
+      if (visit !== managementVisit.value || !modalOpen.value) return;
+      if (isAuthExpiredError(cause)) { error.value = ""; return; }
+      error.value = "";
+      listRefreshFailed.value = true;
+    }
+  }
+
+  async function retrySavedPrefixes(): Promise<void> {
+    if (!listRefreshFailed.value || loading.value || !modalOpen.value) return;
+    await refreshSavedPrefixes();
+  }
+
   async function savePrefix(payload: BoardPrefix) {
+    const visit = managementVisit.value;
     const targetBoardId = boardId.value;
     if (targetBoardId == null) {
       console.error("[BoardPrefixes] 저장 대상 게시판 ID 누락", { prefixId: payload.id });
@@ -105,7 +145,7 @@ export const useBoardPrefixesStore = defineStore("boardPrefixes", () => {
       if (!response.data?.rslt) {
         throw new Error(response.data?.message ?? t("board.group.prefix.save.failure"));
       }
-      await fetchManagement();
+      if (visit === managementVisit.value && modalOpen.value) await refreshSavedPrefixes();
     } catch (cause) {
       console.error("[BoardPrefixes] 게시판 말머리 저장 실패", {
         boardId: targetBoardId,
@@ -114,11 +154,12 @@ export const useBoardPrefixesStore = defineStore("boardPrefixes", () => {
       });
       throw cause;
     } finally {
-      saving.value = false;
+      if (visit === managementVisit.value) saving.value = false;
     }
   }
 
   async function setPrefixActive(prefixId: number, active: boolean) {
+    const visit = managementVisit.value;
     const targetBoardId = boardId.value;
     if (targetBoardId == null) {
       console.error("[BoardPrefixes] 활성 변경 대상 게시판 ID 누락", { prefixId, active });
@@ -134,7 +175,7 @@ export const useBoardPrefixesStore = defineStore("boardPrefixes", () => {
       if (!response.data?.rslt) {
         throw new Error(response.data?.message ?? t("board.group.prefix.active.failure"));
       }
-      await fetchManagement();
+      if (visit === managementVisit.value && modalOpen.value) await refreshSavedPrefixes();
     } catch (cause) {
       console.error("[BoardPrefixes] 게시판 말머리 활성 상태 변경 실패", {
         boardId: targetBoardId,
@@ -144,7 +185,7 @@ export const useBoardPrefixesStore = defineStore("boardPrefixes", () => {
       });
       throw cause;
     } finally {
-      saving.value = false;
+      if (visit === managementVisit.value) saving.value = false;
     }
   }
 
@@ -157,6 +198,9 @@ export const useBoardPrefixesStore = defineStore("boardPrefixes", () => {
     loading,
     saving,
     error,
+    listRefreshFailed,
+    managementVisit,
+    retrySavedPrefixes,
     open,
     close,
     fetchManagement,

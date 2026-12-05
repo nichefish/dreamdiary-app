@@ -50,9 +50,9 @@
 <script setup lang="ts">
 import { onMounted, watch } from "vue";
 import { useRoute } from "vue-router";
+import { refreshJournalDaysForRoute } from "@/features/journal/utils/journalDayRefresh";
 import { useJournalStore } from "@/features/journal/stores/journal";
 import { useJournalModalStore } from "@/features/journal/stores/journalModal";
-import { resolveWeekStartDt } from "@/features/journal/utils/journalDate";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import JournalDayCard from "./components/JournalDayCard.vue";
 import JournalDayViewToolbar from "./components/JournalDayViewToolbar.vue";
@@ -64,23 +64,13 @@ const { t } = useLocaleStore();
 const route = useRoute();
 
 function loadWeeklyView(): void {
-  store.setViewType("WEEKLY");
-  const weekStartDt = getQueryString(route.query.weekStartDt);
-  const stdrdDt = getQueryString(route.query.stdrdDt);
-  if (weekStartDt || stdrdDt) {
-    store.weekStartDt = weekStartDt || resolveWeekStartDt({ stdrdDt });
-  }
-  void store.fetchDays({ viewType: "WEEKLY", weekStartDt: store.weekStartDt, stdrdDt });
+/** 기간 없는 첫 진입은 목록 조회와 같은 연월 기준으로 주 시작일을 확정한다. */
+  void refreshJournalDaysForRoute(store, route);
   if (store.showTagCloud) {
     void store.fetchTagCloud();
   }
 }
 
-/** URL query 의 주간 기간 상태를 단일 문자열로 복원한다. */
-function getQueryString(value: unknown): string | undefined {
-  const raw = Array.isArray(value) ? value[0] : value;
-  return typeof raw === "string" && raw.trim() ? raw.trim() : undefined;
-}
 
 onMounted(() => {
   /* 챕터 개인 Prefix를 화면 로드 시점에 미리 캐시해 모달 오픈 시 로딩 없이 사용한다. */

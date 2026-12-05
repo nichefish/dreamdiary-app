@@ -38,6 +38,7 @@ import dayGridPlugin from "@fullcalendar/daygrid";
 import koLocale from "@fullcalendar/core/locales/ko";
 import type { CalendarOptions, EventClickArg, EventContentArg, EventMountArg } from "@fullcalendar/core";
 import { Tooltip } from "bootstrap";
+import { refreshJournalDaysForRoute } from "@/features/journal/utils/journalDayRefresh";
 import { useJournalStore } from "@/features/journal/stores/journal";
 import { useJournalModalStore } from "@/features/journal/stores/journalModal";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
@@ -68,21 +69,10 @@ const calendarOptions = computed<CalendarOptions>(() => ({
   eventWillUnmount: disposeEventTooltip,
 }));
 
-/** URL query 의 월간 기간 상태를 숫자로 복원한다. (JournalDayMonthly 와 동일 규칙) */
-function parsePositiveInt(value: unknown): number | null {
-  const raw = Array.isArray(value) ? value[0] : value;
-  if (typeof raw !== "string" || !/^\d+$/.test(raw)) return null;
-  const parsed = Number(raw);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
-}
 
 function loadCalendarView(): void {
-  store.setViewType("CAL");
-  const yy = parsePositiveInt(route.query.yy);
-  const mnth = parsePositiveInt(route.query.mnth);
-  if (yy) store.yy = yy;
-  if (mnth && mnth >= 1 && mnth <= 12) store.mnth = mnth;
-  void store.fetchDays({ viewType: "CAL", yy: store.yy, mnth: store.mnth });
+
+  void refreshJournalDaysForRoute(store, route);
   if (store.showTagCloud) {
     void store.fetchTagCloud();
   }

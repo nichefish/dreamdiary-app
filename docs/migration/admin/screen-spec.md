@@ -3,6 +3,7 @@
 > 라우트: `app/frontend-vue/src/app/router/index.ts`
 > 전체 라우트 목록: `docs/migration/vue-screen-overview.md`
 > 모든 관리자 화면은 `DefaultLayout` 하위, `MNGR` 권한 필요.
+> 웹 수정 폼·설정·정렬의 명시적 저장과 삭제는 [공통 확인 대기 계약](../common/interaction-spec.md#crud-수정삭제-확인)을 따른다. 계정 잠금 해제·비밀번호 초기화도 수정 확인을 사용한다. 신규 등록·즉시 토글·드래그 정렬은 기존 흐름을 유지한다.
 > 관리자 화면 본문 상단은 breadcrumb와 중복되는 화면 제목·설명문을 렌더링하지 않는다. 화면 설명은 `menu.menu_description`을 SSOT로 삼아 공통 breadcrumb 하단에 표시하고, 본문 상단에는 필요한 액션 버튼만 표시한다.
 > 관리자 화면의 API 결과 메시지는 서버 `message`를 우선 표시하고, 서버 메시지가 없을 때는 현재 locale의 클라이언트 카탈로그 메시지를 fallback으로 표시한다. 메뉴 확장 방식 선택지도 현재 locale 변경에 반응해 갱신한다. 계정·코드·메뉴·게시판 그룹·사용자 그룹·로그 목록 조회 실패는 `store.error`로 표시하며 정상 빈 목록과 구분하고, 실패 시 직전 성공 목록을 유지한다.
 
@@ -74,7 +75,7 @@
 - `sessionTimeoutMinutes`: 사용자 체감 로그인 유지 시간(분). `HttpSession#setMaxInactiveInterval`, JWT access token `exp`, JWT 쿠키 max-age, JWT 검증의 `issuedAt + policyTimeout` 기준에 함께 적용
 - `passwordHistoryCount`: 최근 비밀번호 재사용 제한 개수. 기본값은 `2`이며, `0`이면 현재 비밀번호/이전 비밀번호 이력 재사용 검사를 수행하지 않는다.
 - IP 허용 정책, 허용 IP 목록 CRUD
-- `GET /api/auth/policy` → 현재 정책 조회
+- `GET /api/auth/policy` → 현재 정책 조회. 이 화면에 들어온 뒤 확인된 조회에 성공해야 편집과 저장을 열며, 실패하면 정책 조회만 다시 시도한다.
 - `PUT /api/auth/policy` → 정책 수정
 
 ---
@@ -88,7 +89,7 @@
 **기능**:
 - 화면 설명은 `USER_GROUP` 메뉴의 `menuDescription`으로 breadcrumb 하단에 표시한다.
 - 사용자 그룹 목록 조회/검색/페이지네이션 → `GET /api/user/groups`
-- 그룹 상세(멤버십·부여 permission) → `GET /api/user/groups/{id}`
+- 그룹 상세(멤버십·부여 permission) → `GET /api/user/groups/{id}`. 등록·수정 폼의 인증, 상세와 로딩·실패는 최신 선택만 반영하며, 닫은 폼의 응답으로 다른 초안을 바꾸지 않는다.
 - 그룹 등록/수정/삭제 → `POST /api/user/groups`, `PUT /api/user/groups/{id}`, `DELETE /api/user/groups/{id}`
 - 권한 카탈로그 목록 → `GET /api/permissions`
 - 시스템 롤(`USER`/`MNGR`/`DEV`)과 직교하는 축이다. 그룹에 permission을 부여하면 멤버의 유효 권한(롤∪그룹 합집합)에 반영된다.
@@ -102,10 +103,11 @@
 **기능**:
 - 등록은 저널 스레드·게시판·코드/계정 관리와 동형인 뷰 툴바(`board-group-view-toolbar`, `pe-5 mt-3 mb-1`)에 둔다. ASIDE·탭용 `mt-5` 빈 여백은 없다. 목록 카드는 `margin-top: 0`으로 툴바에 붙인다. 화면 설명은 `BOARD_ADMIN` 메뉴의 `menuDescription`으로 breadcrumb 하단에 표시한다. 본문 상단 전용 새로고침 버튼은 두지 않는다.
 - 목록 관리 열의 ⋯ 컨텍스트 메뉴는 저널 일자·게시판 목록과 동일하게 Metronic `data-kt-menu`를 쓴다. `.table-responsive` overflow 클리핑은 `data-kt-menu-overflow="true"`(body portal)로 해결하며, 목록 렌더 후 `reinitMetronicAfterDom()`으로 재바인딩한다. 트리거 `@click.stop` 금지(KTMenu body 위임); 행 클릭이 있으면 `isMetronicMenuEventTarget` 가드. **변경 전**: Bootstrap `strategy:fixed` 땜빵으로 메뉴가 여러 행에서 열린 채 겹쳤다. 메뉴 관리 트리(Bootstrap·비테이블)와는 다른 계약이다.
-- 게시판 그룹 목록/등록/수정/삭제
+- 게시판 그룹 목록/등록/수정/삭제. 가장 최근 목록 조회만 행·페이지·오류·로딩을 갱신하며, 조회 중에는 순서 저장을 잠근다.
 - 게시판 등록은 게시판 기본 정보만 저장하고 PrefixScope를 사전 생성하거나 다른 게시판 목록을 공유하지 않는다. 첫 Prefix 등록 시 서버가 `GLOBAL + boardKey` Scope를 lazy 생성한다. 기존 `categoryGroupCode` 자유 입력과 목록 열, `prefixSourceBoardId` 공유 선택 행은 제거됐고 Scope 식별자는 관리 폼에 노출하지 않는다.
 - `boardKey`는 게시글·attachable 연결·라우팅·GLOBAL PrefixScope가 공유하는 영속 content type이다. 수정 모달은 기존처럼 read-only로 표시하고, 서버도 생성 후 다른 값으로의 변경을 거부한다. 신규 등록은 고정 시스템 `ContentType`과 충돌하는 키를 거부한다.
 - 목록 행의 ⋯ 컨텍스트 메뉴에서 `말머리 관리`를 선택하면 게시판 전용 Prefix 관리 모달을 연다. 모달은 비활성 포함 평면 목록과 이름·색상·정렬 순서 등록/수정, 사용/미사용 전환을 제공하며 삭제 대신 비활성화로 기존 게시글 참조를 보존한다(✓).
+- 열린 말머리 관리 창에는 해당 창의 마지막 조회 결과·오류·로딩만 표시한다. 창을 다시 열면 같은 게시판이어도 새로 조회한다. 변경 저장에 성공하면 편집을 종료하고, 뒤따른 목록 갱신 오류는 마지막 목록과 함께 표시한다. 다시 시도는 목록만 조회한다.
 - 기존 공통 코드에서 이관된 게시판은 boardKey별로 복제된 Prefix를 즉시 관리할 수 있고, Prefix가 없는 신규 게시판은 같은 모달에서 첫 Prefix를 등록한다.
 - 관리자 Prefix 조회 응답은 Scope 내부 ID나 공유 메타데이터를 노출하지 않는다. 생성·수정·활성 변경은 게시판 ID로 boardKey를 확정한 뒤 해당 `GLOBAL + boardKey` Scope 소속 Prefix에만 허용한다.
 - 변경 전에는 여러 게시판이 Scope 하나를 공유해 공동 반영 경고를 표시했다. 변경 후 게시판 목록은 서로 독립적이며 관리 모달에서 공유 경고·연결 변경·병합 UI를 제공하지 않는다.
@@ -124,7 +126,7 @@
 - 분류 코드 등록은 저널 스레드·게시판과 동형인 뷰 툴바(`code-admin-view-toolbar`, `pe-5 mt-3 mb-1`)에 둔다. ASIDE·탭용 `mt-5` 빈 여백은 없다. 목록 카드는 `margin-top: 0`으로 툴바에 붙인다. 화면 설명은 `CODE_ADMIN` 메뉴의 `menuDescription`으로 breadcrumb 하단에 표시한다. 본문 상단 전용 새로고침 버튼은 두지 않는다.
 - 분류 목록·상세 아이템 관리 열의 ⋯ 컨텍스트 메뉴는 저널 일자·게시판 목록과 동일하게 Metronic `data-kt-menu` + `data-kt-menu-overflow="true"`를 쓴다. 메뉴 클릭은 행의 상세/아이템 수정 이동으로 전파하지 않으며, 분류·상세 목록 렌더 후 `reinitMetronicAfterDom()`으로 재바인딩한다. 트리거 `@click.stop` 금지(KTMenu body 위임); 행 클릭이 있으면 `isMetronicMenuEventTarget` 가드. **변경 전**: Bootstrap `strategy:fixed` 땜빵.
 - 분류 코드(code_group) 목록/등록/수정/삭제
-- 분류 코드별 상세 코드(code_item) 목록/등록/삭제
+- 분류 코드별 상세 코드(code_item) 목록/등록/삭제. 마지막으로 연 그룹의 제목·항목·로딩·오류만 상세에 표시한다. 새 그룹 조회 중에는 항목 편집과 순서 저장을 노출하지 않는다.
 - 상세 코드 정렬 순서 변경
 - 상세 코드 등록/수정 시 다국어 번역명을 `로케일 select + 번역명` 행으로 관리한다. `+` 버튼으로 행을 추가하고 `-` 버튼으로 제거하며, 저장 시 남아 있는 행 전체가 해당 코드의 번역을 교체한다(제거한 행의 번역은 삭제된다). 레이블·placeholder·안내는 현재 locale의 클라이언트 카탈로그를 사용하고, 번역이 없는 locale 은 한국어 `codeName` 을 fallback 으로 사용한다.
   - **변경 전**: 영문 전용 단일 입력(`codeNameEn`)이었고, 서버는 `locale='en'` 한 건만 저장했다. `saveI18n()`이 기존 번역을 전부 지운 뒤 en 만 다시 써서, en 이외 locale 행은 저장할 때마다 유실됐다. **변경 후**: DTO 계약이 `i18nNames: Map<locale, 번역명>`으로 일반화되어 어떤 locale 도 보존된다. 읽기 모델 `CodeLookupItem.i18nNames` 와 같은 모양이다.
@@ -148,6 +150,7 @@
 - 템플릿 등록 버튼은 코드 관리와 동형인 뷰 툴바(`tmplat-admin-view-toolbar`, `pe-5 mt-3 mb-1`)에 둔다. ASIDE·탭용 `mt-5` 빈 여백은 없다. 목록 카드는 `margin-top: 0`으로 툴바에 붙인다. 화면 설명은 `TMPLAT_ADMIN` 메뉴의 `menuDescription`으로 breadcrumb 하단에 표시한다.
 - 목록 열: 번호·제목·정렬·사용 여부·관리(⋯). ⋯ 컨텍스트 메뉴는 코드 관리와 동일하게 Metronic `data-kt-menu` + `data-kt-menu-overflow="true"`를 쓰고, 목록 렌더 후 `reinitMetronicAfterDom()`으로 재바인딩한다. 행 클릭은 수정 모달을 열되 `isMetronicMenuEventTarget` 로 메뉴 클릭을 가드한다.
 - 등록/수정 모달: `제목`(text) + `내용`(공용 `RichEditor`, height 320) + `정렬 순서`(number) + `사용 여부`(switch). 폼 전송은 `FormData`(@ModelAttribute 바인딩).
+- 신규·수정·닫기·화면 이탈은 이전 편집 조회를 끝낸다. 최신 수정 요청의 대상이 확인될 때만 그 폼을 열며, 현재 조회에 실패하면 기존 오류 안내를 표시한다.
 - 사용 여부(`useYn`)는 목록 노출용 플래그다. 에디터 소비 API는 `useYn=Y` 만 반환한다.
 - API: `GET/POST /api/tmplats`, `GET/POST/DELETE /api/tmplat/{id}`, `GET /api/tmplats/active`(에디터 소비용, 인증 사용자).
 
@@ -164,7 +167,7 @@
 - 메뉴 트리 2컬럼 구조 (사용자 메뉴 / 관리자 메뉴)를 유지하고, `sidebarVisibleYn=N` 메뉴는 하단 `숨김·시스템 메뉴` 섹션으로 분리 표시한다.
 - 메뉴 등록/수정/삭제
 - 하위 메뉴 추가, 사용 여부 토글
-- 드래그로 순서 변경
+- 드래그로 순서를 변경한다. 저장 실패 시 직전 확인 순서로 복원하고 목록 복구 조회를 시도한다. 저장 성공 뒤 조회만 실패하면 저장된 순서는 유지하며, 다시 조회는 저장 없이 목록만 요청한다.
 - 신규 메뉴는 기존 트리의 하위 메뉴로만 등록한다. 메인 메뉴 등록 버튼과 메뉴 유형 입력은 제공하지 않으며, 백엔드는 신규 등록을 `SUB`로 고정하고 상위 메뉴를 필수 검증한다. 신규 `MAIN`은 시드/마이그레이션으로만 추가한다.
 - 관리자/사용자 메뉴 여부는 최상위 `MAIN` 메뉴의 `adminYn`으로만 판정한다. 개별 메뉴 등록/수정 폼은 `adminYn`을 직접 토글하거나 저장하지 않는다.
 - 하위 메뉴를 다른 최상위 메뉴 계열로 이동하면 백엔드는 최상위 메뉴 기준 관리자/사용자 판정 캐시(`isMngrMenu`)를 무효화한다.
@@ -200,14 +203,18 @@
 - 계정 등록은 저널 스레드·게시판·코드 관리와 동형인 뷰 툴바(`user-admin-view-toolbar`, `pe-5 mt-3 mb-1`)에 둔다. ASIDE·탭용 `mt-5` 빈 여백은 없다. 목록 카드는 `margin-top: 0`으로 툴바에 붙인다. 화면 설명은 `USER_ACCOUNT` 메뉴의 `menuDescription`으로 breadcrumb 하단에 표시한다. 본문 상단 전용 새로고침 버튼은 두지 않는다.
 - 목록 관리 열의 ⋯ 컨텍스트 메뉴는 저널 일자·게시판 목록과 동일하게 Metronic `data-kt-menu` + `data-kt-menu-overflow="true"`를 쓴다. 목록 렌더 후 `reinitMetronicAfterDom()`으로 재바인딩한다. 트리거 `@click.stop` 금지(KTMenu body 위임); 행 클릭이 있으면 `isMetronicMenuEventTarget` 가드. 본인 계정(isMe) 삭제는 disabled다. **변경 전**: Bootstrap `strategy:fixed` 땜빵(메뉴 관리와 동일하다는 주석은 사실이 아니었다).
 - 계정 목록 조회/검색/권한 필터
-- 계정 상세/등록/수정 (프로필·고용정보 서브폼 포함)
+- 목록의 계정 표시는 아바타 옆에 `아이디 (이름)` 한 줄로 표시한다. 이름은 기존과 같이 `userNm`, `nickname`, `-` 순으로 선택한다.
+- 계정 상세/등록/수정 (프로필·고용정보 서브폼 포함). 상세는 마지막으로 선택한 계정의 데이터·로딩·실패만 반영한다. 등록·수정 폼의 인증과 초기 조회는 마지막 선택에만 적용하며, 닫은 폼을 이전 응답으로 다시 열지 않는다.
+- 목록·상세의 잠금 상태는 `user_state.locked_yn`을 조회 DTO의 `lockedYn`으로 매핑한 서버 확정값을 사용한다.
+- 잠긴 계정의 상세에는 `잠금 해제` 버튼을 표시한다. Swal 확인을 취소하면 상태를 유지하고, 확인하면 `menu.admin.user_account` 권한으로 `POST /api/users/{id}/unlock`을 호출한다. 확인창부터 요청·결과 안내·갱신이 끝날 때까지 중복 해제를 막는다. 성공 안내 확인 뒤 현재 검색·권한 필터·페이지의 목록과 같은 계정의 열린 상세를 다시 조회하며, 요청 중 상세를 닫거나 다른 계정을 열면 이전 응답이 상세를 바꾸지 않는다. 실패하면 기존 상태와 서버 오류 안내를 유지한다.
+- 관리자 잠금 해제는 잠금 플래그와 실패 횟수·실패 집계 시작 시각·잠금 만료 시각을 초기화한다. 기존 해제 동작에 따라 최종 로그인 시각을 현재로 갱신하여 장기 미접속 판정도 해소한다. 비밀번호·비밀번호 초기화 요구·역할·허용 IP는 유지한다.
 - 계정 등록/수정 저장 시 허용 IP 목록이 비어 있으면 `useAllowedIpYn`을 `N`으로, 허용 IP 목록을 빈 값으로 정규화해 저장한다(canonical `preModify` 계약, 등록·수정 공통). ✓
 - 계정 삭제 (본인 계정 삭제 불가)
 - 비밀번호 초기화. 초기화 전 비밀번호 해시는 `user_password_history`에 기록되어 `auth_policy.password_history_count` 재사용 제한에 포함된다.
 - 중복 체크 (아이디/이메일)
 - 고용정보 이메일 ID·도메인 입력을 유지하며 도메인 placeholder는 현재 locale의 `user.form.email-domain-placeholder` 카탈로그를 사용한다.
 - 엑셀 다운로드
-- API: `GET/POST /api/users`, `GET/POST/DELETE /api/users/{id}`, `POST .../password-reset`, `GET .../xlsx-download`
+- API: `GET/POST /api/users`, `GET/POST/DELETE /api/users/{id}`, `POST .../password-reset`, `POST .../unlock`, `GET .../xlsx-download`
 
 ---
 
@@ -218,9 +225,10 @@
 
 **기능**:
 - 본문 상단 목록/통계 전환 버튼 표시. 화면 설명은 메뉴의 `menuDescription`으로 breadcrumb 하단에 표시
-- 운영 로그 목록/검색/상세 모달
+- 운영 로그 목록/검색/상세 모달. 상세의 인증·본문·로딩·실패 알림은 마지막으로 선택한 상세에만 적용하며, 닫으면 이전 조회를 무효화한다.
 - `/admin/log` → 전체 로그 관측 뷰 (`isStatsView = false`)
-- `/admin/log/stats-user` → 사용자별 통계 뷰 (`isStatsView = true`) — 로그인 사용자별 + 비로그인 구분별 활동 건수 목록(로그 수 내림차순·순번 부여). 기간 미지정 시 **오늘 통계**. 통계 뷰 진입 시 조회. 통계 조회 실패(`store.error`)는 정상 빈 통계와 구분하며 직전 성공 통계를 유지한다
+- `/admin/log/stats-user` → 사용자별 통계 뷰 (`isStatsView = true`) — 로그인 사용자별 + 비로그인 구분별 활동 건수 목록(로그 수 내림차순·순번 부여). 기간 미지정 시 **오늘 통계**. 통계 뷰 진입 시 조회. 통계 조회 실패(`store.statsError`)는 정상 빈 통계와 구분하며 직전 성공 통계를 유지한다
+- 목록과 통계는 각각 마지막 조회의 결과를 반영한다. 활성 탭은 해당 탭의 로딩과 오류만 표시한다. 목록에 직전 결과가 남아 있으면 통계에서 돌아올 때 그대로 표시한다.
 - 로그 목록·검색·상세의 URL·URI·Trace·IP·Referer와 응답시간 `ms` 단위는 현재 locale의 공통 기술 카탈로그를 사용하며 기술 표기 자체는 한·영에서 동일하게 유지한다.
 - API: `GET /api/logs`, `GET /api/logs/{id}`, `GET /api/logs/stats-user` (`LogStatsUserQueryService`, 응답 `rsltObj = { userList, anonymousList }`)
 
@@ -231,7 +239,7 @@
 **Vue view**: `app/frontend-vue/src/features/user/signup/UserSignupApprovalList.vue`  
 **스토어**: `features/user/stores/userSignup.ts`
 
-**계정 관리 탭으로 흡수**: 이 화면은 독립 메뉴/화면이 아니라 **계정 관리(`/admin/users`)의 `계정 신청 승인` 탭**으로 표시한다. 컴포넌트 자체는 그대로 두고 `UserAdminPage` 가 탭 본문으로 마운트한다.
+**계정 관리 탭으로 흡수**: 이 화면은 독립 메뉴/화면이 아니라 **계정 관리(`/admin/users`)의 `계정 신청 승인` 탭**으로 표시한다. 컴포넌트 자체는 그대로 두고 `UserAdminPage` 가 탭 본문으로 마운트한다. 배지와 탭의 동시 조회는 한 요청을 공유한다. 최신 유효 조회만 대기·최근 목록을 반영하며, 승인·반려 성공 시 처리 이전 조회로 돌아가지 않는다.
 - 탭 상태는 `AdminPage` 와 동일하게 `?tab=` query 로 유지한다(`accounts` 기본 / `signup`).
 - **스토어는 합치지 않는다.** 계정 관리(`/api/users`)와 신청 승인(신청 API)은 데이터 원천이 완전히 분리돼 있어, 화면만 탭으로 묶고 `userAdmin`·`userSignup` 스토어는 각자 유지한다.
 - 탭 라벨에 **승인 대기 건수 배지**를 표시한다. 메뉴가 분리돼 있을 때는 대기 건수가 눈에 띄었으나 탭 안으로 들어가면 묻히므로, 어느 탭에 있든 보이도록 화면 진입 시 신청 목록을 함께 조회하고 계정 탭으로 돌아올 때 갱신한다(승인·반려 결과 반영).
@@ -246,3 +254,4 @@
 - 승인관리 목록 조회 실패(`store.listError` / `user.signup.approval.list.load.failure`)는 정상 빈 목록과 구분하며, 실패 시 직전 성공 목록을 유지한다.
 - 신청 승인 → `POST /api/user/signup-requests/{id}/approval`
 - 신청 반려 → `POST /api/user/signup-requests/{id}/rejection`
+- 승인·반려의 통신 실패로 결과를 확인하지 못하면 직전 목록·상태를 그대로 표시하고 조회로 확인하도록 안내한다. 요청을 자동 재전송하지 않으며 인증 만료는 공통 처리한다.

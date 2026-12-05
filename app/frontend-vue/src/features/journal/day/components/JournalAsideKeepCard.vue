@@ -189,7 +189,7 @@ function releasePending(id: number): void {
 
 /** Keep 삭제 (하드 삭제 — 확인 후 목록 갱신). */
 async function deleteKeep(id: number): Promise<void> {
-  if (!await swalConfirm(t("prospective.keep.delete.confirm"))) return;
+  if (!await swalConfirm(t("prospective.keep.delete.confirm"), { action: "delete" })) return;
   try {
     const res = await axios.delete(`/api/prospective/keep/${id}`);
     const ok = res.data?.rslt === true;

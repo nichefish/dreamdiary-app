@@ -25,16 +25,18 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { useRouter, type RouteLocationNormalizedLoaded } from "vue-router";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { useBoardPostStore } from "@/features/board/stores/boardPost";
 
 const emit = defineEmits<{
   /** 삭제 성공 후 (호출 표면이 닫기·목록 복귀를 결정한다) */
-  (e: "deleted", id: number): void;
+  (e: "deleted", id: number, visit: RouteLocationNormalizedLoaded): void;
 }>();
 
 const { t } = useLocaleStore();
 const store = useBoardPostStore();
+const router = useRouter();
 
 const postId = computed(() => store.detailModel?.id ?? null);
 
@@ -49,6 +51,7 @@ function onEdit(): void {
 async function onDelete(): Promise<void> {
   const id = postId.value;
   if (id == null) return;
-  if (await store.deletePost(id)) emit("deleted", id);
+  const visit = router.currentRoute.value;
+  if (await store.deletePost(id)) emit("deleted", id, visit);
 }
 </script>

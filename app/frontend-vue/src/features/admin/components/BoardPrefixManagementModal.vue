@@ -35,7 +35,7 @@
                   >
                     <option value="">{{ t("prefix.color.default") }}</option>
                     <option
-                      v-for="option in attachableStore.tagProfileTextClassOptions"
+                      v-for="option in tagProfileStore.tagProfileTextClassOptions"
                       :key="option.code"
                       :value="option.code"
                       :class="option.description"
@@ -57,10 +57,16 @@
               </div>
             </form>
 
+            <div v-if="store.listRefreshFailed" class="alert alert-warning py-2" role="alert">
+              {{ t("board.group.prefix.refresh.failure") }}
+              <button type="button" class="btn btn-sm btn-light-primary ms-2" :disabled="store.loading" @click="store.retrySavedPrefixes">
+                {{ t("board.group.prefix.refresh.retry") }}
+              </button>
+            </div>
             <div v-if="store.loading" class="board-prefix-loading">
               <span class="spinner-border spinner-border-sm me-2"></span>{{ t("common.loading") }}
             </div>
-            <div v-else-if="!store.error && !store.prefixes.length" class="text-muted text-center py-8">
+            <div v-else-if="!store.error && !store.listRefreshFailed && !store.prefixes.length" class="text-muted text-center py-8">
               {{ t("board.group.prefix.empty") }}
             </div>
             <div
@@ -109,11 +115,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import axios from "axios";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { swalConfirm } from "@/shared/utils/swal";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { useTagProfileModalStore } from "@/features/attachable/stores/tagProfileModal";
 import {
   useBoardPrefixesStore,
   type BoardPrefix,
@@ -122,7 +128,8 @@ import {
 const store = useBoardPrefixesStore();
 const { t } = useLocaleStore();
 const editing = ref(false);
-const attachableStore = useAttachableModalStore();
+watch(() => store.managementVisit, () => { editing.value = false; });
+const tagProfileStore = useTagProfileModalStore();
 const form = reactive<BoardPrefix>({ name: "", textClassCd: "", sortOrder: 0 });
 
 /**
@@ -130,11 +137,11 @@ const form = reactive<BoardPrefix>({ name: "", textClassCd: "", sortOrder: 0 });
  * 태그 프로필 모달과 같은 규약으로, select 자체에 선택 색을 입혀 현재 색이 바로 보이게 한다.
  */
 const colorSelectClass = computed(() =>
-  attachableStore.tagProfileTextClassOptions.find((o) => o.code === form.textClassCd)?.description ?? ""
+  tagProfileStore.tagProfileTextClassOptions.find((o) => o.code === form.textClassCd)?.description ?? ""
 );
 
 /* 색 선택지는 태그 프로필과 같은 TEXT_CLASS_CD 목록을 쓴다. 스토어가 1회만 조회해 캐시한다. */
-void attachableStore.loadTagProfileTextClassOptions();
+void tagProfileStore.loadTagProfileTextClassOptions();
 
 const modalTitle = computed(() => t("board.group.prefix.title").replace("{boardName}", store.boardName));
 
@@ -161,26 +168,33 @@ async function submitPrefix() {
     store.error = t("board.group.prefix.name.required");
     return;
   }
+  const visit = store.managementVisit;
+  const payload = { ...form };
   try {
-    await store.savePrefix({ ...form });
+    if (payload.id != null && !await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
+    if (visit !== store.managementVisit || !store.modalOpen || store.saving) return;
+    await store.savePrefix(payload);
+    if (visit !== store.managementVisit) return;
     editing.value = false;
     store.error = "";
   } catch (error) {
-    report(error, "board.group.prefix.save.failure");
+    if (visit === store.managementVisit) report(error, "board.group.prefix.save.failure");
   }
 }
 
 async function togglePrefixActive(prefix: BoardPrefix) {
+  const visit = store.managementVisit;
   if (!prefix.id || !await swalConfirm(t(
     prefix.activeYn === "Y"
       ? "board.group.prefix.disable.confirm"
       : "board.group.prefix.enable.confirm",
   ))) return;
   try {
+    if (visit !== store.managementVisit || !store.modalOpen || store.saving) return;
     await store.setPrefixActive(prefix.id, prefix.activeYn !== "Y");
-    store.error = "";
+    if (visit === store.managementVisit) store.error = "";
   } catch (error) {
-    report(error, "board.group.prefix.active.failure");
+    if (visit === store.managementVisit) report(error, "board.group.prefix.active.failure");
   }
 }
 

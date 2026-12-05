@@ -4,9 +4,11 @@ React Native / Expo based mobile starter. It is intentionally independent from `
 
 **LTE + Tailscale 실기기 실행** 절차는 [`docs/migration/mobile/run-guide.md`](../../docs/migration/mobile/run-guide.md) 를 참고하세요.
 
+앱 상단의 `서버 변경`으로 **상시 서버 8081 / IDE 서버 18081**을 선택합니다. 최초 기본값은 8081이며 마지막 선택을 저장합니다. 인증 확인·연결 실패 상태에서도 전환할 수 있습니다. 아래 환경 변수·빌드 주소는 호스트·프로토콜을 정하며, 실제 포트는 앱의 선택으로 확정됩니다. 실기기는 사용할 두 포트에 접근할 수 있어야 합니다.
+
 ### IntelliJ / PC Android 에뮬레이터 (UI 선검증)
 
-1. Android Studio AVD 실행, 백엔드 `localhost:18081` 기동
+1. Android Studio AVD 실행, 상시 백엔드 `localhost:8081` 또는 IDE 백엔드 `localhost:18081` 기동. 앱에서 해당 서버 선택
 2. `.env`: `EXPO_PUBLIC_API_BASE_URL=http://10.0.2.2:18081`
 3. 실행 (택 1):
    - **Gradle** (우클릭 Run): 루트 프로젝트 → Tasks → **mobile** → **mobileAndroid**
@@ -54,7 +56,17 @@ Quick LAN IP examples:
 - Windows PowerShell: `ipconfig`
 - macOS/Linux: `ifconfig` or `ip a`
 
-If the app runs on a physical device, make sure backend port `18081` is reachable from the same Wi-Fi network.
+If the app runs on a physical device, make sure the selected backend port (`8081` or `18081`) is reachable from the same Wi-Fi network.
+
+## Source Tests
+
+With [Node 22 LTS](../../docs/migration/mobile/run-guide.md) and the mobile dependencies installed, run from `app/mobile-react-native`:
+
+```bash
+npm test
+```
+
+This runs the existing Node source tests without starting Expo, Metro, or a backend. Run `npm run type-check` and device smoke checks separately.
 
 ## Build Flow
 

@@ -91,9 +91,9 @@ dependencies {
     implementation 'org.springframework.kafka:spring-kafka'
 
     /* ↓ ElasticSearch */
-    implementation 'org.springframework.boot:spring-boot-starter-data-elasticsearch'
-    implementation 'org.springframework.data:spring-data-elasticsearch:5.1.2'
+    /* 공식 API/REST client를 같은 버전으로 고정한다. 저널 색인은 전용 adapter가 소유한다. */
     implementation 'co.elastic.clients:elasticsearch-java:8.10.4'
+    implementation 'org.elasticsearch.client:elasticsearch-rest-client:8.10.4'
 
     /* ↓ Jakarta JSON API */
     implementation 'jakarta.json:jakarta.json-api:2.0.1'

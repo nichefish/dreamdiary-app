@@ -53,7 +53,7 @@
 <script setup lang="ts">
 import { swalConfirm } from "@/shared/utils/swal";
 import { useSafeModalClose } from "@/shared/utils/safeModalClose";
-import { ref, computed, watch, onMounted } from "vue";
+import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { useRoute } from "vue-router";
 import { Modal } from "bootstrap";
 import { useJournalThreadStore } from "@/features/journal/stores/journalThread";
@@ -75,24 +75,30 @@ const { closeArmed, requestSafeClose, resetSafeClose } = useSafeModalClose(() =>
 
 const model = computed(() => store.registModel);
 const isModify = computed(() => !!model.value?.id);
+const isModalOpen = () => store.registOpen && store.registSurface === "modal";
+let disposed = false;
+onBeforeUnmount(() => { disposed = true; });
 
 
 onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value, { backdrop: "static", keyboard: false });
+    modalEl.value.addEventListener("hide.bs.modal", () => {
+      // 실제 닫기 시작만 현재 편집을 종료한다. 이전 닫기의 전환 완료와 분리한다.
+      if (isModalOpen()) store.closeRegist();
+    });
     modalEl.value.addEventListener("hidden.bs.modal", () => {
       resetSafeClose();
-      /*
-       * 상세 → 수정 전환으로 모달 표면만 숨은 경우에는 수정 모델을 닫지 않는다.
-       * 실제 등록/수정 모달이 숨은 경우에만 편집 상태를 정리하고 보류한 상세를 복원한다.
-       */
-      if (store.registSurface === "modal") store.closeRegist();
+      if (isModalOpen()) bsModal?.show();
+    });
+    modalEl.value.addEventListener("shown.bs.modal", () => {
+      if (!isModalOpen()) bsModal?.hide();
     });
   }
 });
 
 watch(
-  () => store.registOpen && store.registSurface === "modal",
+  isModalOpen,
   (isOpen) => {
     if (isOpen) {
       resetSafeClose();
@@ -102,11 +108,19 @@ watch(
 );
 
 async function submit() {
-  const confirmed = await swalConfirm(isModify.value ? t("common.confirm.mdf") : t("common.confirm.reg"));
-  if (!confirmed) return;
+  const origin = model.value;
+  if (!origin || !isModalOpen() || store.submitting) return;
+  const ownsWindow = () => !disposed && isModalOpen() && model.value === origin;
+  const confirmed = await swalConfirm(isModify.value ? t("common.confirm.mdf") : t("common.confirm.reg"), { action: isModify.value ? "modify" : undefined });
+  if (!confirmed || !ownsWindow() || store.submitting) return;
   const shouldRefreshDetailHost = store.hasSuspendedDetailEdit;
-  const succeeded = await store.submitRegist();
-  if (!succeeded || !shouldRefreshDetailHost) return;
+  const hostPath = route.fullPath;
+  let closedOrigin = false;
+  const succeeded = await store.submitRegist(() => {
+    closedOrigin = ownsWindow();
+    return closedOrigin;
+  });
+  if (!succeeded || !closedOrigin || !shouldRefreshDetailHost || disposed || store.registOpen || route.fullPath !== hostPath) return;
   await refreshJournalEntryHostForRoute(journalStore, store, route);
 }
 </script>

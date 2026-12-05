@@ -10,13 +10,14 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { getJournalThread, getJournalThreadEntries } from "../api/dreamDiaryApi";
+import { getJournalThread, getJournalThreadEntries } from "../api/journalThreadApi";
 import { isUnauthorizedError } from "../api/client";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { navigateToDailyHub } from "../navigation/dailyHub";
 import { colors } from "../theme/colors";
 import { displayTagsOf, type JournalEntry, type JournalThread } from "../types/journalDay";
 import { normalizeDateStr } from "../utils/date";
+import { httpLogContext } from "../utils/httpLogContext";
 import { buildResultListCopyText, copyDateLabel, htmlToPlainText } from "../utils/journalCopy";
 import { JournalTagChips } from "../components/journal/JournalTagChips";
 import { JournalCopyShareBar } from "../components/journal/JournalCopyShareBar";
@@ -133,56 +134,80 @@ function ThreadEntryCard({ entry, onPress }: { entry: JournalEntry; onPress: () 
 export function ThreadResultScreen({ route, navigation }: Props) {
   const { threadId, title: routeTitle } = route.params;
 
-  const [thread, setThread] = useState<JournalThread | null>(null);
-  const [entries, setEntries] = useState<JournalEntry[]>([]);
+  const [threadHeader, setThreadHeader] = useState<{ threadId: number; data: JournalThread | null } | null>(null);
+  const thread = threadHeader?.threadId === threadId ? threadHeader.data : null;
+  const [entriesSnapshot, setEntriesSnapshot] = useState<{ threadId: number; entries: JournalEntry[] } | null>(null);
+  const currentSnapshot = entriesSnapshot?.threadId === threadId ? entriesSnapshot : null;
+  const entries = currentSnapshot?.entries ?? [];
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [entriesFailure, setEntriesFailure] = useState<{ threadId: number; message: string } | null>(null);
+  const error = entriesFailure?.threadId === threadId ? entriesFailure.message : null;
   const [order, setOrder] = useState<SortOrder>("desc");
   const [descExpanded, setDescExpanded] = useState(false);
   const seqRef = useRef(0);
+  const headerSeqRef = useRef(0);
+  const [headerErrorThread, setHeaderErrorThread] = useState<number | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      ++seqRef.current;
+      ++headerSeqRef.current;
     };
   }, []);
 
-  /** 스레드 정보와 소속 엔트리를 함께 조회. 정보 조회 실패는 헤더만 기본값으로 두고, 엔트리 조회 실패는 오류 상태로 보여준다. */
-  const load = useCallback(async (silent = false) => {
-    const seq = ++seqRef.current;
-    if (!silent) setLoading(true);
-    setError(null);
-    const [threadRes, entriesRes] = await Promise.allSettled([
-      getJournalThread(threadId),
-      getJournalThreadEntries(threadId)
-    ]);
-    if (!mountedRef.current || seq !== seqRef.current) return;
-
-    if (threadRes.status === "fulfilled") {
-      setThread(threadRes.value);
-    } else if (!isUnauthorizedError(threadRes.reason)) {
-      console.warn("[ThreadResultScreen] thread detail load failed", { threadId }, threadRes.reason);
-    }
-
-    if (entriesRes.status === "fulfilled") {
-      setEntries(entriesRes.value);
-    } else {
-      if (!isUnauthorizedError(entriesRes.reason)) {
-        console.error("[ThreadResultScreen] thread entries load failed", { threadId }, entriesRes.reason);
+  const loadHeader = useCallback(async () => {
+    const seq = ++headerSeqRef.current;
+    const isCurrent = () => mountedRef.current && seq === headerSeqRef.current;
+    setHeaderErrorThread(null);
+    try {
+      const data = await getJournalThread(threadId);
+      if (isCurrent()) setThreadHeader({ threadId, data });
+    } catch (reason: unknown) {
+      if (isCurrent() && !isUnauthorizedError(reason)) {
+        console.warn("[ThreadResultScreen] thread detail load failed", httpLogContext(reason));
+        setHeaderErrorThread(threadId);
       }
-      setError(errorMessage(entriesRes.reason, "스레드 글 목록을 불러오지 못했습니다."));
-      setEntries([]);
     }
-    setLoading(false);
-    setRefreshing(false);
   }, [threadId]);
 
+  /** 소속 엔트리는 목록·로딩·재시도를 담당하며 헤더 요청과 독립적으로 반영한다. */
+  const loadEntries = useCallback(async (silent = false) => {
+    const seq = ++seqRef.current;
+    const isCurrent = () => mountedRef.current && seq === seqRef.current;
+    if (!silent) setLoading(true);
+    setEntriesFailure(null);
+
+    try {
+      const data = await getJournalThreadEntries(threadId);
+      if (isCurrent()) setEntriesSnapshot({ threadId, entries: data });
+    } catch (reason: unknown) {
+      if (!isCurrent()) return;
+      if (!isUnauthorizedError(reason)) {
+        console.error("[ThreadResultScreen] thread entries load failed", httpLogContext(reason));
+      }
+      if (isUnauthorizedError(reason)) setEntriesSnapshot(null);
+      setEntriesFailure({ threadId, message: errorMessage(reason, "스레드 글 목록을 불러오지 못했습니다.") });
+    } finally {
+      if (isCurrent()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [threadId]);
+
+  /** 첫 진입과 당겨서 새로고침은 두 조회를 함께 시작한다. */
+  const loadBoth = useCallback((silent = false) => {
+    void loadHeader();
+    void loadEntries(silent);
+  }, [loadEntries, loadHeader]);
+
   useEffect(() => {
-    void load();
-  }, [load]);
+    loadBoth();
+  }, [loadBoth]);
 
   const groups = useMemo<EntryGroup[]>(() => {
     const byDate = new Map<string, JournalEntry[]>();
@@ -212,11 +237,11 @@ export function ThreadResultScreen({ route, navigation }: Props) {
   const lifecycleKey = thread ? (thread.lifecycle?.lifecycleKey || "OPEN") : "";
   const lifecycle = lifecycleKey ? LIFECYCLE_META[lifecycleKey] : undefined;
   const prefixColor = colorFromTextClass(thread?.prefix?.textClass) ?? colors.secondaryText;
-  const memberCount = loading ? (thread?.membershipCount ?? null) : entries.length;
+  const memberCount = currentSnapshot ? entries.length : (thread?.membershipCount ?? null);
 
   function onRefresh() {
     setRefreshing(true);
-    void load(true);
+    loadBoth(true);
   }
 
   /** 화면 순서(날짜 묶음 정렬 + 날짜 안 서버 순서) 그대로 복사 텍스트를 만든다 */
@@ -271,6 +296,14 @@ export function ThreadResultScreen({ route, navigation }: Props) {
           <Text style={styles.threadSub}>
             {[period, memberCount != null ? `소속 엔트리 ${memberCount}건` : ""].filter(Boolean).join(" · ")}
           </Text>
+          {headerErrorThread === threadId ? (
+            <View>
+              <Text style={styles.errorText}>스레드 정보를 불러오지 못했습니다.</Text>
+              <Pressable accessibilityRole="button" onPress={() => { void loadHeader(); }} style={styles.retryButton}>
+                <Text style={styles.retryText}>스레드 정보 다시 시도</Text>
+              </Pressable>
+            </View>
+          ) : null}
           {description ? (
             <>
               <Text
@@ -299,27 +332,35 @@ export function ThreadResultScreen({ route, navigation }: Props) {
           ) : null}
         </View>
 
-        {loading && !refreshing ? (
-          <ActivityIndicator style={styles.loader} color={colors.accent} />
-        ) : error ? (
+        {error ? (
           <View style={styles.stateBox}>
             <Text style={styles.errorText}>{error}</Text>
-            <Pressable accessibilityRole="button" onPress={() => { void load(); }} style={styles.retryButton}>
+            {currentSnapshot && entries.length > 0 ? (
+              <Text style={styles.errorText}>이전에 불러온 스레드 글을 표시합니다.</Text>
+            ) : null}
+            <Pressable accessibilityRole="button" onPress={() => { void loadEntries(); }} style={styles.retryButton}>
               <Text style={styles.retryText}>다시 시도</Text>
             </Pressable>
           </View>
-        ) : groups.length === 0 ? (
-          <View style={styles.stateBox}>
-            <Text style={styles.emptyText}>이 스레드에 소속된 엔트리가 없습니다.</Text>
-          </View>
+        ) : null}
+        {groups.length === 0 ? (
+          loading && !refreshing ? (
+            <ActivityIndicator style={styles.loader} color={colors.accent} />
+          ) : !error && currentSnapshot ? (
+            <View style={styles.stateBox}>
+              <Text style={styles.emptyText}>이 스레드에 소속된 엔트리가 없습니다.</Text>
+            </View>
+          ) : null
         ) : (
           <>
-            <JournalCopyShareBar
-              label="이 스레드 글"
-              buildText={buildCopyText}
-              shareTitle={`스레드 ${displayTitle}`}
-              copiedMessage={`스레드 글 ${entries.length}건을 복사했습니다.`}
-            />
+            {!loading && !refreshing && !error ? (
+              <JournalCopyShareBar
+                label="이 스레드 글"
+                buildText={buildCopyText}
+                shareTitle={`스레드 ${displayTitle}`}
+                copiedMessage={`스레드 글 ${entries.length}건을 복사했습니다.`}
+              />
+            ) : null}
             <View style={styles.listHead}>
               <Text style={styles.summary}>{`${groups.length}일 · ${entries.length}건`}</Text>
               <View style={styles.orderRow}>

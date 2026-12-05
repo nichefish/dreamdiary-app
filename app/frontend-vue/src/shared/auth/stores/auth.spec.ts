@@ -4,6 +4,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
+import { AxiosError, type AxiosResponse } from "axios";
+import { AuthVerificationError } from "@/shared/utils/authError";
 
 vi.mock("@metronic/core/services/ApiService", () => ({
   default: { get: vi.fn(), post: vi.fn() },
@@ -44,7 +46,19 @@ const FIXTURE_AUTH_USER: AuthUser = {
 };
 
 const mockedApiGet = vi.mocked(ApiService.get);
+const mockedApiPost = vi.mocked(ApiService.post);
 type ApiGetResponse = Awaited<ReturnType<typeof ApiService.get>>;
+const FIXTURE_CREDENTIALS = { username: FIXTURE_AUTH_USER.username, password: "Fixture-password-1!" };
+const FIXTURE_SERVER_MESSAGE = "가상 인증 요청 실패";
+const FIXTURE_PASSWORD_TOKEN = "fixture-password-token";
+
+/** HTTP 상태와 서버 본문을 보존하는 Axios 오류 픽스처. */
+function httpError(status: number, rsltMap?: Record<string, unknown>): AxiosError {
+  return new AxiosError(FIXTURE_SERVER_MESSAGE, "ERR_BAD_RESPONSE", undefined, undefined, {
+    status,
+    data: { rslt: false, message: FIXTURE_SERVER_MESSAGE, rsltMap },
+  } as AxiosResponse);
+}
 
 /** 정상 인증 확인 Axios 응답 픽스처. */
 function verifiedResponse(): ApiGetResponse {
@@ -80,6 +94,7 @@ describe("auth store 인증 확인과 사용자 세션 초기화", () => {
     vi.stubGlobal("localStorage", makeLocalStorageStub());
     setActivePinia(createPinia());
     mockedApiGet.mockReset();
+    mockedApiPost.mockReset();
   });
 
   afterEach(() => {
@@ -148,5 +163,153 @@ describe("auth store 인증 확인과 사용자 세션 초기화", () => {
 
     expect(authStore.isAuthenticated).toBe(false);
     expect(authStore.user).toBeNull();
+  });
+
+  it("로그인 성공 응답 뒤 강제 인증 확인이 끝나야 로그인을 완료한다", async () => {
+    const store = useAuthStore();
+    mockedApiGet.mockResolvedValueOnce(verifiedResponse());
+    await store.verifyAuth();
+    mockedApiGet.mockClear();
+    mockedApiPost.mockResolvedValueOnce({ data: { rslt: true } } as ApiGetResponse);
+    const verification = deferred<ApiGetResponse>();
+    const verificationStarted = deferred<void>();
+    mockedApiGet.mockImplementationOnce(() => {
+      verificationStarted.resolve();
+      return verification.promise;
+    });
+    let completed = false;
+
+    const login = store.login(FIXTURE_CREDENTIALS).then(() => { completed = true; });
+    await verificationStarted.promise;
+    expect(mockedApiPost).toHaveBeenCalledWith("/api/auth/login", FIXTURE_CREDENTIALS);
+    expect(mockedApiGet).toHaveBeenCalledWith("/api/auth/get-auth-info");
+    expect(completed).toBe(false);
+
+    verification.resolve(verifiedResponse());
+    await login;
+    expect(completed).toBe(true);
+    expect(store.isAuthenticated).toBe(true);
+    expect(store.errors).toEqual([]);
+  });
+
+  it.each(["응답에 사용자 정보 없음", "미인증 401"])("POST 수락 후 세션 확인 실패는 로그인 실패다: %s", async (scenario) => {
+    mockedApiPost.mockResolvedValueOnce({ data: { rslt: true } } as ApiGetResponse);
+    if (scenario === "미인증 401") mockedApiGet.mockRejectedValueOnce(httpError(401));
+    else mockedApiGet.mockResolvedValueOnce({ data: { rslt: true } } as ApiGetResponse);
+
+    const store = useAuthStore();
+    await expect(store.login(FIXTURE_CREDENTIALS)).rejects.toThrow("auth.verification.failure");
+    expect(store.errors).toEqual(["auth.verification.failure"]);
+    expect(store.isAuthenticated).toBe(false);
+    expect(store.user).toBeNull();
+    expect(store.loginAction).toBeNull();
+    expect(mockedApiPost).toHaveBeenCalledTimes(1);
+    expect(mockedApiGet).toHaveBeenCalledTimes(1);
+  });
+
+  it("무효화된 강제 인증 확인 응답을 로그인 성공으로 처리하지 않는다", async () => {
+    mockedApiPost.mockResolvedValueOnce({ data: { rslt: true } } as ApiGetResponse);
+    const response = deferred<ApiGetResponse>();
+    const started = deferred<void>();
+    mockedApiGet.mockImplementationOnce(() => {
+      started.resolve();
+      return response.promise;
+    });
+    const store = useAuthStore();
+    const rejection = expect(store.login(FIXTURE_CREDENTIALS)).rejects.toThrow("auth.verification.failure");
+    await started.promise;
+    store.purgeAuth();
+    mockedApiGet.mockResolvedValueOnce(verifiedResponse());
+    await store.verifyAuth();
+    response.resolve(verifiedResponse());
+    await rejection;
+    expect(store.isAuthenticated).toBe(true);
+    expect(store.user?.username).toBe(FIXTURE_AUTH_USER.username);
+    expect(mockedApiPost).toHaveBeenCalledTimes(1);
+    expect(mockedApiGet).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([401, 403, 500])("로그인 HTTP %s 실패는 서버 메시지를 보존하고 인증 확인을 호출하지 않는다", async (status) => {
+    const error = httpError(status);
+    mockedApiPost.mockRejectedValueOnce(error);
+    const store = useAuthStore();
+
+    await expect(store.login(FIXTURE_CREDENTIALS)).rejects.toBe(error);
+    expect(store.errors).toEqual([FIXTURE_SERVER_MESSAGE]);
+    expect(store.loginAction).toBeNull();
+    expect(store.isAuthenticated).toBe(false);
+    expect(mockedApiGet).not.toHaveBeenCalled();
+  });
+
+  it.each(["isDupIdLogin", "isCredentialExpired", "needsPasswordReset"] as const)(
+    "로그인 실패의 %s 후속 조치와 사용자·토큰을 보존한다",
+    async (action) => {
+      mockedApiPost.mockRejectedValueOnce(httpError(401, {
+        username: FIXTURE_AUTH_USER.username,
+        [action]: true,
+        passwordToken: FIXTURE_PASSWORD_TOKEN,
+      }));
+      const store = useAuthStore();
+
+      await expect(store.login(FIXTURE_CREDENTIALS)).rejects.toBeInstanceOf(AxiosError);
+      expect(store.errors).toEqual([FIXTURE_SERVER_MESSAGE]);
+      expect(store.loginAction).toMatchObject({
+        username: FIXTURE_AUTH_USER.username, [action]: true, passwordToken: FIXTURE_PASSWORD_TOKEN,
+      });
+      expect(mockedApiGet).not.toHaveBeenCalled();
+    },
+  );
+
+  it("HTTP 성공 안의 rslt=false도 로그인 실패와 후속 조치로 전달한다", async () => {
+    mockedApiPost.mockResolvedValueOnce({ data: {
+      rslt: false,
+      message: FIXTURE_SERVER_MESSAGE,
+      rsltMap: { username: FIXTURE_AUTH_USER.username, needsPasswordReset: true },
+    } } as ApiGetResponse);
+    const store = useAuthStore();
+
+    await expect(store.login(FIXTURE_CREDENTIALS)).rejects.toThrow(FIXTURE_SERVER_MESSAGE);
+    expect(store.errors).toEqual([FIXTURE_SERVER_MESSAGE]);
+    expect(store.loginAction).toMatchObject({ username: FIXTURE_AUTH_USER.username, needsPasswordReset: true });
+    expect(mockedApiGet).not.toHaveBeenCalled();
+  });
+
+  it("로그인 통신 오류는 서버 후속 조치 없이 원래 오류를 전달한다", async () => {
+    const error = new AxiosError(FIXTURE_SERVER_MESSAGE, "ERR_NETWORK");
+    mockedApiPost.mockRejectedValueOnce(error);
+    const store = useAuthStore();
+
+    await expect(store.login(FIXTURE_CREDENTIALS)).rejects.toBe(error);
+    expect(store.errors).toEqual([]);
+    expect(store.loginAction).toBeNull();
+    expect(mockedApiGet).not.toHaveBeenCalled();
+  });
+
+  it("인증 확인 HTTP 401만 현재 인증을 해제한다", async () => {
+    const store = useAuthStore();
+    mockedApiGet.mockResolvedValueOnce(verifiedResponse());
+    await store.verifyAuth();
+    mockedApiGet.mockRejectedValueOnce(httpError(401));
+
+    await store.verifyAuth({ force: true });
+    expect(store.isAuthenticated).toBe(false);
+    expect(store.user).toBeNull();
+  });
+
+  it.each([403, 500, undefined])("인증 확인 %s 오류는 현재 인증을 보존하고 인증 확인 오류로 전달한다", async (status) => {
+    const store = useAuthStore();
+    mockedApiGet.mockResolvedValueOnce(verifiedResponse());
+    await store.verifyAuth();
+    mockedApiGet.mockRejectedValueOnce(status === undefined
+      ? new AxiosError(FIXTURE_SERVER_MESSAGE, "ERR_NETWORK") : httpError(status));
+
+    const verification = store.verifyAuth({ force: true });
+    await expect(verification).rejects.toBeInstanceOf(AuthVerificationError);
+    await expect(verification).rejects.toMatchObject({
+      status,
+      message: status === undefined ? "auth.verification.failure" : FIXTURE_SERVER_MESSAGE,
+    });
+    expect(store.isAuthenticated).toBe(true);
+    expect(store.user?.username).toBe(FIXTURE_AUTH_USER.username);
   });
 });

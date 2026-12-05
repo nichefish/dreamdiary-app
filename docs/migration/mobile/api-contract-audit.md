@@ -92,10 +92,18 @@
 | Keep 수정 (2-3) | `modifyKeep(detail, edit)` — `POST /api/prospective/keep/{id}` multipart(`toKeepEditFormData`: id·title·sortOrder(있을 때)·prefixId·projectId·location·dateText·expireDt·content·tag.tagListStr — 웹 `ProspectiveKeepRegistModal.submit` 수정과 필드·순서 일치). location·content·sortOrder는 상세 응답에서 복사, `rslt=false`는 서버 메시지로 실패 | 같은 컨트롤러 메서드(`{id}` 있으면 modify). `updateFromDto`는 null 무시지만 content·expireDt는 expression 매핑이라 누락 시 지워질 수 있고, 태그는 tagListStr로 재설정되므로 전체를 보낸다. 상태·라이프사이클은 별도 API, Keep DTO에 첨부 필드 없음 | 일치(필드 대조 2026-10-12). 구현·미검증 |
 | Keep 태그 후보 (2-2/2-3) | `getKeepTagCategoryMap()` — `GET /api/prospective/keep/tag/categories` → `rsltMap: { 태그명: 카테고리[] }` (웹 `prospectiveKeepCategoryMap`과 같은 정규화) | `ProspectiveKeepRestController.prospectiveKeepTagCategoryMapAjax` → `tagService.getMyTagCategoryMap(PROSPECTIVE_KEEP)` → `withMap` | 새로 사용(2026-10-12). 구현·미검증 |
 | Keep 삭제 (2-4) | `deleteKeep(id)` — `DELETE /api/prospective/keep/{id}`(본문 없음), `rslt=false`는 서버 메시지 | `ProspectiveKeepRestController.prospectiveKeepDeleteAjax` → `prospectiveKeepService.delete`(preDelete 소유자 확인, 캐시 제거) → `fromResponseWithObj`. 웹 `KeepPage.deleteKeep`과 같은 요청 | 일치. 상세 화면에서만 호출. 구현·미검증 |
-| Keep Project 이동 (2-4) | `moveKeepProject(id, projectId)` — `PATCH /api/prospective/keep/{id}/project` JSON `{ projectId }`(null = 미지정) | `prospectiveKeepProjectModifyAjax(@RequestBody ProspectiveKeepProjectRequest{projectId})` → `moveProject`(Keep·Project 소유자 확인, null 허용) → `withAjaxResult(true)`. 웹 `moveKeepProject`와 같은 요청 | 일치. 목록 ⋯·상세. 구현·미검증 |
+| Keep Project 이동 (2-4, 모바일 미사용) | (없음 — 웹 `moveKeepProject`) `PATCH /api/prospective/keep/{id}/project` JSON `{ projectId }`(null = 미지정) | `prospectiveKeepProjectModifyAjax(@RequestBody ProspectiveKeepProjectRequest{projectId})` → `moveProject`(Keep·Project 소유자 확인, null 허용) → `withAjaxResult(true)`. 웹 `moveKeepProject`와 같은 요청 | 모바일 미사용. Project 변경은 통합 화면의 `modifyKeep`(`projectId` 포함 전체 수정 POST)으로 저장하며, 이동 전용 함수 `moveKeepProject`와 선택지 헬퍼는 제거했다. 웹은 계속 이 요청을 쓴다 |
 | Keep 말머리 색 | `KeepPrefix.textClass`/`KeepPrefixOption.textClass` → `keepPrefixColor` | `PrefixDto.displayOf`가 `textClass = TextClass.toCssClass()`(`text-primary`…, DEFAULT는 빈 값)를 목록·상세·옵션에 내려준다 — 백엔드 변경 불필요 | 2026-10-12 해결: 모바일 `KeepPrefixText`·필터 칩이 textClass를 무시하고 `#287D94` 고정이었다 |
 | Keep 타입·읽기 오류 (2-0) | `src/types/prospectiveKeep.ts`: `KeepItem`(`id, contentType?, title?, content?, markdownContent?, location?, dateText?, expireDt?, prefix?: KeepPrefix, prefixId?, sortOrder?, projectId?, lifecycle?, state?{list: KeepStateItem[]}, tag?, createdAt?, createdByNm?, updatedAt?, updatedByNm?`), `KeepProject`, `KeepTagOption`, `KeepPrefixOption`. Keep 읽기 5개는 HTTP 200 + `rslt=false`를 `ApiError(message, 200)`로 바꾼다(`assertReadOk`) | `ProspectiveKeepDto`(+`BaseAuditRegDto`·`BaseAuditDto`: `createdAt`·`updatedAt`은 `yyyy-MM-dd HH:mm:ss`), `expireDt`는 `yyyy-MM-dd` 문자열, `markdownContent`는 비면 `-`, `state.list[]`는 `StateDto{id, stateKey, refId, refContentType}`(`IMPRTC`·`DEMANDED`, 레거시 `COLLAPSED`는 모바일이 무시), `tag`는 `TagCmpstn`(`TagContentDto`). Java DTO와 필드명 대조 완료 | 구현·미검증 — 쓰기 호출·쓰기용 `rslt` 래퍼는 아직 없음(2-1) |
 | 공통 `AjaxResponse` | `AjaxResponse<T, L>{rslt, message?, rsltObj?, rsltList?, rsltMap?}` (`src/types/auth.ts`) | 위 타입 감사의 "공통" 제안(`rsltList?`·`rsltMap?` 추가)을 Keep 2-0에서 반영 | 반영 (타입만, 기존 호출 동작 변화 없음) |
+
+### Project 관리 (2-6)
+
+| 모바일 호출 | 서버 계약 | 확인 범위 |
+|---|---|---|
+| `projectApi`: 상세 GET `/api/prospective/project/{id}` · 등록 POST `/api/prospective/projects` · 수정 POST `/api/prospective/project/{id}` · DELETE `/api/prospective/project/{id}` | `ProspectiveProjectRestController` → `ProspectiveProjectService`. multipart는 `title`(필수·200자)·`description`·`prefixId`(해제는 빈 값). 삭제는 연결 Keep을 미지정으로 보존하고 Project만 soft-delete | 수정·삭제는 공통 3초 확인. 등록·업무 실패는 입력 보존, 성공 후 조회 실패는 GET만 재시도 |
+| `reorderProjects`: PUT `/api/prospective/projects/sort-orders` 전체 ID 배열. `setProjectLifecycle`: PUT `/api/lifecycles` `{id, contentType: PROSPECTIVE_PROJECT, lifecycleKey}` | 전체 ID 집합 일치·중복 없음은 서버가 검증한다. Project 단계는 OPEN·PENDING·RESOLVED·DROPPED | 필터 없는 전체 목록에서 위·아래 이동. Project 상태 변경은 Keep 상태·소속을 유지 |
+| `getProjectPrefixOptions`: GET `/api/my/prefixes/options?contentType=PROSPECTIVE_PROJECT` | 활성 개인 선택지. 기존 비활성 연결은 Project 상세·목록의 `prefix`로 보존 | 조회 실패 시 저장을 잠그고 재조회 중 입력 보존. 말머리 자체의 생성·색상·활성 관리 API는 모바일에서 호출하지 않는다 |
 
 ## 이번 감사에서 수정한 항목
 
@@ -109,3 +117,19 @@
 3. `TagCloudItem`에 `tagClass`·`textClass` 보존 (Med) — 태그 클라우드 포팅 1단계 전제.
 4. 로그인 오류 `<br>` 정리 + `rsltMap`(중복 로그인·비밀번호 재설정) 흐름 (Med) — 인증 워크스트림과 조율.
 5. `JournalEntry.threadList`·`tag` 타입 추가 (Med) — 스레드 칩 포팅 전제.
+### 모바일 API 모듈 소유권
+
+API 호출자는 기능별 모듈을 직접 참조한다. `client.ts`가 인증 토큰·HTTP·연결 오류 처리를 담당하고, 각 모듈은 요청 구성·응답 해석·기능별 검증을 담당한다.
+
+| 모듈 (`src/api/`) | 소유 기능 |
+|---|---|
+| `authApi.ts` | 인증 정보·로그인·토큰 갱신·로그아웃 |
+| `journalDayApi.ts` | 일자 등록·일간/주간/월간·태그별 일자 조회·엔트리 검색 |
+| `tagApi.ts` | 태그 클라우드·카탈로그·프로필 및 관련 타입 |
+| `journalThreadApi.ts` | 스레드·소속 엔트리·기간 요약 및 관련 타입 |
+| `journalAnnualApi.ts` | 연간 결산 |
+| `keepApi.ts` | Keep 등록·조회·수정·삭제·상태·소속·선택지 |
+| `projectApi.ts` | Project 상세·등록·수정·삭제·전체 순서·네 라이프사이클·개인 말머리 선택지. 목록은 기존 `keepApi.getKeepProjects`를 공유 |
+| `menuApi.ts` | 사용자 메뉴 |
+| `keepReminderApi.ts` | 알림 기기 등록/해제·알림 대상 Keep 조회 |
+| `personalFilesApi.ts` | `GET /api/my/files`의 `rsltObj: {folder,maxRequestBytes,files:[{name,size,modifiedAt}]}`. `POST /api/my/files`의 multipart `file` 업로드는 `rslt`와 HTTP 상태를 함께 확인. `GET /api/my/files/download?name=`은 attachment/octet-stream을 검사해 스트림으로 수신한다. 현재 사용자 폴더만 서버에서 해석하며 MOBILE·Bearer 인증, XMLHttpRequest 헤더, 공통 401 처리·서버 전환 취소를 공유한다. |

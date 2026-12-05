@@ -259,7 +259,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
-import { swalAlert } from "@/shared/utils/swal";
+import { swalAlert, swalConfirm } from "@/shared/utils/swal";
 import { useAdminPageStore } from "@/features/admin/stores/adminPage";
 import { formatNumber, formatPercent } from "@/features/admin/adminFormat";
 
@@ -342,6 +342,7 @@ const embeddingSyncMessage = computed(() => {
 });
 
 async function saveRagSettings() {
+  if (!await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
   try {
     const msg = await store.saveChatRagSettings();
     await swalAlert(msg);

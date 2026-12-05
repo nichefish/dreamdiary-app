@@ -46,7 +46,9 @@ LLM 클라이언트·설정·RAG intent/검색 병합·person focus/snapshot·Pa
 | Person query rules | `feature/ai/person/PersonQueryClassifier` | Person-meaning/attitude/appearance/about-lookup heuristics and focus token extraction |
 | Person focus resolver | `feature/ai/person/PersonFocusResolver` | Resolve focus, person-tag merge, source priority, tag filtering |
 | Person snapshot | `feature/ai/person/PersonSnapshotService` | Person-meaning/stance SNAPSHOT aggregation and evidence budgets |
-| Person Path C hybrid | `feature/ai/person/PersonSynthesisHybridService` | SYNTHESIS person hybrid prompt/LLM/retry/rule-primary; guards via `PersonSynthesisGuardPort` |
+| Person Path C hybrid | `feature/ai/person/PersonSynthesisHybridService` | SYNTHESIS person LLM/guard/retry/result orchestration; prompts via `PersonSynthesisPromptBuilder`, rule-primary via `PersonSynthesisResponseBuilder`; guards via `PersonSynthesisGuardPort` |
+| Person synthesis prompt | `feature/ai/person/PersonSynthesisPromptBuilder` | Hybrid system prompt, snapshot block and guard-reason retry prompt; shared interpretation/formatting via `PersonSynthesisResponseBuilder` |
+| Person synthesis response | `feature/ai/person/PersonSynthesisResponseBuilder` | Deterministic meaning/appearance/stance responses and shared interpretive seed, tag, content-kind and evidence formatting |
 | Response guard | `feature/ai/guard/ResponseGuardService` | Language/person hollow·stance guards; implements `PersonSynthesisGuardPort` for Path C and chat LLM path |
 | Person synthesis result | `feature/ai/person/PersonSynthesisResult` | Path C content/responseMode/guardDetail mapping target for chat |
 
@@ -114,6 +116,8 @@ User message
   -> mapstruct sets markdownContent via MarkdownUtils.renderChatMarkdown(content)
   -> broadcast ASSISTANT message (client replaces the temporary streaming bubble with the final message)
 ```
+
+The web client keeps the server order for history and reconciles finalized messages that arrive over STOMP while the active session history is loading. It deduplicates persisted messages by ID and positions new messages by `seq`, then `createdAt`; temporary progress and deltas remain separate. A stale response from a different session cannot update the active conversation.
 
 ### Progress Events
 
@@ -676,3 +680,7 @@ The vector cache may contain many users' records, but `JournalEntryEmbeddingSear
 1. SUMMARY/SYNTHESIS/STANCE-specific top-K and synthesis min-score are admin-configurable (`rag_summary_top_k`, `rag_synthesis_top_k`, `rag_stance_top_k`, `rag_synthesis_min_score`).
 2. Ambiguity-gated LLM second-pass runs when SUMMARY+SYNTHESIS cues overlap (`RagIntentClassifier#needsLlmSecondPass` + `chat.ai.prompt.intent-classify`), with heuristic fallback on failure.
 3. Korean-only guard prompt construction is covered by `ChatOrchestratorTest` (`languageRetryPrompt_*`, `containsDisallowedHanScript_*`, `buildLanguageFallback_*`).
+
+## 공통 내부 기록 인용 후처리
+
+일반 채팅과 인물 합성 응답은 `InternalRecordCitationCleaner.stripInternalRecordCitations`를 사용한다. 한두 자리 숫자 인용과 그 뒤의 `기록` 접두부를 순서대로 처리하고, 연속 공백·문장부호 앞 공백·앞뒤 공백을 정리한다. null 입력은 null로 반환하며 마크다운 기호와 줄 구조는 기존 정규식 처리 계약을 따른다. 프롬프트·재시도·응답 저장 흐름은 각 서비스가 소유한다.

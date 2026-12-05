@@ -223,7 +223,7 @@
 
 <script setup lang="ts">
 import { computed, watch } from "vue";
-import { useAttachableModalStore } from "@/features/attachable/stores/attachableModal";
+import { useCommentModalStore } from "@/features/attachable/stores/commentModal";
 import JournalEntryItem from "@/features/journal/entry/components/JournalEntryItem.vue";
 import type { JournalEntryDto, RelatedContentItem } from "@/features/journal/stores/journal";
 import { useJournalThreadStore } from "@/features/journal/stores/journalThread";
@@ -235,7 +235,7 @@ import TagChip from "@/shared/ui/tag/TagChip.vue";
 import JournalThreadPickerModal from "../modals/JournalThreadPickerModal.vue";
 
 const store = useJournalThreadStore();
-const attachableStore = useAttachableModalStore();
+const commentStore = useCommentModalStore();
 const { t } = useLocaleStore();
 
 /**
@@ -344,13 +344,13 @@ const threadContentType = computed(
 function openCommentRegist(): void {
   const id = store.detailModel?.id;
   if (!id) return;
-  void attachableStore.openCommentRegist(id, threadContentType.value);
+  void commentStore.openCommentRegist(id, threadContentType.value);
 }
 
 function openCommentList(): void {
   const id = store.detailModel?.id;
   if (!id) return;
-  void attachableStore.openCommentList(id, threadContentType.value);
+  void commentStore.openCommentList(id, threadContentType.value);
 }
 
 /** 빌려온 엔트리 출처 칩 색 — 스레드 ID로 팔레트 고정 */

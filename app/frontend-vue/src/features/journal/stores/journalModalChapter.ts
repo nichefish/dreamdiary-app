@@ -22,6 +22,7 @@ export function createJournalModalChapter(deps: JournalModalChapterDeps) {
   const chapterRegistOpen = ref(false);
   /** 챕터 등록/수정 폼 모델 */
   const chapterRegistModel = ref<JournalChapterRegistModel | null>(null);
+  let openingSequence = 0;
 
   /**
    * 챕터 유형을 챕터 말머리 목록의 개인 content_type 으로 변환한다.
@@ -92,7 +93,8 @@ export function createJournalModalChapter(deps: JournalModalChapterDeps) {
    * @param payload - 수정 시 기존 챕터 데이터, 신규 시 journalDayId 등 초기값
    */
   async function openChapterRegist(payload?: JournalChapterRegistModel) {
-    if (!await assertAuthenticatedBeforeModal()) return;
+    const request = ++openingSequence;
+    if (!await assertAuthenticatedBeforeModal() || request !== openingSequence) return;
     chapterRegistModel.value = {
       chapterType: "DIARY",
       prefixId: null,
@@ -106,6 +108,7 @@ export function createJournalModalChapter(deps: JournalModalChapterDeps) {
 
   /** 챕터 등록/수정 모달을 닫는다. */
   function closeChapterRegist() {
+    openingSequence++;
     chapterRegistOpen.value = false;
   }
 

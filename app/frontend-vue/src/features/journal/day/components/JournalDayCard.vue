@@ -184,6 +184,10 @@
       </div>
     </div>
     <!--end::헤더-->
+    <span v-if="blockedDailyDate === day.stdrdDt" class="fs-8 fw-normal" role="status">
+      {{ t("journal.day.popup-blocked") }}
+      <a :href="blockedDailyHref" data-daily-popup-fallback>{{ t("journal.day.open-current-tab") }}</a>
+    </span>
 
     <!--begin::태그 행-->
     <div v-if="hasVisibleTags" class="row">
@@ -276,10 +280,10 @@ import JournalChapterItem from "../../chapter/components/JournalChapterItem.vue"
 import JournalDreamVirtualSection from "../../dream/components/JournalDreamVirtualSection.vue";
 import { hasDreamSections } from "@/features/journal/utils/journalDream";
 import type { JournalEntryDto } from "@/features/journal/stores/journal";
-import { joinAppBasePath } from "@/shared/utils/appPath";
+import { useJournalDailyPopup } from "@/features/journal/utils/useJournalDailyPopup";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import TagChip from "@/shared/ui/tag/TagChip.vue";
-import { htmlToPlainText } from "@/features/journal/utils/htmlToPlainText";
+import { htmlToPlainText } from "@/shared/utils/htmlToPlainText";
 import { isJournalDayOff } from "@/features/journal/utils/journalVacation";
 import JournalDayVacationIndicator from "./JournalDayVacationIndicator.vue";
 import {
@@ -336,10 +340,9 @@ function gotoWeekly(): void {
 }
 
 /** 일자 뷰(daily) 새 창으로 열기 — features 지정으로 탭이 아닌 새 창 강제 */
+const { blockedDailyDate, blockedDailyHref, openDailyView } = useJournalDailyPopup();
 function openDayView(): void {
-  const w = Math.min(1600, window.screen.availWidth);
-  const h = Math.min(1080, window.screen.availHeight);
-  window.open(joinAppBasePath(`/journal/daily-popup?stdrdDt=${props.day.stdrdDt}`), "_blank", `width=${w},height=${h}`);
+  openDailyView(props.day.stdrdDt);
 }
 
 /** fetchDays 완료 후 해당 일자로 스크롤 */
@@ -405,7 +408,7 @@ async function deleteDay(): Promise<void> {
     void swalAlert(t("journal.day.resolved-delete-locked"));
     return;
   }
-  if (!await swalConfirm(t("common.confirm.del"))) return;
+  if (!await swalConfirm(t("common.confirm.del"), { action: "delete" })) return;
   try {
     const res = await axios.delete(`/api/journal/day/${props.day.id}`);
     if (res.data?.rslt) {

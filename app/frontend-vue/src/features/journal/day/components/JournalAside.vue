@@ -35,7 +35,7 @@
       <!--begin::연도 선택 (공통)-->
       <select
         class="form-select form-select-sm"
-        :value="store.yy"
+        :value="asideStore.calendarYy"
         @change="onYyChange"
       >
         <option v-for="y in yyOptions" :key="y" :value="y">{{ y }}</option>
@@ -53,7 +53,7 @@
             class="fw-bold fs-6 text-hover-primary cursor-pointer"
             :title="t('journal.aside.date-select.tooltip')"
             @click="openDayMonthPicker"
-          >{{ store.mnth }}{{ t("date.suffix.after-month-number") }}</span>
+          >{{ asideStore.calendarMnth }}{{ t("date.suffix.after-month-number") }}</span>
           <input
             ref="dayPickerRef"
             type="date"
@@ -70,8 +70,8 @@
 
         <!--begin::미니 달력 그리드-->
         <JournalAsideMiniCalendar
-          :year="store.yy"
-          :month="store.mnth"
+          :year="asideStore.calendarYy"
+          :month="asideStore.calendarMnth"
           :selected-date="dailySelectedDate"
           :holidays="miniCalHolidays"
           @select="onMiniCalendarSelect"
@@ -80,7 +80,59 @@
       </template>
       <!--end::일간 미니 달력-->
 
-      <!--begin::월 내비게이션 (MONTHLY/CAL/LIST)-->
+      <!--begin::월간 날짜 달력과 월 제목 드롭다운 (LIST)-->
+      <template v-else-if="store.viewType === 'LIST'">
+        <div class="d-flex align-items-center justify-content-between position-relative dropdown">
+          <button type="button" class="btn btn-sm btn-icon btn-light" @click="navigateMonth(-1)">
+            <i class="bi bi-chevron-left"></i>
+          </button>
+          <button
+            ref="monthlyMonthTrigger"
+            type="button"
+            class="btn btn-sm px-0 fw-bold fs-6 text-hover-primary"
+            data-bs-toggle="dropdown"
+            data-bs-display="static"
+            aria-expanded="false"
+            aria-controls="journal-aside-month-options"
+            :title="t('journal.aside.month-select.tooltip')"
+          >
+            {{ asideStore.calendarMnth }}{{ t("date.suffix.after-month-number") }}
+            <i class="bi bi-chevron-down fs-9 ms-1 p-0"></i>
+          </button>
+          <div
+            id="journal-aside-month-options"
+            class="dropdown-menu shadow p-2"
+            style="top:100%; left:0; right:0; min-width:0;"
+          >
+            <div class="d-grid gap-1" style="grid-template-columns: repeat(3, 1fr);">
+              <button
+                v-for="m in 12"
+                :key="m"
+                type="button"
+                :value="m"
+                :class="['dropdown-item rounded text-center px-2 py-2 fs-7', m === asideStore.calendarMnth ? 'active bg-primary text-white' : '']"
+                :aria-pressed="m === asideStore.calendarMnth"
+                @click="gotoYyMnth(asideStore.calendarYy, m)"
+              >{{ m }}{{ t("date.suffix.after-month-number") }}</button>
+            </div>
+          </div>
+          <button type="button" class="btn btn-sm btn-icon btn-light" @click="navigateMonth(1)">
+            <i class="bi bi-chevron-right"></i>
+          </button>
+        </div>
+        <JournalAsideMiniCalendar
+          :year="asideStore.calendarYy"
+          :month="asideStore.calendarMnth"
+          :selected-date="monthlySelectedDate"
+          :holidays="miniCalHolidays"
+          :disabled="store.loading"
+          :aria-busy="store.loading"
+          @select="onMonthlyMiniCalendarSelect"
+        />
+      </template>
+      <!--end::월간 날짜 달력-->
+
+      <!--begin::월 내비게이션 (CAL/META)-->
       <template v-else-if="store.viewType !== 'WEEKLY'">
         <!--begin::월 이동 컨트롤 (월 라벨 클릭 → 네이티브 날짜 선택기, 주간 범위 라벨과 동일 패턴)-->
         <div class="d-flex align-items-center justify-content-between position-relative">
@@ -91,7 +143,7 @@
             class="fw-bold fs-6 text-hover-primary cursor-pointer"
             :title="t('journal.aside.date-select.tooltip')"
             @click="openMonthPicker"
-          >{{ store.mnth }}{{ t("date.suffix.after-month-number") }}</span>
+          >{{ asideStore.calendarMnth }}{{ t("date.suffix.after-month-number") }}</span>
           <input
             ref="monthPickerRef"
             type="date"
@@ -112,8 +164,8 @@
             v-for="m in 12"
             :key="m"
             type="button"
-            :class="['btn btn-sm', m === store.mnth ? 'btn-primary' : 'btn-light']"
-            @click="gotoYyMnth(store.yy, m)"
+            :class="['btn btn-sm', m === asideStore.calendarMnth ? 'btn-primary' : 'btn-light']"
+            @click="gotoYyMnth(asideStore.calendarYy, m)"
           >
             {{ m }}{{ t("date.suffix.after-month-number") }}
           </button>
@@ -150,8 +202,8 @@
 
         <!--begin::미니 달력 (주 범위 하이라이트 — 월~토 한 줄 + 다음 줄 일요일)-->
         <JournalAsideMiniCalendar
-          :year="store.yy"
-          :month="store.mnth"
+          :year="asideStore.calendarYy"
+          :month="asideStore.calendarMnth"
           :selected-date="selectedDt"
           :week-start="store.weekStartDt || ''"
           :holidays="miniCalHolidays"
@@ -406,9 +458,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted, watch } from "vue";
+import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from "vue";
+import { Dropdown } from "bootstrap";
 import { useRoute, useRouter } from "vue-router";
 import axios from "axios";
+import { applyJournalPeriod, dailyPeriod, journalPeriodRoute, resolveJournalPeriod } from "@/features/journal/utils/journalPeriod";
 import { formatLocalDateStr, getWeekStartDateStr } from "@/features/journal/utils/journalDate";
 import { useJournalStore } from "@/features/journal/stores/journal";
 import type { JournalPrefixDto } from "@/features/journal/stores/journal";
@@ -417,6 +471,7 @@ import { useJournalModalStore } from "@/features/journal/stores/journalModal";
 import JournalAsideMiniCalendar from "@/features/journal/day/components/JournalAsideMiniCalendar.vue";
 import JournalAsideKeepCard from "@/features/journal/day/components/JournalAsideKeepCard.vue";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
+import { swalAlert } from "@/shared/utils/swal";
 
 const store = useJournalStore();
 const asideStore = useJournalAsideStore();
@@ -434,28 +489,61 @@ const yyOptions = Array.from({ length: currentYear - 2009 }, (_, i) => currentYe
 /** 일간(DAILY) view에서 route query.stdrdDt → 미니 달력 선택 날짜 */
 const dailySelectedDate = computed(() => (route.query.stdrdDt as string) || "");
 
-/** 일간/월간 월 라벨 날짜 선택기 표시 기준일 — 현재 store.yy/mnth 의 1일 (YYYY-MM-DD) */
-const defaultMonthDate = computed(() => `${store.yy}-${String(store.mnth).padStart(2, "0")}-01`);
+/** 일간·CAL/META 월 라벨 날짜 선택기 표시 기준일 — 현재 asideStore.calendarYy/calendarMnth 의 1일 (YYYY-MM-DD) */
+const defaultMonthDate = computed(() => `${asideStore.calendarYy}-${String(asideStore.calendarMnth).padStart(2, "0")}-01`);
+
+/** 월간 선택일은 현재 화면의 스크롤 대상이며 조회 기간·URL과 독립적이다. */
+const monthlySelectedDate = ref("");
+let monthlySelectionSeq = 0;
+watch([() => store.viewType, () => store.yy, () => store.mnth], () => {
+  monthlySelectedDate.value = "";
+  monthlySelectionSeq++;
+}, { flush: "sync" });
+
+/** 월 선택 메뉴는 Bootstrap이 열기·외부 클릭·Escape·키보드 이동을 담당한다. */
+const monthlyMonthTrigger = ref<HTMLButtonElement | null>(null);
+watch(monthlyMonthTrigger, (_current, previous) => {
+  if (previous) Dropdown.getInstance(previous)?.dispose();
+});
+onBeforeUnmount(() => {
+  if (monthlyMonthTrigger.value) Dropdown.getInstance(monthlyMonthTrigger.value)?.dispose();
+});
 
 /** 미니 달력에 표시할 공휴일 날짜 목록 */
 const miniCalHolidays = ref<string[]>([]);
+/** 표시 중인 월의 마지막 요청만 공휴일을 반영한다. */
+let miniCalHolidaysRequestSeq = 0;
+const showsMiniCalendar = (view: typeof store.viewType) => view === "DAILY" || view === "WEEKLY" || view === "LIST";
+onBeforeUnmount(() => { ++miniCalHolidaysRequestSeq; });
 
 /** 해당 년/월의 공휴일 목록을 서버에서 조회한다. */
 async function fetchMiniCalHolidays(yy: number, mnth: number): Promise<void> {
+  const requestSeq = ++miniCalHolidaysRequestSeq;
   try {
     const res = await axios.get("/api/schedule/holidays", { params: { yy, mnth } });
+    if (requestSeq !== miniCalHolidaysRequestSeq) {
+      console.info("[JournalAside] stale holiday response discarded", { yy, mnth, requestSeq });
+      return;
+    }
     miniCalHolidays.value = res.data?.rsltObj ?? [];
   } catch {
+    if (requestSeq !== miniCalHolidaysRequestSeq) {
+      console.info("[JournalAside] stale holiday failure discarded", { yy, mnth, requestSeq });
+      return;
+    }
+    console.error("[JournalAside] holiday load failed", { yy, mnth, requestSeq });
     miniCalHolidays.value = [];
   }
 }
 
-// DAILY/WEEKLY viewType일 때 store.yy/mnth 변경을 감지해 미니 달력용 공휴일을 재조회한다.
+/** 날짜 달력을 표시하는 일간·주간·월간 목록의 표시 연월로 공휴일을 조회한다. */
 watch(
-  () => [store.yy, store.mnth, store.viewType] as const,
+  () => [asideStore.calendarYy, asideStore.calendarMnth, store.viewType] as const,
   ([yy, mnth, viewType]) => {
-    if (viewType === "DAILY" || viewType === "WEEKLY") {
+    if (showsMiniCalendar(viewType)) {
       void fetchMiniCalHolidays(yy, mnth);
+    } else {
+      ++miniCalHolidaysRequestSeq;
     }
   },
   { immediate: true },
@@ -471,7 +559,42 @@ function onMiniCalendarSelect(dateStr: string): void {
     store.yy = yy;
     store.mnth = mnth;
   }
+  asideStore.setCalendarMonth(yy, mnth);
   void router.replace({ query: { stdrdDt: dateStr } });
+}
+
+/** 월간 날짜 선택은 목록을 재조회하지 않고 렌더된 일자 카드로 스크롤한다. */
+async function onMonthlyMiniCalendarSelect(dateStr: string): Promise<void> {
+  if (store.loading || store.viewType !== "LIST") return;
+  const selectionSeq = ++monthlySelectionSeq;
+  monthlySelectedDate.value = dateStr;
+  await nextTick();
+  if (selectionSeq !== monthlySelectionSeq) return;
+  if (!scrollToDayCard(dateStr, true)) {
+    console.debug("[JournalAside] monthly date absent from current list", { dateStr });
+    void swalAlert(t("journal.aside.date-not-visible"));
+  }
+}
+
+/**
+ * 현재 DOM의 일자 카드로 스크롤한다. 월간은 sticky 툴바의 실제 높이와 top으로 날짜 헤더 가림을 방지한다.
+ *
+ * @param dateStr 대상 날짜(YYYY-MM-DD)
+ * @param belowMonthlyToolbar 월간 툴바 아래에 일자 헤더를 표시할지 여부
+ * @returns 대상 카드를 찾아 스크롤했으면 true
+ */
+function scrollToDayCard(dateStr: string, belowMonthlyToolbar = false): boolean {
+  const el = document.getElementById(`journal-day-${dateStr}`);
+  if (!el) return false;
+  if (belowMonthlyToolbar) {
+    const toolbar = document.querySelector<HTMLElement>(".journal-day-monthly-page .journal-day-view-toolbar");
+    if (toolbar) {
+      const top = Number.parseFloat(getComputedStyle(toolbar).top) || 0;
+      el.style.scrollMarginTop = `${top + toolbar.getBoundingClientRect().height}px`;
+    }
+  }
+  el.scrollIntoView({ behavior: "smooth", block: "start" });
+  return true;
 }
 
 /**
@@ -496,11 +619,7 @@ async function onWeekMiniCalendarSelect(dateStr: string): Promise<void> {
 async function scrollToDayCardWhenReady(dateStr: string): Promise<void> {
   for (let attempt = 0; attempt < 20; attempt++) {
     await nextTick();
-    const el = document.getElementById(`journal-day-${dateStr}`);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-      return;
-    }
+    if (scrollToDayCard(dateStr)) return;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }
@@ -526,6 +645,19 @@ const weekPickerRef = ref<HTMLInputElement | null>(null);
 
 /** 요일 버튼에서 선택된 날짜 (기본: 오늘) */
 const selectedDt = ref<string>(formatLocalDateStr(new Date()));
+
+/** 주간 복원 시 선택일이 해당 주 밖이면 주 시작일을 선택한다. 같은 주의 사용자 선택은 유지한다. */
+watch(
+  () => [store.viewType, store.weekStartDt] as const,
+  ([viewType, weekStartDt]) => {
+    if (viewType !== "WEEKLY" || !weekStartDt) return;
+    if (getWeekStartDateStr(selectedDt.value) !== weekStartDt) {
+      selectedDt.value = weekStartDt;
+      console.debug("[JournalAside] weekly selection restored", { weekStartDt });
+    }
+  },
+  { immediate: true, flush: "sync" },
+);
 
 const chapterPrefixOptions = ref<JournalPrefixDto[]>([]);
 const chapterPrefixLoading = ref(false);
@@ -565,13 +697,12 @@ async function onWeekPickerChange(e: Event): Promise<void> {
   if (!synced) return;
   selectedDt.value = val;
   await nextTick();
-  const el = document.getElementById(`journal-day-${val}`);
-  if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  scrollToDayCard(val);
 }
 
 /** 일간 월 라벨 날짜 선택기 inputRef */
 const dayPickerRef = ref<HTMLInputElement | null>(null);
-/** 월간(MONTHLY/CAL/META) 월 라벨 날짜 선택기 inputRef */
+/** CAL/META 월 라벨 날짜 선택기 inputRef */
 const monthPickerRef = ref<HTMLInputElement | null>(null);
 
 /** 일간: 월 라벨 클릭 → 날짜 선택기 열기 (표시 기준일 = 현재 선택 날짜, 없으면 해당 월 1일) */
@@ -589,7 +720,7 @@ function onDayPickerChange(e: Event): void {
   onMiniCalendarSelect(val);
 }
 
-/** 월간: 월 라벨 클릭 → 날짜 선택기 열기 (표시 기준일 = 해당 월 1일) */
+/** CAL/META: 월 라벨 클릭 → 날짜 선택기 열기 (표시 기준일 = 해당 월 1일) */
 async function openMonthPicker(): Promise<void> {
   const el = monthPickerRef.value;
   if (el) el.value = defaultMonthDate.value;
@@ -597,7 +728,7 @@ async function openMonthPicker(): Promise<void> {
   (el as HTMLInputElement & { showPicker?: () => void } | null)?.showPicker?.();
 }
 
-/** 월간: 날짜 선택 → 선택 날짜가 속한 달의 월간 view로 이동 (navigateMonth 와 동일하게 syncMonthlyRouteOrFetch) */
+/** CAL/META: 날짜 선택 → 선택 날짜가 속한 달로 이동 (navigateMonth 와 동일하게 syncMonthlyRouteOrFetch) */
 async function onMonthPickerChange(e: Event): Promise<void> {
   const val = (e.target as HTMLInputElement).value;
   if (!val) return;
@@ -619,36 +750,46 @@ function pinpoint(): void {
 /** 고정한 기간으로 되돌리기 (viewType 별: 일간 stdrdDt·주간 weekStartDt·월간 yy/mnth) */
 function turnback(): void {
   if (asideStore.pinnedYy == null || asideStore.pinnedMnth == null) return;
+  /** 같은 URL로 복귀해도 독립적으로 이동한 aside 표시 월을 저장 기간에 맞춘다. */
+  asideStore.setCalendarMonth(asideStore.pinnedYy, asideStore.pinnedMnth);
+  store.yy = asideStore.pinnedYy;
+  store.mnth = asideStore.pinnedMnth;
+  console.debug("[JournalAside] pinpoint period restored", {
+    viewType: asideStore.pinnedViewType, yy: store.yy, mnth: store.mnth,
+  });
   if (asideStore.pinnedViewType === "DAILY" && asideStore.pinnedStdrdDt) {
-    void router.replace({ name: "journal-daily-tab", query: { stdrdDt: asideStore.pinnedStdrdDt } });
+    void router.replace(journalPeriodRoute(dailyPeriod(asideStore.pinnedStdrdDt)));
     return;
   }
   if (asideStore.pinnedViewType === "WEEKLY" && asideStore.pinnedWeekStartDt) {
-    void router.replace({ name: "journal-weekly", query: { weekStartDt: asideStore.pinnedWeekStartDt } });
+    void router.replace(journalPeriodRoute({ viewType: "WEEKLY", weekStartDt: asideStore.pinnedWeekStartDt }));
     return;
   }
   void router.replace({
     name: "journal-monthly",
-    query: { yy: String(asideStore.pinnedYy), mnth: String(asideStore.pinnedMnth) },
+    query: journalPeriodRoute({ viewType: "LIST", yy: asideStore.pinnedYy, mnth: asideStore.pinnedMnth }).query,
   });
 }
 
 function onYyChange(e: Event) {
   const val = Number((e.target as HTMLSelectElement).value);
-  void gotoYyMnth(val, store.mnth);
+  void gotoYyMnth(val, asideStore.calendarMnth);
 }
 
 /** 월간 기간 상태를 URL query 에 반영한다. */
 async function syncMonthlyRouteOrFetch(yy: number, mnth: number): Promise<boolean> {
+  if (store.viewType === "DAILY") {
+    asideStore.setCalendarMonth(yy, mnth);
+    return true;
+  }
   if (route.name === "journal-monthly") {
-    const failure = await router.replace({ name: "journal-monthly", query: { yy: String(yy), mnth: String(mnth) } });
+    const failure = await router.replace(journalPeriodRoute({ viewType: "LIST", yy, mnth }));
     return !failure;
   }
-  store.yy = yy;
-  store.mnth = mnth;
+  applyJournalPeriod(store, { viewType: store.viewType, yy, mnth });
   // DAILY view에서는 aside 월 이동이 미니 달력 표시 월만 변경한다.
   // 데이터 재조회는 날짜 클릭(route query.stdrdDt 변경) 시에만 발생한다.
-  if (store.viewType === "DAILY") return true;
+  // 일간 달력 탐색은 함수 진입부에서 표시 연월에 반영한다.
   await store.fetchDays();
   return true;
 }
@@ -656,20 +797,18 @@ async function syncMonthlyRouteOrFetch(yy: number, mnth: number): Promise<boolea
 /** 주간 기간 상태를 URL query 에 반영한다. */
 async function syncWeeklyRouteOrFetch(weekStartDt: string): Promise<boolean> {
   if (route.name === "journal-weekly") {
-    const failure = await router.replace({ name: "journal-weekly", query: { weekStartDt } });
+    const failure = await router.replace(journalPeriodRoute({ viewType: "WEEKLY", weekStartDt }));
     return !failure;
   }
-  const d = new Date(weekStartDt + "T12:00:00");
-  store.weekStartDt = weekStartDt;
-  store.yy = d.getFullYear();
-  store.mnth = d.getMonth() + 1;
+  const period = resolveJournalPeriod({ name: "journal-weekly", query: { weekStartDt } }, store)!;
+  applyJournalPeriod(store, period);
   await store.fetchDays();
   return true;
 }
 
 async function navigateMonth(delta: number): Promise<void> {
-  let nextMnth = store.mnth + delta;
-  let nextYy = store.yy;
+  let nextMnth = asideStore.calendarMnth + delta;
+  let nextYy = asideStore.calendarYy;
   if (nextMnth < 1) { nextMnth = 12; nextYy -= 1; }
   if (nextMnth > 12) { nextMnth = 1; nextYy += 1; }
   await syncMonthlyRouteOrFetch(nextYy, nextMnth);
@@ -697,6 +836,7 @@ async function gotoToday(): Promise<void> {
   }
   if (store.viewType === "DAILY") {
     const todayStr = formatLocalDateStr(today);
+    asideStore.setCalendarMonth(today.getFullYear(), today.getMonth() + 1);
     store.yy = today.getFullYear();
     store.mnth = today.getMonth() + 1;
     void router.replace({ query: { stdrdDt: todayStr } });

@@ -1,5 +1,9 @@
 <template>
   <div class="schedule-calendar-page">
+    <div v-if="deleteNotice && !detail" class="alert alert-warning schedule-delete-notice py-2 mt-3" role="status">
+      {{ t("schedule.delete.previous.failure").replace("{0}", deleteNotice.title) }} {{ deleteNotice.message }}
+      <button type="button" class="btn-close ms-2" :aria-label="t('common.close')" @click="deleteNotice = null"></button>
+    </div>
     <!--begin::일정 본문 + aside 컨테이너 (저널 레이아웃과 동일 구성)-->
     <div class="d-flex align-items-start gap-6">
       <div class="flex-grow-1 min-w-0">
@@ -51,9 +55,9 @@
                 :placeholder="t('schedule.search.placeholder')"
                 maxlength="200"
                 style="min-width: 140px;"
-                @keyup.enter="reloadActiveView"
+                @keyup.enter="submitSearch"
               />
-              <button type="button" class="btn btn-sm btn-icon btn-light" :title="t('common.search')" @click="reloadActiveView">
+              <button type="button" class="btn btn-sm btn-icon btn-light" :title="t('common.search')" @click="submitSearch">
                 <i class="bi bi-search fs-7"></i>
               </button>
             </div>
@@ -329,6 +333,10 @@
             <button type="button" class="btn-close" @click="closeDetail"></button>
           </div>
           <div class="modal-body">
+            <div v-if="deleteNotice && detail" class="alert alert-warning schedule-delete-notice py-2" role="status">
+              {{ t("schedule.delete.previous.failure").replace("{0}", deleteNotice.title) }} {{ deleteNotice.message }}
+              <button type="button" class="btn-close ms-2" :aria-label="t('common.close')" @click="deleteNotice = null"></button>
+            </div>
             <template v-if="detail">
               <div class="schedule-detail-row">
                 <span class="schedule-detail-row__label"><i class="bi bi-justify-left"></i> {{ t('common.title') }}</span>
@@ -367,12 +375,13 @@
   </div>
 </template>
 
-<script setup lang="ts">
+<script setup lang="ts">import { useScheduleEditor } from "@/features/calendar/composables/useScheduleEditor";
+
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import { swalConfirm, swalAlert } from "@/shared/utils/swal";
 import { bindSingleDatePicker, destroySingleDatePicker } from "@/shared/utils/flatpickrSingleDate";
 import type { Instance as FlatpickrInstance } from "flatpickr/dist/types/instance";
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import FullCalendar from "@fullcalendar/vue3";
 import dayGridPlugin from "@fullcalendar/daygrid";
@@ -391,7 +400,6 @@ import {
   queryRangeFromVisible,
   type ScheduleDetail,
   type ScheduleFilter,
-  type ScheduleForm,
   type ScheduleListRow,
   type ScheduleQueryRange,
 } from "@/features/calendar/stores/schedule";
@@ -409,12 +417,24 @@ const bgnDtInputRef = ref<HTMLInputElement | null>(null);
 const endDtInputRef = ref<HTMLInputElement | null>(null);
 const anchorDtInputRef = ref<HTMLInputElement | null>(null);
 let registModal: Modal | null = null;
+let registOpen = false;
+let registOpenIntent = 0;
 let detailModal: Modal | null = null;
+let detailIntent = 0;
+let displayedDetailIntent = 0;
+let detailOpen = false;
+let disposed = false;
 let bgnDtFp: FlatpickrInstance | null = null;
 let endDtFp: FlatpickrInstance | null = null;
 let anchorDtFp: FlatpickrInstance | null = null;
 
 const today = new Date();
+const { submitting, isPrivateRegist, showEndDate, registForm, filteredCodeOptions, isVacationRegist, resetRegistForm, invalidateRegistForm, addParticipant, removeParticipant, onScheduleCodeChange, submitRegist } = useScheduleEditor({
+  initialDate: formatDate(today),
+  syncEndDate: (value) => { endDtFp?.setDate(value, false); },
+  closeRegist,
+  reloadActiveView,
+});
 const queryRange = ref<ScheduleQueryRange>(queryRangeForMonth(today));
 const anchorDateText = ref(formatDate(today));
 /**
@@ -425,22 +445,9 @@ const anchorDateText = ref(formatDate(today));
  */
 const listAllMonths = ref(false);
 const searchKeyword = ref("");
-const submitting = ref(false);
-const isPrivateRegist = ref(false);
-const showEndDate = ref(true);
 const detail = ref<ScheduleDetail | null>(null);
+const deleteNotice = ref<{ title: string; message: string } | null>(null);
 const viewMode = ref<"calendar" | "list">("calendar");
-
-const registForm = reactive<ScheduleForm>({
-  scheduleCd: "",
-  vcatnCd: "",
-  title: "",
-  content: "",
-  bgnDt: formatDate(today),
-  endDt: formatDate(today),
-  privateYn: "N",
-  prtcpntList: [],
-});
 
 const filterItems = computed<Array<{ key: keyof ScheduleFilter; label: string }>>(() => [
   { key: "myPaprChk", label: t("schedule.filter.my-only") },
@@ -450,12 +457,6 @@ const filterItems = computed<Array<{ key: keyof ScheduleFilter; label: string }>
   { key: "tlcmmtChk", label: t("schedule.filter.remote") },
   { key: "prvtChk", label: t("schedule.private") },
 ]);
-
-const filteredCodeOptions = computed(() => {
-  const excluded = ["HOLYDAY", "CEREMONY", "TLCMMT"];
-  if (!isPrivateRegist.value) return scheduleStore.codeOptions;
-  return scheduleStore.codeOptions.filter((item) => !excluded.includes(item.code));
-});
 
 const detailTitle = computed(() => {
   if (!detail.value) return "";
@@ -467,7 +468,6 @@ const detailTitle = computed(() => {
 const isDetailHolyday = computed(() => detail.value?.scheduleCd === scheduleStore.holyDayCode);
 /** 공휴일이 아니면서 서버가 현재 사용자를 작성자로 판정한 일정만 수정·삭제할 수 있다. */
 const canManageDetail = computed(() => Boolean(detail.value?.isCreatedBy) && !isDetailHolyday.value);
-const isVacationRegist = computed(() => registForm.scheduleCd === scheduleStore.bootstrap.vcatnCd);
 const isDetailVacation = computed(() => detail.value?.scheduleCd === scheduleStore.bootstrap.vcatnCd);
 const detailVacationName = computed(() => {
   const vcatnCd = detail.value?.vcatnCd;
@@ -538,58 +538,54 @@ const listQueryRange = computed<ScheduleQueryRange>(() =>
   listAllMonths.value ? queryRangeForYear(parseDate(anchorDateText.value)) : queryRange.value
 );
 
-async function reloadActiveView() {
+function submitSearch() {
+  return reloadActiveView(0);
+}
+
+async function reloadActiveView(listPage = scheduleStore.listCurrentPage) {
   if (viewMode.value === "list") {
-    await scheduleStore.fetchList(listQueryRange.value, searchKeyword.value, scheduleStore.listCurrentPage);
+    await scheduleStore.fetchList(listQueryRange.value, searchKeyword.value, listPage);
     return;
   }
   await scheduleStore.fetchEvents(queryRange.value, searchKeyword.value);
+}
+
+function fetchListWithAlert(page: number) {
+  const visit = listViewVisit;
+  return scheduleStore.fetchList(listQueryRange.value, searchKeyword.value, page, (message) => {
+    if (!disposed && viewMode.value === "list" && visit === listViewVisit) void swalAlert(message);
+  });
 }
 
 /** `전체 월` 토글(aside) → 페이지를 처음으로 되돌리고 재조회한다. */
 async function onListAllMonthsChange(value: boolean) {
   listAllMonths.value = value;
   scheduleStore.listCurrentPage = 0;
-  try {
-    await scheduleStore.fetchList(listQueryRange.value, searchKeyword.value, 0);
-  } catch (error) {
-    void swalAlert(error instanceof Error ? error.message : t("schedule.list.load.failure"));
-  }
+  await fetchListWithAlert(0);
 }
 
+let listViewVisit = 0;
+
 async function switchToCalendarView() {
+  if (viewMode.value === "list") ++listViewVisit;
   viewMode.value = "calendar";
-  if (scheduleStore.events.length === 0) {
-    await scheduleStore.fetchEvents(queryRange.value, searchKeyword.value);
-  }
+  await scheduleStore.fetchEvents(queryRange.value, searchKeyword.value, true);
 }
 
 async function switchToListView() {
   viewMode.value = "list";
   scheduleStore.listCurrentPage = 0;
-  try {
-    await scheduleStore.fetchList(listQueryRange.value, searchKeyword.value, 0);
-  } catch (error) {
-    void swalAlert(error instanceof Error ? error.message : t("schedule.list.load.failure"));
-  }
+  await fetchListWithAlert(0);
 }
 
 async function goListPage(page: number) {
-  try {
-    await scheduleStore.fetchList(listQueryRange.value, searchKeyword.value, page);
-  } catch (error) {
-    void swalAlert(error instanceof Error ? error.message : t("schedule.list.load.failure"));
-  }
+  await fetchListWithAlert(page);
 }
 
 async function onListPageSizeChange(event: Event) {
   const size = Number((event.target as HTMLSelectElement).value);
   await scheduleStore.changeListPageSize(size);
-  try {
-    await scheduleStore.fetchList(listQueryRange.value, searchKeyword.value, 0);
-  } catch (error) {
-    void swalAlert(error instanceof Error ? error.message : t("schedule.list.load.failure"));
-  }
+  await fetchListWithAlert(0);
 }
 
 async function onDatesSet(arg: DatesSetArg) {
@@ -639,41 +635,30 @@ function toggleFilter(key: keyof ScheduleFilter, event: Event) {
   void reloadActiveView();
 }
 
-async function openListRow(row: ScheduleListRow) {
-  if (row.scheduleCd === scheduleStore.bootstrap.brthdyCd) return;
-  if (!await assertAuthenticatedBeforeModal()) return;
-  try {
-    detail.value = await scheduleStore.fetchDetail(row.id);
-    detailModal?.show();
-  } catch (error) {
-    void swalAlert(error instanceof Error ? error.message : t("schedule.detail.load.failure"));
-  }
+function openListRow(row: ScheduleListRow) {
+  return openScheduleDetail(row.id, row.scheduleCd);
 }
 
-async function onEventClick(arg: EventClickArg) {
-  const scheduleCd = arg.event.groupId || "";
+function onEventClick(arg: EventClickArg) {
+  return openScheduleDetail(arg.event.id, arg.event.groupId || "");
+}
+
+/** 목록·달력에서 마지막으로 누른 일정만 인증, 상세 표시, 오류 알림을 이어간다. */
+async function openScheduleDetail(id: number | string, scheduleCd: string) {
   if (scheduleCd === scheduleStore.bootstrap.brthdyCd) return;
-  if (!await assertAuthenticatedBeforeModal()) return;
+  const intent = ++detailIntent;
+  if (!await assertAuthenticatedBeforeModal() || intent !== detailIntent) return;
   try {
-    detail.value = await scheduleStore.fetchDetail(arg.event.id);
+    const result = await scheduleStore.fetchDetail(id);
+    if (intent !== detailIntent) return;
+    displayedDetailIntent = intent;
+    detail.value = result;
+    detailOpen = true;
     detailModal?.show();
   } catch (error) {
+    if (intent !== detailIntent) return;
     void swalAlert(error instanceof Error ? error.message : t("schedule.detail.load.failure"));
   }
-}
-
-function resetRegistForm(isPrivate: boolean, source?: ScheduleDetail) {
-  isPrivateRegist.value = isPrivate;
-  registForm.id = source?.id;
-  registForm.scheduleCd = source?.scheduleCd ?? "";
-  registForm.vcatnCd = source?.vcatnCd ?? "";
-  registForm.title = source?.title ?? "";
-  registForm.content = source?.content ?? "";
-  registForm.bgnDt = source?.bgnDt ?? formatDate(today);
-  registForm.endDt = source?.endDt ?? source?.bgnDt ?? formatDate(today);
-  registForm.privateYn = isPrivate ? "Y" : source?.privateYn ?? "N";
-  registForm.prtcpntList = [...(source?.prtcpntList ?? [])];
-  showEndDate.value = registForm.scheduleCd !== scheduleStore.holyDayCode;
 }
 
 /** 레거시 _initDatepickers(cF.datepicker.singleDatePicker #bgnDt/#endDt) 동등 — 모달 열 때마다 재초기화한다. */
@@ -700,93 +685,110 @@ function destroyRegistDatePickers(): void {
   endDtFp = null;
 }
 
-async function openRegist(isPrivate: boolean) {
-  if (!await assertAuthenticatedBeforeModal()) return;
-  resetRegistForm(isPrivate);
+/** 등록·수정 폼 열기에서 마지막 인증과 날짜 입력 연결만 반영한다. */
+async function authenticateRegistOpen(intent: number): Promise<boolean> {
+  try {
+    return await assertAuthenticatedBeforeModal() && !disposed && intent === registOpenIntent;
+  } catch (error) {
+    if (!disposed && intent === registOpenIntent) throw error;
+    return false;
+  }
+}
+
+async function showRegist(intent: number, isPrivate: boolean, target?: ScheduleDetail) {
+  if (disposed || intent !== registOpenIntent) return;
+  resetRegistForm(isPrivate, target);
+  registOpen = true;
   registModal?.show();
   await nextTick();
-  attachRegistDatePickers();
+  if (registOpen && !disposed && intent === registOpenIntent) attachRegistDatePickers();
+}
+
+async function openRegist(isPrivate: boolean) {
+  const intent = ++registOpenIntent;
+  if (!await authenticateRegistOpen(intent)) return;
+  await showRegist(intent, isPrivate);
+}
+
+function dismissRegist() {
+  registOpenIntent += 1;
+  registOpen = false;
+  invalidateRegistForm();
+  destroyRegistDatePickers();
 }
 
 function closeRegist() {
-  destroyRegistDatePickers();
+  dismissRegist();
   registModal?.hide();
 }
 
+function onRegistHide() {
+  if (registOpen) dismissRegist();
+}
+
+function onRegistShown() {
+  if (!registOpen) registModal?.hide();
+}
+
+function onRegistHidden() {
+  if (registOpen) registModal?.show();
+}
+
+function invalidateDetail() {
+  detailOpen = false;
+  ++detailIntent;
+  detail.value = null;
+}
+
 function closeDetail() {
+  invalidateDetail();
   detailModal?.hide();
 }
 
-function addParticipant() {
-  registForm.prtcpntList.push({ username: "" });
+// Escape·뒤 배경은 Bootstrap에서 닫기 시작 이벤트를 보낸다. 과거 hidden은 새 선택을 취소하지 않는다.
+function onDetailHide() {
+  if (detailOpen) invalidateDetail();
 }
 
-function removeParticipant(index: number) {
-  registForm.prtcpntList.splice(index, 1);
+function onDetailShown() {
+  if (!detailOpen) detailModal?.hide();
 }
 
-function onScheduleCodeChange() {
-  showEndDate.value = registForm.scheduleCd !== scheduleStore.holyDayCode;
-  if (!isVacationRegist.value) registForm.vcatnCd = "";
-  if (!showEndDate.value) {
-    registForm.endDt = registForm.bgnDt;
-    // 종료일을 프로그램으로 덮어쓴 경우 flatpickr 표시값도 동기화한다 (재표시 시 불일치 방지).
-    endDtFp?.setDate(registForm.endDt ?? "", false);
-  }
+function onDetailHidden() {
+  if (detailOpen) detailModal?.show();
 }
 
-async function submitRegist() {
-  if (!registForm.scheduleCd || !registForm.title || !registForm.bgnDt) {
-    void swalAlert(t("schedule.validate.required"));
-    return;
-  }
-  if (isVacationRegist.value && !registForm.vcatnCd) {
-    void swalAlert(t("schedule.validate.vacation-type"));
-    return;
-  }
-  if (showEndDate.value && registForm.endDt && registForm.endDt < registForm.bgnDt) {
-    void swalAlert(t("schedule.validate.date-range"));
-    return;
-  }
-  if (!await swalConfirm(registForm.id ? t("schedule.confirm.edit") : t("schedule.confirm.register"))) return;
-
-  submitting.value = true;
-  try {
-    const message = await scheduleStore.saveSchedule({
-      ...registForm,
-      endDt: showEndDate.value ? registForm.endDt : registForm.bgnDt,
-      prtcpntList: registForm.prtcpntList.filter((item) => item.username),
-    });
-    closeRegist();
-    await swalAlert(message);
-    await reloadActiveView();
-  } catch (error) {
-    void swalAlert(error instanceof Error ? error.message : t("schedule.save.failure"));
-  } finally {
-    submitting.value = false;
-  }
+function canActOnDetail(intent: number) {
+  return detailOpen && intent === detailIntent && intent === displayedDetailIntent && canManageDetail.value;
 }
 
 async function modifyDetail() {
-  if (!detail.value || !canManageDetail.value) return;
-  if (!await assertAuthenticatedBeforeModal()) return;
+  const target = detail.value;
+  const intent = detailIntent;
+  if (!target || !canActOnDetail(intent)) return;
+  const editIntent = ++registOpenIntent;
+  if (!await authenticateRegistOpen(editIntent) || editIntent !== registOpenIntent || !canActOnDetail(intent)) return;
   closeDetail();
-  resetRegistForm(detail.value.privateYn === "Y", detail.value);
-  registModal?.show();
-  await nextTick();
-  attachRegistDatePickers();
+  await showRegist(editIntent, target.privateYn === "Y", target);
 }
 
 async function deleteDetail() {
-  if (!detail.value?.id || !canManageDetail.value) return;
-  if (!await swalConfirm(t("schedule.delete.confirm"))) return;
+  const id = detail.value?.id;
+  const intent = detailIntent;
+  if (!id || !canActOnDetail(intent)) return;
+  const title = detailTitle.value;
+  if (!await swalConfirm(t("schedule.delete.confirm"), { action: "delete" }) || !canActOnDetail(intent)) return;
   try {
-    const message = await scheduleStore.deleteSchedule(detail.value.id);
-    closeDetail();
+    const message = await scheduleStore.deleteSchedule(id);
+    if (disposed) return;
+    if (intent === detailIntent) closeDetail();
     await swalAlert(message);
-    await reloadActiveView();
+    if (!disposed) await reloadActiveView();
   } catch (error) {
-    void swalAlert(error instanceof Error ? error.message : t("schedule.delete.failure"));
+    if (disposed) return;
+    const message = error instanceof Error ? error.message : t("schedule.delete.failure");
+    if (intent === detailIntent) void swalAlert(message);
+    else deleteNotice.value = { title, message };
   }
 }
 
@@ -810,13 +812,25 @@ watch(anchorDateText, (next) => {
 });
 
 onMounted(async () => {
-  if (registModalEl.value) registModal = new Modal(registModalEl.value);
-  if (detailModalEl.value) detailModal = new Modal(detailModalEl.value);
+  if (registModalEl.value) {
+    registModal = new Modal(registModalEl.value);
+    registModalEl.value.addEventListener("hide.bs.modal", onRegistHide);
+    registModalEl.value.addEventListener("shown.bs.modal", onRegistShown);
+    registModalEl.value.addEventListener("hidden.bs.modal", onRegistHidden);
+  }
+  if (detailModalEl.value) {
+    detailModal = new Modal(detailModalEl.value);
+    detailModalEl.value.addEventListener("hide.bs.modal", onDetailHide);
+    detailModalEl.value.addEventListener("shown.bs.modal", onDetailShown);
+    detailModalEl.value.addEventListener("hidden.bs.modal", onDetailHidden);
+  }
   attachAnchorDatePicker();
-  await scheduleStore.fetchBootstrap();
+  const initialIntent = registOpenIntent;
   const registQuery = route.query.regist;
-  if (registQuery === "1" || registQuery === "private") {
-    await openRegist(registQuery === "private");
+  await scheduleStore.fetchBootstrap();
+  if (!disposed && route.query.regist === registQuery && (registQuery === "1" || registQuery === "private")) {
+    if (initialIntent === registOpenIntent) await openRegist(registQuery === "private");
+    if (disposed || route.query.regist !== registQuery) return;
     const nextQuery = { ...route.query };
     delete nextQuery.regist;
     void router.replace({ query: nextQuery });
@@ -824,6 +838,15 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  disposed = true;
+  dismissRegist();
+  registModalEl.value?.removeEventListener("hide.bs.modal", onRegistHide);
+  registModalEl.value?.removeEventListener("shown.bs.modal", onRegistShown);
+  registModalEl.value?.removeEventListener("hidden.bs.modal", onRegistHidden);
+  invalidateDetail();
+  detailModalEl.value?.removeEventListener("hide.bs.modal", onDetailHide);
+  detailModalEl.value?.removeEventListener("shown.bs.modal", onDetailShown);
+  detailModalEl.value?.removeEventListener("hidden.bs.modal", onDetailHidden);
   destroySingleDatePicker(anchorDtFp);
   anchorDtFp = null;
   destroyRegistDatePickers();

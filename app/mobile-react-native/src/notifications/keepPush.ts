@@ -3,7 +3,7 @@ import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import * as Crypto from "expo-crypto";
-import { registerKeepReminderDevice, unregisterKeepReminderDevice } from "../api/dreamDiaryApi";
+import { registerKeepReminderDevice, unregisterKeepReminderDevice } from "../api/keepReminderApi";
 import { KeepPushError, KeepPushRegistration, type KeepNativeToken } from "./keepPushRegistration";
 
 export const KEEP_REMINDER_CHANNEL_ID = "keep-reminder";
@@ -64,6 +64,18 @@ export const keepPushRegistration = new KeepPushRegistration({
     if (Platform.OS === "android") await Notifications.setNotificationChannelAsync(KEEP_REMINDER_CHANNEL_ID, {
       name: "Keep 리마인드", importance: Notifications.AndroidImportance.DEFAULT
     });
+  },
+  readDisplaySetting: async () => {
+    if (Platform.OS !== "android") return "not-applicable";
+    try {
+      const channel = await Notifications.getNotificationChannelAsync(KEEP_REMINDER_CHANNEL_ID);
+      if (!channel) return "unverified";
+      const { NONE, MIN, MAX } = Notifications.AndroidImportance;
+      if (channel.importance === NONE) return "blocked";
+      return channel.importance >= MIN && channel.importance <= MAX ? "enabled" : "unverified";
+    } catch {
+      return "unverified";
+    }
   },
   permission: async () => {
     const current = await Notifications.getPermissionsAsync();

@@ -82,7 +82,9 @@ feature/
 | RAG build/merge/topK/minScore | `ai/rag/*` |
 | `buildSystemPromptWithRag`, intent prompt, `responseGuardPrompt` | `ai/prompt` (`SystemPromptBuilder`·`IntentPromptResolver`) |
 | PersonFocus·SNAPSHOT·tag merge | `ai/person/*` |
-| Path C hybrid·rule-primary·retry prompt | `ai/person/PersonSynthesisHybridService` |
+| Path C LLM·가드·재시도·결과 선택 | `ai/person/PersonSynthesisHybridService` |
+| person 시스템·스냅샷·재시도 프롬프트 | `ai/person/PersonSynthesisPromptBuilder` |
+| person 규칙 응답·공유 해석 및 표시 문구 | `ai/person/PersonSynthesisResponseBuilder` |
 | language/person guard 구현 | `ai/guard/ResponseGuardService` |
 | OllamaClient·Properties·HealthDto | `ai/client|config|model` |
 

@@ -2,6 +2,7 @@ package io.nicheblog.dreamdiary.feature.attachable.lifecycle.service;
 
 import io.nicheblog.dreamdiary.auth.security.exception.NotAuthorizedException;
 import io.nicheblog.dreamdiary.feature.attachable._shared.type.ContentType;
+import io.nicheblog.dreamdiary.feature.attachable._shared.model.AttachableCacheContext;
 import io.nicheblog.dreamdiary.feature.attachable.lifecycle.LifecycleKey;
 import io.nicheblog.dreamdiary.feature.attachable.lifecycle.entity.LifecycleEntity;
 import io.nicheblog.dreamdiary.feature.attachable.lifecycle.model.LifecycleSetDto;
@@ -38,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -168,6 +170,33 @@ class LifecycleServiceTest {
 
         assertTrue(result.getRslt());
         verify(stateRepository, never()).save(any());
+    }
+
+    /** Reflection 완료는 재진입 후에도 접히도록 저장된 펼침 고정을 해제한다. */
+    @Test
+    void resolvingReflectionRemovesExpandedPreference() throws Exception {
+        final StateEntity expanded = StateEntity.builder().stateKey("EXPANDED").build();
+        when(stateRepository.findByRefIdAndRefContentTypeAndStateKey(
+                FIXTURE_CONTENT_ID, ContentType.JOURNAL_REFLECTION.key, "EXPANDED"))
+                .thenReturn(expanded);
+
+        final ServiceResponse result = service.set(LifecycleSetDto.builder()
+                .id(FIXTURE_CONTENT_ID).contentType(ContentType.JOURNAL_REFLECTION)
+                .lifecycleKey(LifecycleKey.RESOLVED).build());
+
+        assertTrue(result.getRslt());
+        verify(stateRepository).delete(expanded);
+        verify(stateRepository).save(argThat(state -> "COLLAPSED".equals(state.getStateKey())));
+    }
+
+    /** 완료 캐시는 접힘 ON·펼침 고정 OFF를 함께 반영한다. */
+    @Test
+    void resolvingReflectionClearsExpandedCache() throws Exception {
+        service.set(LifecycleSetDto.builder().id(FIXTURE_CONTENT_ID).contentType(ContentType.JOURNAL_REFLECTION)
+                .lifecycleKey(LifecycleKey.RESOLVED)
+                .cacheContext(AttachableCacheContext.builder().yy(2026).mnth(1).build()).build());
+        verify(stateService).doCache(argThat(toggle -> toggle.getStateKey() == StateKey.COLLAPSED), eq(true));
+        verify(stateService).doCache(argThat(toggle -> toggle.getStateKey() == StateKey.EXPANDED), eq(false));
     }
 
     /** 동일한 RESOLVED 요청은 부모 후처리를 반복하지 않고 Reflection 완료 연쇄만 다시 검사한다. */

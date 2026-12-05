@@ -14,7 +14,7 @@
 **Vue 데이터 바인딩**:
 - 태그 목록 렌더: `store.tagCloud.{dayTagList,diaryTagList,dreamTagList}`
 - 단일 태그 숨김: 각 행별 로컬 ref (`hideDaySingles`, `hideDiarySingles`, `hideDreamSingles`)
-- 전체 태그 목록: `attachableStore.openTagList({ yy, mnth, weekStartDt })`
+- 전체 태그 목록: `tagListStore.openTagList({ yy, mnth, weekStartDt })`
 - 태그 클릭 → 일자 필터 모달: `journalModalStore.openDayFilterModal({ type: "tag", id: tag.id, name: tag.name, ctgr: tag.ctgr })`
 
 **상태 / API**:
@@ -111,16 +111,18 @@ function toggleSort() {
 
 ### 20. `JournalAsideYyMnthSection` (어사이드 연월·주간·핀포인트)
 
-**현재 Vue 동등**: ✓ 구현완료 — 연도 select + 월 그리드/TODAY + 주간 네비게이터 + Pinpoint (`JournalAside.vue`)
+**현재 Vue 동등**: ✓ 구현완료 — 연도 select + 월간 날짜 달력·월 제목 드롭다운 + CAL/META 월 그리드 + TODAY·주간 네비게이터·Pinpoint (`JournalAside.vue`)
 
 **3개 sub-block 요약**:
 
 **Sub-block 1 — 연도 select + 월 그리드 + 이전/다음 화살표**:
-- 연도: `<select class="form-select form-select-sm">` — `:value="store.yy"` / `onYyChange` — 2010년~현재 역순 목록
-- 월: 1~12 버튼 그리드 — `store.gotoYyMnth(store.yy, m)` 호출.
-- 이전 월 화살표: `<i class="bi bi-caret-left fs-2">` — `store.navigateMonth(-1)` 호출
-- 다음 월 화살표: `<i class="bi bi-caret-right fs-2">` — `store.navigateMonth(1)` 호출
-- TODAY 버튼: `btn btn-sm btn-outline btn-light-info blink-slow` — `store.gotoToday()` 호출
+- 연도: `<select class="form-select form-select-sm">` — `:value="asideStore.calendarYy"` / `onYyChange` — 2010년~현재 역순 목록
+- 월간 LIST: 월 제목 버튼은 같은 상단 위치에서 Bootstrap 드롭다운을 연다. 메뉴의 1~12월은 3열 그리드이며 선택 시 `gotoYyMnth(asideStore.calendarYy, m)`를 호출한다. 메뉴는 절대 위치로 표시해 열고 닫아도 주변 좌표를 유지한다. 외부 클릭·Escape·선택으로 닫으며 제거 시 Dropdown 인스턴스를 정리한다.
+- 월간 LIST의 본문은 `JournalAsideMiniCalendar`다. 날짜 클릭은 월간 선택일을 강조하고 현재 일자 카드로 스크롤하며 URL·필터·월간 목록을 재조회하지 않는다. 조회 중 날짜 버튼은 `disabled`이고, 목록에 없는 일자는 안내한다. 날짜 헤더는 현재 sticky 툴바 높이·상단 offset을 반영해 보이도록 스크롤한다.
+- CAL/META: 기존 1~12월 버튼 그리드 — `gotoYyMnth(asideStore.calendarYy, m)` 호출.
+- 이전 월 화살표: `<i class="bi bi-caret-left fs-2">` — `navigateMonth(-1)` 호출
+- 다음 월 화살표: `<i class="bi bi-caret-right fs-2">` — `navigateMonth(1)` 호출
+- TODAY 버튼: `btn btn-sm btn-outline btn-light-info blink-slow` — `gotoToday()` 호출
 
 **Sub-block 2 — Week 네비게이터** ✓ 구현:
 ```typescript
@@ -253,7 +255,7 @@ HTML 요소:
 
 카드 제목과 Keep 등록 버튼 문구는 현재 locale의 클라이언트 카탈로그를 사용한다. 목록과 등록은 저널 년월에 종속되지 않는다.
 
-**라이프사이클 참여 (✓)**: `PROSPECTIVE_KEEP` 는 `AttachableContentLifecyclePolicy` 에 참여한다. `ProspectiveKeepService`가 부착 테이블의 현재값을 `ProspectiveKeepDto.lifecycle`에 채우며 행 부재는 `OPEN`으로 본다. 목록과 상세(`GET /api/prospective/keep/{id}`, 2026-10-06부터) 모두 같은 방식으로 채운다(상세는 본문 캐시와 별도로 매 조회 부착). 웹 수정 모달 진입은 이 값을 쓰지 않는다. 목록은 **활성 집합(OPEN·PENDING)** 이고 종결 상태는 제외한다. `sortOrder`는 사용자 전역 순번이다. 카드는 체크박스로 `RESOLVED`, 메뉴로 `PENDING`·`OPEN` 전이와 하드 삭제를 제공한다. 전이·삭제 성공 시 `fetchKeeps()`로 다시 조회한다.
+**라이프사이클 참여 (✓)**: `PROSPECTIVE_KEEP` 는 `AttachableContentLifecyclePolicy` 에 참여한다. `ProspectiveKeepService`가 부착 테이블의 현재값을 `ProspectiveKeepDto.lifecycle`에 채우며 행 부재는 `OPEN`으로 본다. 목록과 상세(`GET /api/prospective/keep/{id}`, 2026-10-06부터) 모두 같은 방식으로 채운다(상세는 본문 캐시와 별도로 매 조회 부착). 웹 수정 모달 진입은 이 값을 쓰지 않는다. 목록은 **활성 집합(OPEN·PENDING)** 이고 종결 상태는 제외한다. `sortOrder`는 사용자 전역 순번이다. 카드는 체크박스로 `RESOLVED`, 메뉴로 `PENDING`·`OPEN` 전이와 하드 삭제를 제공한다. 전이·삭제 성공 시 `fetchKeeps()`로 다시 조회한다. 가장 최근에 시작한 조회만 목록과 실패 상태를 갱신한다.
 
 **API**:
 | 작업 | 엔드포인트 | 응답 |
@@ -305,7 +307,7 @@ interface KeepRow {
 | 고급 필터 | `asideStore.toggle()` — 사이드 필터 패널 표시/숨김 |
 | 우측 끝 aside 열기 | aside 숨김 시 `asideStore.show()` — 사이드 필터 패널 표시 |
 | 일정 등록 / 개인 일정 | 저널 날짜·엔트리 맥락을 전달하지 않는 교차 도메인 액션이므로 저널 툴바에서는 미제공. 일정 화면에서만 제공 |
-| 태그 카테고리 동기화 | `syncCategoryMaps()` (`journalCategoryMaps`) — 4종 categoryMap 서버 재조회. 앱 세션의 URL별 최초 조회는 진행 중 Promise를 공유해 동시 호출을 HTTP 1회로 합치며, 초기화·동기화·저장 응답 적용 전에 시작된 구 응답은 URL별 버전 검증으로 폐기한다. |
+| 태그 카테고리 동기화 | `syncCategoryMaps()` (`journalCategoryMaps`) — 4종 categoryMap 서버 재조회. 성공한 맵만 교체하며, 실패한 맵은 마지막 정상값을 유지하고 부분·전체 실패를 각각 표시한다. 앱 세션의 URL별 최초 조회는 진행 중 Promise를 공유해 동시 호출을 HTTP 1회로 합치며, 초기화·동기화·저장 응답 적용 전에 시작된 구 응답은 URL별 버전 검증으로 폐기한다. |
 
 **추가 구현 (2026-05-19, 현재 계약)**: 우측 영역에 일기·꿈 키워드 검색 input + 돋보기 버튼 추가. 툴바는 `localDiaryKw` / `localDreamKw` 로컬 ref를 사용해 새 탭 전체검색을 실행하며, `JournalAside`의 `store.diaryKeyword` / `store.dreamKeyword` 현재 목록 필터와 상태를 공유하지 않는다.
 
@@ -379,7 +381,7 @@ interface KeepRow {
 
 **Vue**: `JournalEntryViewModal.vue` → `journal_entry_view_modal`
 
-채팅 RAG 출처 딥링크용 읽기 전용 모달이다. `GET /api/journal/entry/{id}`로 조회한 `markdownContent`를 목록과 동일한 `journal-content` HTML로 표시하고, 날짜·제목·태그·꿈꾼(해당 시)만 보여 준다. 저장 폼은 없다. footer 는 왼쪽에 「해당 글로 이동」(`goToEntry` — `router.push({ name: "journal-daily-tab", query: { stdrdDt } })` 로 엔트리 일자의 일간 뷰로 이동 후 모달 닫기; `stdrdDt` 없으면 비활성)을, 오른쪽에 편집·닫기를 둔다(`justify-content-between`). footer 편집은 `openEntryModifyFromView`로 전환하며 `JOURNAL_REFLECTION`이면 `JournalReflectionRegistModal`, 그 외는 `JournalEntryRegistModal`을 연다. 비팝업 라우트에서는 `App.vue`가 전역 마운트한다.
+채팅 RAG 출처와 관련글의 읽기 전용 모달이다. 새로 선택한 원문만 본문·로딩·오류와 푸터에 반영하며, 닫은 요청의 늦은 결과는 폐기한다. `GET /api/journal/entry/{id}`로 조회한 `markdownContent`를 목록과 동일한 `journal-content` HTML로 표시하고, 날짜·제목·태그·꿈꾼(해당 시)만 보여 준다. 저장 폼은 없다. footer 는 왼쪽에 「해당 글로 이동」(`goToEntry` — `router.push({ name: "journal-daily-tab", query: { stdrdDt } })` 로 엔트리 일자의 일간 뷰로 이동 후 모달 닫기; `stdrdDt` 없으면 비활성)을, 오른쪽에 편집·닫기를 둔다(`justify-content-between`). footer 편집은 `openEntryModifyFromView`로 전환하며 `JOURNAL_REFLECTION`이면 `JournalReflectionRegistModal`, 그 외는 `JournalEntryRegistModal`을 연다. 비팝업 라우트에서는 `App.vue`가 전역 마운트한다.
 
 ### 22-4c. `JournalEntryViewPage` 저장 항목 읽기 전용 새 창
 
@@ -423,6 +425,8 @@ interface KeepRow {
 
 **데이터·동작**: `useJournalModalStore` reflection 등록 모델의 제목·본문을 편집한다. 제목은 선택값이다. Reflection 은 대상 필수(About-A)라 모달은 제목·본문과 수정 시 순번(#)을 두고 태그·챕터 선택 UI 는 없다. 등록 시 서버가 같은 대상 아래 맨 뒤 `sortOrder`를 부여하고, 수정 시 # 변경은 형제 1..N을 재배치한다. 대상(`refId`/`refContentType`)은 「해석 등록」 진입 시 payload 로 정해진다. 영속 `content_type`은 `JOURNAL_REFLECTION`이고 `ref_content_type`은 대상 타입이다. 일기 태그클라우드·결산 DIARY 집계·챕터 접힘 태그 요약과 검색 태그·state 스코프는 `JOURNAL_DIARY` 단일 축을 사용한다. Reflection 본문 키워드는 대상 일기를 매칭시킨다(원문·해석 한 몸 EXISTS, `REFLECTION_ONE_TYPE.md` §4). Reflection 은 별도 Aggregate(`journal_reflection`)라 전용 엔드포인트로 쓴다. 신규는 `POST /api/journal/reflections`, 수정은 `POST /api/journal/reflection/{id}`, 삭제는 `DELETE /api/journal/reflection/{id}`, 수정 로드는 `GET /api/journal/reflection/{id}` 로 처리한다(multipart form data). 서버 쓰기는 `JournalReflectionService`가 담당하며 대상 필수(About-A: `refId`/`refContentType`)를 검증한다. 저장 성공 시 응답의 `targetReflectionList`와 `targetLifecycleKey`로 대상 엔트리의 Reflection 목록·라이프사이클을 부분 교체하고, 응답에 갱신 데이터가 없을 때 호스트를 다시 조회한다. 부분 교체는 dayList 전용이므로 스레드 상세 모달이 열려 있으면 `refreshOpenDetail`로 상세도 재조회한다.
 
+**편집 의도**: 마지막 해석 수정·등록만 폼에 반영한다. 닫거나 화면을 떠나면 대기 중인 열기를 취소한다. 저장 확인 중 다른 폼을 열면 전송하지 않으며, 먼저 전송한 저장의 응답은 원래 대상만 갱신하고 새 폼은 닫지 않는다. 저장을 보낸 뒤 폼을 닫거나 다른 폼을 열면, 이전 저장이 거절된 경우와 저장 여부를 확인하지 못한 경우를 입력을 막지 않는 안내로 구분한다. 안내에 이전 글 내용과 서버 응답 메시지를 노출하지 않으며, 현재 폼의 상세 오류 및 인증 만료 처리는 유지한다.
+
 **미리보기**: 엔트리 등록 모달과 같은 푸터 미리보기 버튼·새 창·`POST /api/journal/entries/preview` 계약을 쓴다. 콘텐츠 유형은 `JOURNAL_REFLECTION`이다.
 
 **i18n**: 모달 제목·기준 날짜 요일·필드·placeholder·안내·저장·닫기·확인·결과 fallback은 현재 locale의 클라이언트 카탈로그(`journal.reflection.*`)를 사용한다. 미리보기 라벨·툴팁·실패 문구는 엔트리 모달과 같은 `common.preview` / `journal.entry.preview.*` 키를 쓴다. API 응답에 `message`가 있으면 서버 메시지를 우선 표시한다.
@@ -453,7 +457,7 @@ interface KeepRow {
 
 **액션 결과 i18n**: 일자 삭제 확인·성공·실패와 꿈 섹션 클립보드 복사 성공·실패 fallback 및 복사 날짜 헤더의 요일은 현재 locale의 클라이언트 카탈로그를 사용한다. 삭제 API 응답에 `message`가 있으면 서버 메시지를 우선 표시하고, 성공 알림 확인 후 현재 route 기준 목록 재조회와 일자 스크롤을 유지한다.
 
-**일간 뷰 새 창 열기**: ✓ 구현 완료 — 컨텍스트 메뉴 "새 창으로 열기 (일자 뷰)" → `window.open(BASE_URL + /journal/daily-popup?stdrdDt=..., "_blank", "width=...,height=...")` 새 창 강제 (features 지정)
+**일간 뷰 새 창 열기**: ✓ 구현 완료 — 컨텍스트 메뉴 "새 창으로 열기 (일자 뷰)" → `window.open(BASE_URL + /journal/daily-popup?stdrdDt=..., "_blank", "width=...,height=...")` 새 창 강제 (features 지정). 일자 카드·메타 검색·엔트리 검색의 `window.open`이 null을 반환하면 그 날짜의 인증된 일간 팝업 경로를 현재 탭에서 여는 링크를 제공한다. 링크를 누르기 전에는 이동하지 않는다.
 
 **사용자 휴가 표시**: ✓ 구현 완료 — `JournalDayVacationIndicator.vue`가 서버 확정 `vacationDayStatus`와 `vacationReasonList`를 월간·주간·일간 카드, 일자 상세, 메타 일자 목록에 동일하게 표시한다. `FULL_DAY`는 공휴일·주말과 같은 날짜 빨강 + 휴가 배지, `AM_HALF`·`PM_HALF`는 날짜 색 유지 + 구분 배지, `UNKNOWN`은 경고 배지다. 프론트는 제목이나 사유로 휴가 상태를 추정하지 않는다.
 
@@ -480,6 +484,10 @@ interface KeepRow {
 **챕터 헤더 식별**: 헤더는 유형 라벨 + 개인 Prefix 이름에 이어 `chapter.title`이 있으면 `· {제목}`을 헤더 톤(`text-gray-700`, 헤더 `fw-bolder` 상속)으로 인라인 표시한다(접힘·펼침 무관 항상). 같은 Prefix의 챕터가 한 일자에 여러 개일 때 접힘 상태에서도 제목으로 구분하기 위함이며, Prefix가 없으면 유형·제목만 표시한다. 시스템 요약은 Prefix 대신 고정 `요약`을 표시한다. 기존 헤더 행에 붙여 세로 높이를 늘리지 않는다.
 
 **챕터 등록 모달 (`JournalChapterRegistModal.vue`)**: 제목(`title`)은 필수 항목이 아님.
+- 일반 등록·수정의 확인부터 제출이 끝날 때까지 유형·말머리·제목·순서를 편집할 수 없으며 저장 진행 상태를 표시한다. 취소하거나 저장에 실패하면 입력한 값은 그대로 두고 다시 편집할 수 있다.
+- 날짜·요일과 날짜 변경 버튼은 같은 행의 한 묶음으로 배치하며, 버튼은 요일 바로 오른쪽에 표시한다.
+- 날짜는 읽기 전용으로 표시한다. 수정 모드의 비DREAM 챕터는 「날짜 변경」 버튼으로 전용 `JournalChapterDateMoveModal.vue`를 연다. 전용 모달은 날짜 입력·달력·날짜 변경·취소만 제공하며 날짜를 즉시 저장한다. 성공 시 서버가 확정한 `stdrdDt`·`journalDayId`만 같은 부모 모델에 반영하고 제목·말머리·유형·순서는 유지한다. 부모의 이후 저장은 새 `journalDayId`를 사용한다. 날짜 변경은 부모 편집 저장과 별개로 반영되며 부모에서 닫기를 눌러도 이미 저장한 날짜는 유지된다.
+- 날짜 전용 모달은 부모 안에 마운트하고 부모 편집 영역을 inert 처리한다. 포커스·Tab 순환은 전용 모달 안에서 유지하고 닫으면 진입 버튼으로 돌린다. 달력은 전용 모달의 입력 바로 아래에 배치하며 닫을 때 해제한다. 확인·이동 처리 중에는 중복 실행·취소를 잠그고, 전용 모달이 열린 동안 부모 저장·닫기를 잠근다.
 - 제목 없이 등록 가능 — `title` 빈 값 허용.
 - `submit()` 에서 title 공백 검증 제거.
 - 일반 DIARY/NOTE는 챕터 유형별 개인 Prefix 목록에서 `prefixId` 0..1개를 선택한다. 일기 챕터는 `JOURNAL_CHAPTER_DIARY`, 노트 챕터는 `JOURNAL_CHAPTER_NOTE` 목록을 사용하며, 챕터의 attachable 정체성은 `JOURNAL_CHAPTER`로 유지한다. 유형(`model.chapterType`)에 따라 표시 목록이 달라진다(`modalStore.chapterPrefixOptionsFor(chapterType)`). 사용자가 유형 select를 바꾸면(`@change`) 이전 유형 목록의 선택은 새 유형 목록에 없으므로 `prefixId`를 초기화한다. 모달을 여는 시점(수정 폼)의 기존 선택은 보존한다.
@@ -544,13 +552,17 @@ interface KeepRow {
 
 ### 23-2a. `JournalReflectionItem` (저널 리플렉션 슬림 임베드)
 
+알림 감싸기는 목록에 원문이 없으면 같은 리플렉션의 성공한 상세에서 원문을 읽고 확인 뒤 저장한다. 정상 빈 본문·실패는 구분한다. 선택이 바뀌거나 임베드가 닫히면 이전 조회·확인을 적용하지 않는다.
+
 **Vue 구현**: `app/frontend-vue/src/features/journal/reflection/components/JournalReflectionItem.vue`
 
-**데이터·표시**: target 엔트리의 `reflectionList`(`JournalEntryDto`) 한 건을 target 엔트리 본문과 태그 사이에 슬림 임베드한다. 헤더·제목·마커 없이 본문·댓글(읽기)만 흐르게 표시해 target 엔트리와 이어지는 글처럼 붙이고, 옅은 1px 좌측선이 "이 엔트리에 매달린 해석"임을 알리는 유일한 신호다. 본문(`.journal-content`) 글자 크기는 일기 `JournalEntryItem`과 같다. 접힘/펼침은 `forceCollapsedSignal` prop(`"expand"|"collapse"|null`, string — Vue 3 Boolean casting 우회)과 자체 `localCollapsedOverride`로 제어한다. 접힘 우선순위: 로컬 토글 > signal > lifecycle(RESOLVED/PENDING) 자동 > 일자 aside 리플렉션 기본 접힘 모드 > 서버 COLLAPSED. 모드 ON이면 로컬·signal·lifecycle 자동 접힘 미해당 시 접힘으로 시작하고, 모드 OFF이면 서버 COLLAPSED만 기본 분기다. `JournalDayLayout` provide 범위에서만 모드가 적용되며 검색·스레드는 OFF 계약이다. 토글 전환 시 `localCollapsedOverride`를 null로 리셋한다. 부모 엔트리를 사용자가 직접 펼치면(`localCollapsedOverride=false`) signal=`"expand"` → lifecycle 무시, 같이 펼쳐진다. signal 변경 시 `localCollapsedOverride`를 null로 초기화. 등록 시 기본 lifecycle은 PENDING이라 접힌 채 시작한다. 신규 등록 성공 직후에는 `reflectionCreatedCollapseId`로 해당 임베드만 일회성 로컬 접힘(`localCollapsedOverride=true`)을 심어, 챕터 일회성 펼침·부모 `forceCollapsedSignal="expand"`보다 우선한다. 수정 저장에는 적용하지 않으며 서버 상태는 바꾸지 않는다. 엔트리 접힘 시 `v-if="!isCollapsed"`로 DOM에서 제거된다. 엔트리를 다시 펼치면 `JournalEntryItem`이 `reinitMetronicAfterDom()`으로 임베드 ⋯(KTMenu)를 재바인딩한다. 신규 등록 부분 갱신(`patchEntryReflections`)은 `fetchDays()` 재바인딩을 타지 않으므로, 새로 렌더된 임베드 ⋯(KTMenu)를 `patchEntryReflections` 안에서 `reinitMetronicAfterDom()`으로 직접 재바인딩한다. RESOLVED는 일기 완료와 같은 초록 배경 음영과 옅은 좌측선 색으로 신호한다(`.journal-reflection-embed[data-resolved="Y"]`). 임베드 목록은 같은 대상 아래 `sortOrder` 오름차순이며, 접힌 행은 `#n 제목 (collapsed)` 형태로 순번과 (제목이 있으면) `reflection.title` 을 같은 폰트(`text-muted fs-8 fst-italic`)로 표시해 접힌 상태에서도 어떤 해석인지 식별 가능하게 한다. 임베드는 flex `[본문 | 우측 액션]`(`align-items:flex-start`)이며, 댓글·복사·⋯ 액션을 target 엔트리 액션과 같은 오른쪽 열(min-width 80px, `.journal-reflection-embed__actions`)에 정렬한다. ⋯ 메뉴의 새 창 보기는 쓰기 가능 여부와 무관하게 `openJournalEntryViewPopup(reflection.id)`로 §22-4c 읽기 전용 popup을 열며, 수정·이력·라이프사이클·상태·삭제는 기존 쓰기 가드를 따른다. 리플렉션 자체 접힘 시에는 임베드를 `align-items:stretch`, 본문(`.journal-reflection-content`)을 `d-flex flex-column justify-content-center` 로 전환해 `(collapsed)` 를 임베드 세로 중앙에 두고, 액션은 자체 `align-items:flex-start` 로 상단에 유지한다(엔트리 접힘 제목과 동형).
+**저장 오류 연결**: `JournalReflectionRegistModal`의 등록·수정 실패는 공통 오류창에 서버 코드·실제 HTTP 상태·추적 ID와 복사 버튼을 표시한다. HTTP 200의 `rslt=false`도 Axios 응답을 전달한다. 작성 중인 제목·본문과 모달을 유지하고 저장 중 표시를 해제한다. 성공 후 부분 교체·스크롤 계약은 유지한다. [오류 코드표](../../spec/ERROR_CODES.md)를 따른다.
+
+**데이터·표시**: target 엔트리의 `reflectionList`(`JournalEntryDto`) 한 건을 target 엔트리 본문과 태그 사이에 슬림 임베드한다. 헤더·제목·마커 없이 본문·댓글(읽기)만 흐르게 표시해 target 엔트리와 이어지는 글처럼 붙이고, 옅은 1px 좌측선이 "이 엔트리에 매달린 해석"임을 알리는 유일한 신호다. 본문(`.journal-content`) 글자 크기는 일기 `JournalEntryItem`과 같다. 접힘/펼침은 `forceCollapsedSignal` prop(`"expand"|"collapse"|null`, string — Vue 3 Boolean casting 우회)과 자체 `localCollapsedOverride`로 제어한다. 접힘 우선순위: 로컬 토글 > 서버 표시 선호(COLLAPSED/EXPANDED) > signal > lifecycle(RESOLVED/PENDING) 자동 > 일자 aside 리플렉션 기본 접힘 모드. 서버 표시 선호는 새로고침·재진입 후에도 유지하고 EXPANDED는 완료 상태에서 적용하지 않는다. 모드 ON이면 더 높은 우선순위가 없을 때 접힘으로 시작하며 OFF이면 펼침으로 시작한다. `JournalDayLayout` provide 범위에서만 모드가 적용되며 검색·스레드는 OFF 계약이다. 토글 전환 시 `localCollapsedOverride`를 null로 리셋한다. 부모 엔트리를 사용자가 직접 펼치면(`localCollapsedOverride=false`) signal=`"expand"` → 서버 표시 선호가 없으면 lifecycle을 무시하고 같이 펼쳐진다. signal 변경 시 `localCollapsedOverride`를 null로 초기화. 등록 시 기본 lifecycle은 PENDING이라 접힌 채 시작한다. 신규 등록 성공 직후에는 `reflectionCreatedCollapseId`로 해당 임베드만 일회성 로컬 접힘(`localCollapsedOverride=true`)을 심어, 챕터 일회성 펼침·부모 `forceCollapsedSignal="expand"`보다 우선한다. 수정 저장에는 적용하지 않으며 서버 상태는 바꾸지 않는다. 엔트리 접힘 시 `v-if="!isCollapsed"`로 DOM에서 제거된다. 엔트리를 다시 펼치면 `JournalEntryItem`이 `reinitMetronicAfterDom()`으로 임베드 ⋯(KTMenu)를 재바인딩한다. 신규 등록 부분 갱신(`patchEntryReflections`)은 `fetchDays()` 재바인딩을 타지 않으므로, 새로 렌더된 임베드 ⋯(KTMenu)를 `patchEntryReflections` 안에서 `reinitMetronicAfterDom()`으로 직접 재바인딩한다. RESOLVED는 일기 완료와 같은 초록 배경 음영과 옅은 좌측선 색으로 신호한다(`.journal-reflection-embed[data-resolved="Y"]`). 임베드 목록은 같은 대상 아래 `sortOrder` 오름차순이며, 접힌 행은 `#n 제목 (collapsed)` 형태로 순번과 (제목이 있으면) `reflection.title` 을 같은 폰트(`text-muted fs-8 fst-italic`)로 표시해 접힌 상태에서도 어떤 해석인지 식별 가능하게 한다. 임베드는 flex `[본문 | 우측 액션]`(`align-items:flex-start`)이며, 댓글·복사·⋯ 액션을 target 엔트리 액션과 같은 오른쪽 열(min-width 80px, `.journal-reflection-embed__actions`)에 정렬한다. ⋯ 메뉴의 새 창 보기는 쓰기 가능 여부와 무관하게 `openJournalEntryViewPopup(reflection.id)`로 §22-4c 읽기 전용 popup을 열며, 수정·이력·라이프사이클·상태·삭제는 기존 쓰기 가드를 따른다. 리플렉션 자체 접힘 시에는 임베드를 `align-items:stretch`, 본문(`.journal-reflection-content`)을 `d-flex flex-column justify-content-center` 로 전환해 `(collapsed)` 를 임베드 세로 중앙에 두고, 액션은 자체 `align-items:flex-start` 로 상단에 유지한다(엔트리 접힘 제목과 동형).
 
 **상태 표현**: 루트의 `data-resolved`·`data-imprtc`·`data-refrnc`는 일기 엔트리의 `$journal-paired-states` 팔레트와 연결된다. RESOLVED=초록·중요=빨강·참조=노랑 배경 음영과 좌측선을 표시하며, 둘 이상의 상태는 각 상태선을 함께 유지한다.
 
-**액션 UI**: Reflection 은 embed 전용(1급 행 없음)이므로 모든 관리 액션은 임베드가 담당한다. 바깥은 댓글 등록·복사·⋯(Metronic)이고, ⋯ 메뉴는 수정·「전체 (( ))」·이력·라이프사이클·상태(중요/참조)·삭제를 엔트리 메뉴와 같은 구조로 제공한다. Reflection은 대칭 `related_content` 관계에 참여하지 않으므로 관련글 추가 액션을 제공하지 않는다(`REFLECTION_ONE_TYPE.md` §6). 「전체 (( ))」(`wrapEntireNoti`)는 저장 원문 `content`의 각 `<p>`/`<li>`에 Markdown `((...))`(md-text-noti) 마커를 멱등 적용하고, 변경 시에만 Reflection modify API로 저장한 뒤 `refreshJournalEntryHostForRoute`로 호스트를 갱신한다. Markdown 수평선인 하이픈 3개 이상 단독 블록은 감싸지 않으며, 기존 실행으로 생성된 `((---))` 형태는 다음 실행에서 `---`로 복구한다. 이미 전체가 감싸진 본문은 API를 호출하지 않는다. 인라인 HTML이 있는 블록은 평문으로 평탄화한 뒤 감싼다. Reflection→Reflection 중첩 등록은 제공하지 않는다(`REFLECTION_ONE_TYPE.md` §3.1). 일기·꿈·노트를 target으로 둔 Reflection에는 「스레드에 추가」를 두지 않는다(`isPrimaryContentTargetedReflection`, `REFLECTION_ONE_TYPE.md` §5). 접기(COLLAPSED)는 임베드가 본문을 항상 보이므로 메뉴에 두지 않는다. Reflection은 완결축 밖이므로 쓰기 가드는 대상 일자 `owner_id` 파생 `isOwnedBy === true`이다. `isCreatedBy`는 감사 작성자 일치다. 삭제 확인·실패 fallback은 `journal.reflection.delete.*`를 쓴다. 액션 성공 후 `refreshJournalEntryHostForRoute`로 호스트를 갱신한다.
+**액션 UI**: Reflection 은 embed 전용(1급 행 없음)이므로 모든 관리 액션은 임베드가 담당한다. 바깥은 댓글 등록·복사·⋯(Metronic)이고, ⋯ 메뉴는 수정·「전체 (( ))」·이력·라이프사이클·상태(접기/펼침 고정/중요/참조)·삭제를 엔트리 메뉴와 같은 구조로 제공한다. Reflection은 대칭 `related_content` 관계에 참여하지 않으므로 관련글 추가 액션을 제공하지 않는다(`REFLECTION_ONE_TYPE.md` §6). 「전체 (( ))」(`wrapEntireNoti`)는 저장 원문 `content`의 각 `<p>`/`<li>`에 Markdown `((...))`(md-text-noti) 마커를 멱등 적용하고, 변경 시에만 Reflection modify API로 저장한 뒤 `refreshJournalEntryHostForRoute`로 호스트를 갱신한다. Markdown 수평선인 하이픈 3개 이상 단독 블록은 감싸지 않으며, 기존 실행으로 생성된 `((---))` 형태는 다음 실행에서 `---`로 복구한다. 이미 전체가 감싸진 본문은 API를 호출하지 않는다. 인라인 HTML이 있는 블록은 평문으로 평탄화한 뒤 감싼다. Reflection→Reflection 중첩 등록은 제공하지 않는다(`REFLECTION_ONE_TYPE.md` §3.1). 일기·꿈·노트를 target으로 둔 Reflection에는 「스레드에 추가」를 두지 않는다(`isPrimaryContentTargetedReflection`, `REFLECTION_ONE_TYPE.md` §5). 접기(COLLAPSED)와 펼침 고정(EXPANDED)은 서버에 저장하며 서로 배타적이다. 작성 중·보류에서는 펼침을 고정할 수 있고 완료 상태에서는 고정 옵션이 비활성화된다. 완료 전환(원본 완료 연쇄 포함)은 서버에서 EXPANDED 해제와 COLLAPSED 저장을 함께 수행하고, 화면의 임시 펼침도 접힘으로 바꾼다. 인라인 버튼은 현재 화면에서만 접기/펼치기를 적용하므로 완료 후에도 펼쳐 읽을 수 있다. 서버 표시 선호 변경 시 로컬 임시 토글을 지워 저장 결과를 적용한다. 상태·라이프사이클 선택은 서버 응답을 기준으로 표시하며 요청 실패 시 이전 선택을 유지한다. Reflection은 완결축 밖이므로 쓰기 가드는 대상 일자 `owner_id` 파생 `isOwnedBy === true`이다. `isCreatedBy`는 감사 작성자 일치다. 삭제 확인·실패 fallback은 `journal.reflection.delete.*`를 쓴다. 액션 성공 후 `refreshJournalEntryHostForRoute`로 호스트를 갱신한다.
 
 **현재 Vue 동등**: ✓ 구현 완료
 
@@ -574,14 +586,14 @@ interface KeepRow {
 
 **검색 팝업 안 단일/다중 분기**: 위 표의 `검색`은 팝업 밖(저널 뷰·결산) 기준이며, **엔트리 검색 팝업 안**(`route.name === "journal-entry-search"`)에서는 태그 컨텍스트 메뉴가 두 검색 액션을 함께 제공한다. `검색`(단일)은 `tagIds`를 클릭한 태그 하나로 **교체**해 새 단일태그 검색을 하고, `검색에 추가`(다중)는 기존 `tagIds`에 **추가**한다(AND, 중복 무시). 두 경우 모두 `type`·`sort`·`searchKeywords` 등 다른 검색 축은 유지한다. `검색에 추가` 버튼은 검색 팝업 안에서만 노출한다(밖에서는 `검색`이 곧 새 팝업이라 무의미). 라벨 i18n 은 `common.search` / `journal.tag.search-add`.
 
-**태그 프로필·일자 필터 모달 마운트 계약**: `TagContextMenu` 의 `프로필`은 `attachableStore.openTagProfile()` 로, `JOURNAL_DAY` `검색`은 `journalModalStore.openDayFilterModal(...)` 로 **상태만** 켠다. 따라서 그 상태를 구독해 실제로 렌더하는 `TagProfileModal`·`JournalDayMetaModal` 이 **같은 화면에 함께 마운트돼 있어야** 화면이 열린다. 컨텍스트 메뉴를 마운트하는 화면은 짝 모달도 반드시 마운트한다 — `JournalDayLayout`·`JournalDayDailyLayout`은 둘 다, `JournalEntrySearchPage`는 프로필만(일자 태그 검색 없음), `JournalAnnualLayout`은 둘 다. 결산에서 프로필·일자 태그 검색이 무반응처럼 보이던 원인은 각각 짝 모달 미마운트였다.
+**태그 프로필·일자 필터 모달 마운트 계약**: `TagContextMenu` 의 `프로필`은 `tagProfileStore.openTagProfile()` 로, `JOURNAL_DAY` `검색`은 `journalModalStore.openDayFilterModal(...)` 로 **상태만** 켠다. 따라서 그 상태를 구독해 실제로 렌더하는 `TagProfileModal`·`JournalDayMetaModal` 이 **같은 화면에 함께 마운트돼 있어야** 화면이 열린다. 컨텍스트 메뉴를 마운트하는 화면은 짝 모달도 반드시 마운트한다 — `JournalDayLayout`·`JournalDayDailyLayout`은 둘 다, `JournalEntrySearchPage`는 프로필만(일자 태그 검색 없음), `JournalAnnualLayout`은 둘 다. 결산에서 프로필·일자 태그 검색이 무반응처럼 보이던 원인은 각각 짝 모달 미마운트였다.
 
 **태그 프로필 cloudSizeLock**: 모달 세그먼트 컨트롤에서 MAX 선택 시 sized 태그클라우드 크기를 `ts-9`, MIN이면 `ts-1`로 고정한다(AUTO는 빈도 산출). 저장·삭제 후 클라우드 재조회로 반영. 엔트리 본문 태그줄에는 적용하지 않는다.
 
 
 **태그 프로필 본문(상징 해석)**: 모달의 프로필 본문(`content`, `LONGTEXT`)은 태그의 자유서술 자리다. 컨텐츠타입이 `JOURNAL_DREAM`이면 라벨·플레이스홀더를 "상징 해석"으로 노출해(`attachable.tag.profile.dream-interpretation` / `.dream-interpretation-placeholder`), 이 태그 상징이 반복해서 나타날 때의 의미·변주를 기록하는 계약이다. `JOURNAL_DAY`·`JOURNAL_DIARY`는 범용 "프로필" 라벨(`attachable.tag.profile.profile`)을 유지한다. 저장 데이터·API(`POST /api/tags/{tagId}/profile`)는 컨텐츠타입과 무관하게 동일하며, 개별 꿈 Reflection(엔트리 기준면)과 태그 상징 해석(태그 기준면)은 서로 다른 축이라 같은 슬롯을 다투지 않는다.
 
-**태그 프로필 저장·삭제 후 갱신** (`useJournalTagProfileRefresh`): 공용 `TagProfileModal` 은 어느 화면을 갱신할지 알지 않고 `@success(contentType)` 만 쏜다. 저널 레이아웃들이 이 composable 로 자기 화면을 갱신한다. 월간/주간/일간 등은 성공 알림 확인 후 `refreshJournalDaysForRoute` + contentType 대응 `fetchTagCloud`(day/diary/dream). 결산 상세(`annual-detail`)는 일자 `fetchTagCloud`가 아니라 `useJournalAnnualStore.fetchTagRows(yy, activeSection)`로 태그클라우드 행을 재조회한다(SSOT: `/api/journal/annual/{yy}/tags`). 검색 팝업은 일자/클라우드 재조회 없이 `@success` → `loadEntries()`. 스레드 상세가 열려 있으면 route와 무관하게 소속 엔트리 태그 집계의 SSOT인 `JournalThreadStore.refreshOpenDetail()`을 먼저 수행하고, 이어서 검색·결산·일자 배경의 기존 갱신 경로도 수행한다.
+**태그 프로필 저장·삭제 후 갱신** (`useJournalTagProfileRefresh`): 공용 `TagProfileModal` 은 어느 화면을 갱신할지 알지 않고 실제 저장·삭제한 콘텐츠 유형으로 `@success(contentType)` 를 보낸다. 자동 닫기와 결과·오류 안내는 변경을 시작한 편집 방문에만 적용한다. 저널 레이아웃들이 이 composable 로 자기 화면을 갱신한다. 월간/주간/일간 등은 성공 알림 확인 후 `refreshJournalDaysForRoute` + contentType 대응 `fetchTagCloud`(day/diary/dream). 결산 상세(`annual-detail`)는 일자 `fetchTagCloud`가 아니라 `useJournalAnnualStore.fetchTagRows(yy, activeSection)`로 태그클라우드 행을 재조회한다(SSOT: `/api/journal/annual/{yy}/tags`). 검색 팝업은 일자/클라우드 재조회 없이 `@success` → `loadEntries()`. 스레드 상세가 열려 있으면 route와 무관하게 소속 엔트리 태그 집계의 SSOT인 `JournalThreadStore.refreshOpenDetail()`을 먼저 수행하고, 이어서 검색·결산·일자 배경의 기존 갱신 경로도 수행한다.
 
 **검색 팝업 내부 동작**: 현재 route가 `journal-entry-search`이면 `검색` 액션은 새 창을 열지 않고 같은 창에서 `router.replace({ name: "journal-entry-search", query })`를 호출한다. `JournalEntrySearchPage`가 route 변경을 watch해 목록을 즉시 갱신한다.
 
@@ -686,8 +698,9 @@ interface KeepRow {
 
 **현재 Vue 범위**:
 - `type`, `tagIds`, `tagName`, `searchKeywords`, `states` query 파싱. `states`는 꿈 유형의 `NHTMR`·`HALLUC`만 허용한다
-- `GET /api/journal/entries` 조회 — 응답 `threadList` 포함(일자 목록과 동일 enrich). 결과 카드는 `JournalEntryItem`으로 소속 스레드 칩을 표시한다
+- `GET /api/journal/entries` 조회 — 키워드는 Nori 후보 ID와 기존 DB 필터/정렬을 결합하고, 응답 `threadList`를 포함한다(일자 목록과 동일 enrich). 결과 카드는 `JournalEntryItem`으로 소속 스레드 칩을 표시한다. 초기 색인 미완료·동기화 지연·ES 장애의 503은 기존 실패 UI로 표시하고 직전 결과를 유지한다
 - 결과 목록, 태그 목록, 키워드 검색/초기화, 정렬 전환
+- 검색 목록은 `includeSearchMatches=true`로 키워드 표시 정보를 요청한다. `JournalSearchMatchSummary`가 기존 `JournalEntryItem` 위에 응답 당시 키워드별 위치 배지와 필드별 관련 구절을 표시한다. 고정 `mark`와 텍스트 바인딩으로 강조하며 구절이 없는 필드는 안내를 표시한다. 공유 엔트리 본문은 원래 HTML로 렌더하고 검색 표시 정보는 복사/TXT에 넣지 않는다. 실패 시 이전 결과의 표시 근거도 함께 유지한다.
 - 고급 필터 토글 영역에서 유형(일기/꿈) 선택, 꿈 상태(악몽/환각·현시) OR 선택과 키워드 추가. 상태만으로도 검색·TXT 내보내기가 가능하며 일기 전환 시 꿈 상태를 제거한다
 - 결과 전체 복사 split 버튼 — 주 버튼(`bi-copy`)은 `copyAll('full')`(모든 해석 포함), 주 버튼 옆 ▾ 캐럿(`bi-caret-down-fill`)이 여는 `data-kt-menu` 드롭다운은 「보류 해석 제외 복사」 `copyAll('no-pending')`와 「본문만 복사」 `copyAll('body')`를 제공한다. `appendReflectionsToCopyText`가 각 결과 엔트리 본문 뒤의 target 리플렉션을 모드별로 골라 CRLF 빈 줄로 잇는다. 버튼은 `!canCopyResults`면 비활성이고, 세 모드는 리플렉션 유무와 무관하게 항상 노출한다
 - 개별 결과 복사 버튼 — `JournalEntryItem.copyEntry()` 사용
@@ -719,11 +732,11 @@ interface KeepRow {
 
 **데이터**: `useJournalThreadStore.detailModel`의 카테고리·제목·작성자·작성일·본문·태그·`comment.list`를 읽기 전용으로 표시한다. **태그는 스레드 자체 태그가 아니라 소속 엔트리 태그의 집계다** — 스레드는 자체 태그를 소유하지 않는다(엔티티 `TagEmbed` 제거, 챕터와 동형). 백엔드 `JournalThreadService.viewDetailPage` 의 `applyEntryTagSummary` 가 소속 엔트리 태그를 tagId 로 중복 제거해 `thread.tag.list` 에 채우고(챕터 `applyChapterTagSummary` 와 동형), 상세는 그 결과를 표시한다. 소속 엔트리 목록은 `store.detailEntries`(일자별 그룹 카드, 그룹마다 일자 헤더)로 함께 표시한다. 등록/수정 모달에는 태그 입력이 없다(자체 태그 미소유).
 
-**전체 복사·다운로드 (양 표면 공통)**: 상세 모달 헤더와 독립 페이지 card-toolbar에 `store.detailModel?.id`가 있을 때 「복사」(`bi-copy`)·「다운로드」(`bi-download`) split 버튼을 둔다. 복사는 클라이언트 `journalThreadExport.copyThreadDetail`가 스레드 제목을 머리행으로, 소속 엔트리를 검색 전체 복사(copyAll)와 동일한 `날짜(요일)`·`#순번`·본문 평문 포맷으로 클립보드에 쓴다. 주 버튼 `full`은 모든 해석 포함, ▾ 메뉴의 `no-pending`은 보류 해석 제외, `body`는 본문만이며, `appendReflectionsToCopyText`가 target 리플렉션 사이에 CRLF 빈 줄 1개를 보장한다. 성공 알림은 모드별 locale 키를 사용하고 리플렉션이 없으면 공용 성공 문구로 수렴한다. 다운로드는 `downloadThreadDetail`가 `GET /api/journal/threads/{id}/export?includeReflection=`로 이동해 `thread_{id}_@yyyyMMdd.txt` 첨부를 받는다. 서버 텍스트는 `JournalThreadExportService.buildTxt`가 챕터/엔트리 내보내기와 동일한 배너·엔트리 블록 계약(`thread: 제목` + 선택 시 `prefix: 말머리` + 소속 엔트리)으로 생성하며 복사와 배너 유무만 다르다. 소유권은 서버 `getEntriesByThread`가 검증한다. 복사/다운로드 로직은 `features/journal/utils/journalThreadExport.ts` 단일 util을 두 표면이 공유하고, 표시 데이터를 바꾸지 않고 `detailModel`·`detailEntries` SSOT만 읽는다.
+**전체 복사·다운로드 (양 표면 공통)**: 상세 모달 헤더와 독립 페이지 card-toolbar에 `store.detailModel?.id`가 있을 때 「복사」(`bi-copy`)·「다운로드」(`bi-download`) split 버튼을 둔다. 복사 주 버튼과 메뉴는 `detailCopyReady`가 참일 때만 사용한다. 현재 상세의 소속 글 조회가 성공한 빈 목록은 포함하고, 최초 대기·합성 갱신 중·실패 상태는 제외한다. 다운로드는 이 제한과 별개다. 복사는 클라이언트 `journalThreadExport.copyThreadDetail`가 스레드 제목을 머리행으로, 소속 엔트리를 검색 전체 복사(copyAll)와 동일한 `날짜(요일)`·`#순번`·본문 평문 포맷으로 클립보드에 쓴다. 주 버튼 `full`은 모든 해석 포함, ▾ 메뉴의 `no-pending`은 보류 해석 제외, `body`는 본문만이며, `appendReflectionsToCopyText`가 target 리플렉션 사이에 CRLF 빈 줄 1개를 보장한다. 성공 알림은 모드별 locale 키를 사용하고 리플렉션이 없으면 공용 성공 문구로 수렴한다. 다운로드는 `downloadThreadDetail`가 `GET /api/journal/threads/{id}/export?includeReflection=`로 이동해 `thread_{id}_@yyyyMMdd.txt` 첨부를 받는다. 서버 텍스트는 `JournalThreadExportService.buildTxt`가 챕터/엔트리 내보내기와 동일한 배너·엔트리 블록 계약(`thread: 제목` + 선택 시 `prefix: 말머리` + 소속 엔트리)으로 생성하며 복사와 배너 유무만 다르다. 소유권은 서버 `getEntriesByThread`가 검증한다. 복사/다운로드 로직은 `features/journal/utils/journalThreadExport.ts` 단일 util을 두 표면이 공유하고, 표시 데이터를 바꾸지 않고 `detailModel`·`detailEntries` SSOT만 읽는다.
 
-**스레드 본문 이력 (양 표면 공통)**: `JournalThreadEntity`는 `HistoryEmbed`를 보유하고 DTO는 `history.historyTriggeredAt`을 목록·상세에 전달한다. 공통 attachable 수정 흐름은 본문이 실제로 바뀐 경우에만 수정 전 본문을 `history` 테이블의 `JOURNAL_THREAD` 스냅샷으로 남긴다. 제목·Prefix·소속·라이프사이클 변경은 이력 대상이 아니며 복원도 본문만 교체해 나머지 스레드 필드를 유지한다. 상세 모달·독립 상세 페이지와 목록 ⋯ 메뉴는 이력 시각이 있을 때 「히스토리」를 활성화해 `useAttachableModalStore.openHistory("JOURNAL_THREAD", id)`를 호출한다. `JournalThreadHistoryStrategy`가 현재 사용자 소유 조회와 복원을 `JournalThreadService`에 위임한다. 복원·삭제 성공 후 스레드 route의 `JournalThreadLayout`은 열린 상세와 현재 목록을 재조회하고, 주간·월간·일간·검색 레이아웃은 공통 호스트 갱신으로 열린 상세와 배경을 맞춘다. 연간 결산의 기간 스레드 요약에서 연 문맥형 상세는 `JournalAnnualLayout`이 이력 모달을 마운트하고 성공 후 열린 상세를 재조회한다.
+**스레드 본문 이력 (양 표면 공통)**: `JournalThreadEntity`는 `HistoryEmbed`를 보유하고 DTO는 `history.historyTriggeredAt`을 목록·상세에 전달한다. 공통 attachable 수정 흐름은 본문이 실제로 바뀐 경우에만 수정 전 본문을 `history` 테이블의 `JOURNAL_THREAD` 스냅샷으로 남긴다. 제목·Prefix·소속·라이프사이클 변경은 이력 대상이 아니며 복원도 본문만 교체해 나머지 스레드 필드를 유지한다. 상세 모달·독립 상세 페이지와 목록 ⋯ 메뉴는 이력 시각이 있을 때 「히스토리」를 활성화해 `useHistoryModalStore.openHistory("JOURNAL_THREAD", id)`를 호출한다. `JournalThreadHistoryStrategy`가 현재 사용자 소유 조회와 복원을 `JournalThreadService`에 위임한다. 복원·삭제 성공 후 스레드 route의 `JournalThreadLayout`은 열린 상세와 현재 목록을 재조회하고, 주간·월간·일간·검색 레이아웃은 공통 호스트 갱신으로 열린 상세와 배경을 맞춘다. 연간 결산의 기간 스레드 요약에서 연 문맥형 상세는 `JournalAnnualLayout`이 이력 모달을 마운트하고 성공 후 열린 상세를 재조회한다.
 
-**동작**: 댓글 등록 버튼은 `useAttachableModalStore.openCommentRegist(id, contentType)`를 호출한다. 댓글 수 버튼(목록에 댓글이 있을 때)은 `openCommentList`를 호출한다. 댓글 등록 성공 시 `CommentRegistModal`이 열린 상세가 `JOURNAL_THREAD`이면 상세를 재조회하고 목록의 댓글 수를 갱신한다. 문맥형 모달 헤더 「수정」은 원래 저널 화면·스크롤·상세 데이터를 유지한 채 `store.openModifyFromDetail(id)`로 같은 앱의 수정 모달로 전환한다. 독립 상세 헤더 「수정」은 같은 탭의 `thread-edit` route로 이동한다.
+**동작**: 댓글 등록 버튼은 `useTagProfileModalStore.openCommentRegist(id, contentType)`를 호출한다. 댓글 수 버튼(목록에 댓글이 있을 때)은 `openCommentList`를 호출한다. 댓글 등록 성공 시 `CommentRegistModal`이 열린 상세가 `JOURNAL_THREAD`이면 상세를 재조회하고 목록의 댓글 수를 갱신한다. 문맥형 모달 헤더 「수정」은 원래 저널 화면·스크롤·상세 데이터를 유지한 채 `store.openModifyFromDetail(id)`로 같은 앱의 수정 모달로 전환한다. 독립 상세 헤더 「수정」은 같은 탭의 `thread-edit` route로 이동한다.
 
 **스레드 자체 수정 표면 계약**: 문맥형 상세에서 수정에 진입하면 스토어는 `detailOpen`·상세 데이터를 유지하고 `detailSurface`만 보류한 뒤 `registSurface=modal`을 연다. 수정 취소·저장 종료 시 보류한 상세 ID와 현재 ID가 같을 때만 원래 모달 표면을 복원한다. 저장 성공 시 `refreshJournalEntryHostForRoute`가 상세 본문·제목을 다시 조회하고, 배경이 주간·월간·일간이면 스레드 제목이 실린 배경 목록도 스크롤 없이 함께 갱신한다. 독립 상세는 같은 탭의 `JournalThreadEditPage`로 전환하며 저장·취소 뒤 해당 독립 상세로 복귀한다. 이름 있는 브라우저 팝업과 창 간 메시지 계약은 사용하지 않는다.
 
@@ -769,7 +782,7 @@ interface KeepRow {
 
 **Vue 구현**: `app/frontend-vue/src/features/journal/thread/JournalThreadList.vue`, `JournalThreadLayout.vue`, `components/JournalThreadViewToolbar.vue`
 
-**데이터·동작**: 등록은 `JournalThreadViewToolbar`(결산·일자 액션 행과 동형, `mt-3 mb-1`; ASIDE 없음; 탭용 `mt-5` 빈 여백 없음)에 두고 `thread-create`로 라우팅한다. 목록 카드 위 컴팩트한 검색 카드 상단에 말머리 탭 행(`nav-line-tabs`: `전체`(기본) → 활성 말머리 → `말머리 없음`, 우측 `말머리 관리` 버튼)을 두고, 카드 바디에서 라이프사이클·제목 검색과 초기화를 제공한다. 탭 선택과 모든 조건 실행은 첫 페이지부터 조회한다. 말머리 선택지는 `GET /api/my/prefixes/options?contentType=JOURNAL_THREAD`, 탭 범위는 `filterPrefixId`(빈 값=전체, Prefix ID, `THREAD_PREFIX_SCOPE_NONE`=`NONE`)이며 목록 API에 nullable 단일 `prefixId` 또는 `noPrefixYn=Y`로 전송한다. 행은 `PrefixDto`의 이름·색 배지를 표시한다. `말머리 관리` 버튼은 같은 화면에서 공통 `PersonalPrefixManageModal`(`features/user/components`, `contentType=JOURNAL_THREAD`)을 열고, 모달의 `changed`마다 `fetchPrefixOptions()` → `reconcilePrefixScope()`(선택 Prefix가 활성 선택지에서 빠지면 `전체`로) → `fetchList`로 탭과 목록을 서버 확정 상태로 맞춘다. 초기화(`resetFilters()`)는 검색 조건만 비우고 탭 범위는 유지한다. **태그 클라우드는 제거됐다**(2c-A, 스레드 자체 태그 미소유). **목록 행의 소속 엔트리 태그 집계 표시는 ✓** — `applyEntryTagSummaries` 가 소속 집계 쿼리(`findMembershipStatsByThreadIds`·`findMembershipTagsByThreadIds`)로 `thread.tag.list` 를 채우고(엔트리 풀 DTO 로드 없음), 행에 스레드 상세·일자 뷰와 동일한 시각 언어(`[분류]`(`text-noti`) + `#` + 밑줄 `text-primary` 이름, `bi-tag` 아이콘 없음)로 렌더한다. 제목은 `fs-6 fw-semibold` 로 강조한다. **소속 엔트리 수 표시는 ✓** — 같은 enrich 가 `membershipCount`(활성 소속 수)를 채우고, 제목 옆에 기간 요약과 동일 포맷(`{n}건`)으로 표시한다(0건은 숨김). **소속 기간 표시는 ✓** — 같은 enrich 가 소속 엔트리 기준일 min/max 를 `firstEntryDate`/`lastEntryDate` 로 채우고, 제목 옆에 muted `fs-9`로 표시한다(같은 날이면 단일 일자, 범위면 `{0} ~ {1}`, 유효 일자 없으면 숨김). **라이프사이클 표시·필터·설정은 ✓** — 목록 enrich 가 `lifecycle`을 채우고 배지로 표시하되, 행 선두 자리는 Prefix 배지 몫이라 라이프사이클(진행중 등) 배지는 제목·메타(개수·기간·댓글) 뒤=댓글 버튼 뒤·태그 줄 앞(`ms-2`)에 둔다. 검색 카드 `lifecycleKey` 필터와 ⋯ 메뉴 라이프사이클 서브메뉴(`PUT /api/lifecycles`)를 제공한다. **멀티 태그 필터(AND)는 ✓** — 검색 카드에서 엔트리 검색 팝업과 동형으로 태그를 추가·제거하며, `tagIds` 를 목록 API에 보낸다. 의미는 소속 엔트리 태그 합집합이 선택 태그를 모두 포함하는 스레드만 남기는 것이다(카탈로그는 diary+dream 합집합). **변경 후**: 확정 태그 배지는 `#` + `[ctgr]`(`text-noti`) + 이름을 모두 `fs-7`로 표시하고, 인라인 flex로 세로 가운데 정렬한다. 동명 다중 태그 카테고리 선택 UI는 기존과 동일. 검색 카드는 `margin-top: 0`으로 툴바에 붙인다. 목록 API 실패는 `store.error`(`journal.thread.list.load.failure`)를 테이블에 표시하고 정상 빈 목록(`journal.thread.empty`)과 구분한다. 검색 컨트롤은 말머리 탭·라이프사이클·제목·태그·초기화다. `useJournalThreadStore.threadList`를 기존 테이블 DOM·클래스로 표시하고, 행 클릭은 Vue Router를 호출한다. 관리 열의 ⋯ 컨텍스트 메뉴는 수정 route 이동·본문 이력·라이프사이클 설정·삭제 store 액션을 제공하고, 행 상세 이동은 `isMetronicMenuEventTarget` 가드로 막는다(트리거 `@click.stop` 금지 — KTMenu body 위임). **변경 후**: 저널 일자·게시판 목록과 동일하게 Metronic `data-kt-menu`를 쓰고, 비동기 목록 렌더 후 `reinitMetronicAfterDom()`으로 재바인딩한다(Bootstrap `strategy:fixed` 제거). 등록·수정·삭제 성공 후 목록과 태그 클라우드를 함께 갱신한다. 댓글 수 버튼은 `useAttachableModalStore.openCommentList`를 호출한다. (태그 클라우드 제거)
+**데이터·동작**: 등록은 `JournalThreadViewToolbar`(결산·일자 액션 행과 동형, `mt-3 mb-1`; ASIDE 없음; 탭용 `mt-5` 빈 여백 없음)에 두고 `thread-create`로 라우팅한다. 목록 카드 위 컴팩트한 검색 카드 상단에 말머리 탭 행(`nav-line-tabs`: `전체`(기본) → 활성 말머리 → `말머리 없음`, 우측 `말머리 관리` 버튼)을 두고, 카드 바디에서 라이프사이클·제목 검색과 초기화를 제공한다. 탭 선택과 모든 조건 실행은 첫 페이지부터 조회한다. 말머리 선택지는 `GET /api/my/prefixes/options?contentType=JOURNAL_THREAD`, 탭 범위는 `filterPrefixId`(빈 값=전체, Prefix ID, `THREAD_PREFIX_SCOPE_NONE`=`NONE`)이며 목록 API에 nullable 단일 `prefixId` 또는 `noPrefixYn=Y`로 전송한다. 행은 `PrefixDto`의 이름·색 배지를 표시한다. `말머리 관리` 버튼은 같은 화면에서 공통 `PersonalPrefixManageModal`(`features/user/components`, `contentType=JOURNAL_THREAD`)을 열고, 모달의 `changed`마다 `fetchPrefixOptions()` → `reconcilePrefixScope()`(선택 Prefix가 활성 선택지에서 빠지면 `전체`로) → `fetchList`로 탭과 목록을 서버 확정 상태로 맞춘다. 초기화(`resetFilters()`)는 검색 조건만 비우고 탭 범위는 유지한다. **태그 클라우드는 제거됐다**(2c-A, 스레드 자체 태그 미소유). **목록 행의 소속 엔트리 태그 집계 표시는 ✓** — `applyEntryTagSummaries` 가 소속 집계 쿼리(`findMembershipStatsByThreadIds`·`findMembershipTagsByThreadIds`)로 `thread.tag.list` 를 채우고(엔트리 풀 DTO 로드 없음), 행에 스레드 상세·일자 뷰와 동일한 시각 언어(`[분류]`(`text-noti`) + `#` + 밑줄 `text-primary` 이름, `bi-tag` 아이콘 없음)로 렌더한다. 제목은 `fs-6 fw-semibold` 로 강조한다. **소속 엔트리 수 표시는 ✓** — 같은 enrich 가 `membershipCount`(활성 소속 수)를 채우고, 제목 옆에 기간 요약과 동일 포맷(`{n}건`)으로 표시한다(0건은 숨김). **소속 기간 표시는 ✓** — 같은 enrich 가 소속 엔트리 기준일 min/max 를 `firstEntryDate`/`lastEntryDate` 로 채우고, 제목 옆에 muted `fs-9`로 표시한다(같은 날이면 단일 일자, 범위면 `{0} ~ {1}`, 유효 일자 없으면 숨김). **라이프사이클 표시·필터·설정은 ✓** — 목록 enrich 가 `lifecycle`을 채우고 배지로 표시하되, 행 선두 자리는 Prefix 배지 몫이라 라이프사이클(진행중 등) 배지는 제목·메타(개수·기간·댓글) 뒤=댓글 버튼 뒤·태그 줄 앞(`ms-2`)에 둔다. 검색 카드 `lifecycleKey` 필터와 ⋯ 메뉴 라이프사이클 서브메뉴(`PUT /api/lifecycles`)를 제공한다. **멀티 태그 필터(AND)는 ✓** — 검색 카드에서 엔트리 검색 팝업과 동형으로 태그를 추가·제거하며, `tagIds` 를 목록 API에 보낸다. 의미는 소속 엔트리 태그 합집합이 선택 태그를 모두 포함하는 스레드만 남기는 것이다(카탈로그는 diary+dream 합집합). **변경 후**: 확정 태그 배지는 `#` + `[ctgr]`(`text-noti`) + 이름을 모두 `fs-7`로 표시하고, 인라인 flex로 세로 가운데 정렬한다. 동명 다중 태그 카테고리 선택 UI는 기존과 동일. 검색 카드는 `margin-top: 0`으로 툴바에 붙인다. 목록 API 실패는 `store.error`(`journal.thread.list.load.failure`)를 테이블에 표시하고 정상 빈 목록(`journal.thread.empty`)과 구분한다. 검색 컨트롤은 말머리 탭·라이프사이클·제목·태그·초기화다. `useJournalThreadStore.threadList`를 기존 테이블 DOM·클래스로 표시하고, 행 클릭은 Vue Router를 호출한다. 관리 열의 ⋯ 컨텍스트 메뉴는 수정 route 이동·본문 이력·라이프사이클 설정·삭제 store 액션을 제공하고, 행 상세 이동은 `isMetronicMenuEventTarget` 가드로 막는다(트리거 `@click.stop` 금지 — KTMenu body 위임). **변경 후**: 저널 일자·게시판 목록과 동일하게 Metronic `data-kt-menu`를 쓰고, 비동기 목록 렌더 후 `reinitMetronicAfterDom()`으로 재바인딩한다(Bootstrap `strategy:fixed` 제거). 등록·수정·삭제 성공 후 목록과 태그 클라우드를 함께 갱신한다. 댓글 수 버튼은 `useTagProfileModalStore.openCommentList`를 호출한다. (태그 클라우드 제거)
 
 **i18n**: 말머리 탭(`전체`·`말머리 없음`)·관리 버튼·관리 모달 제목과 설명, 라이프사이클 필터·제목 placeholder·태그 빈 상태와 조회 실패, 툴바 등록 버튼·테이블 헤더·빈 상태·댓글 목록·컨텍스트 메뉴·수정·라이프사이클·삭제 문구는 현재 locale의 클라이언트 카탈로그를 사용한다. Prefix 이름은 사용자 입력값이므로 locale에 따라 번역하지 않는다.
 
@@ -786,9 +799,9 @@ interface KeepRow {
 - 독립 수정 페이지: `app/frontend-vue/src/features/journal/thread/JournalThreadEditPage.vue`
 - 공용 편집 폼: `app/frontend-vue/src/features/journal/thread/components/JournalThreadEditorForm.vue`
 
-**데이터·동작**: 두 표면은 `JournalThreadEditorForm`과 `useJournalThreadStore.registModel`을 공유해 nullable 단일 `prefixId`·제목·본문을 편집하고 등록/수정 확인 후 `submitRegist()`를 호출한다. `JournalThreadLayout`의 route 동기화가 `ensurePrefixOptions()`를 호출해 `GET /api/my/prefixes/options`로 활성 옵션을 조회하며 store가 검색·등록·수정에 공유한다. 조회 실패는 빈 선택지로 가장하지 않고 오류를 표시한다. 신규 등록은 목록 툴바에서 모달로 열고 문맥형 상세 수정도 같은 모달을 사용한다. 독립 수정은 `JournalThreadEditPage`를 사용하며 기존 미저장 이탈 보호 계약을 유지한다.
+**데이터·동작**: 두 표면은 `JournalThreadEditorForm`과 `useJournalThreadStore.registModel`을 공유해 nullable 단일 `prefixId`·제목·본문을 편집하고 등록/수정 확인 후 `submitRegist()`를 호출한다. `JournalThreadLayout`의 route 동기화가 `ensurePrefixOptions()`를 호출해 `GET /api/my/prefixes/options`로 활성 옵션을 조회하며 store가 검색·등록·수정에 공유한다. 조회 실패는 빈 선택지로 가장하지 않고 오류를 표시한다. 신규 등록은 목록 툴바에서 모달로 열고 문맥형 상세 수정도 같은 모달을 사용한다. 모달 저장의 닫기·진행 표시·안내는 해당 초안에 귀속하고, 이미 전송한 저장이 성공하면 최신 초안과 별개로 목록을 갱신한다. 독립 수정은 `JournalThreadEditPage`를 사용하며 기존 미저장 이탈 보호 계약을 유지한다. 이미 전송한 저장은 완료하되, 자동 종료와 상세 복귀는 저장을 시작한 화면 방문과 초안에만 적용한다.
 
-**Prefix 빠른 추가·관리 진입**: 빠른 추가는 `/api/my/prefixes`(개인 목록이 `(user, content_type)`로 분리되어 스레드 문맥은 `contentType=JOURNAL_THREAD` 전달)를 사용하고 현재 최대 정렬값 다음으로 생성한다. 성공하면 옵션을 재조회하고 생성 Prefix를 즉시 선택한다. 중복 이름 등 서버 거부는 메시지로 표시한다. 폼은 선택과 빠른 추가만 제공하고, 전체 관리는 스레드 목록 말머리 탭 행의 `말머리 관리` 버튼(같은 화면 관리 모달)이 담당한다.
+**Prefix 관리 진입**: 공용 폼은 단일 말머리 select 옆에 `말머리 관리` 버튼을 제공한다. 인증 확인 후 기존 `PersonalPrefixManageModal`을 `contentType=JOURNAL_THREAD`로 열어 이름·색·정렬값·활성 상태를 관리한다. 등록·수정 페이지와 모달 모두 편집 폼·에디터·동일한 모델을 유지한다. 관리 성공 시 활성 선택지와 선택한 말머리의 표시 정보만 갱신하며 현재 `prefixId`·작성 중인 제목·본문을 보존한다. 새 항목은 선택지에 추가되고 기존 선택을 유지한다. 현재 선택이 비활성화되면 이름과 사용 중지 상태를 읽기 전용 옵션으로 표시해 ID를 보존한다. 조회 실패는 오류를 표시하고 작성 내용을 유지한다. 관리 모달 안에서 포커스를 순환하고 닫으면 진입 버튼으로 돌린다. 목록의 관리 버튼도 같은 모달을 사용한다.
 
 **i18n**: 모달·페이지 제목, 필드 레이블·제목 placeholder·저장·닫기/취소·확인 문구는 현재 locale의 클라이언트 카탈로그를 사용한다. 저장 결과는 서버 `message`를 우선 표시하고, 서버 메시지가 없을 때 현재 locale의 등록·수정·실패 fallback을 사용한다. 수정·상세 조회 실패 안내도 현재 locale을 사용한다.
 
@@ -829,3 +842,13 @@ interface KeepRow {
 | `JournalAsideYyMnthSection` | `JournalAside.vue` (연/월/TODAY/Week/Pinpoint) |
 | `JournalAsideEntryFilters` | `JournalAside.vue` (블록 D 제외 — 이식 대상 아님) |
 | `JournalAsideKeepCard` | `JournalAsideKeepCard.vue` (카드 헤더·활성 목록 API·라이프사이클·삭제·등록 모달 호출) |
+
+### 일간·주간 기간 복원과 aside 동기화
+
+✓ 일간 URL의 `stdrdDt`를 복원할 때 해당 날짜의 연월을, 주간 URL의 `weekStartDt`를 복원할 때 주 시작일의 연월을 목록 조회 전에 journal store에 반영한다. 본문 기간 복원은 aside 달력 표시 연월도 이 연월로 맞춘다. 주간 선택일이 복원한 주 밖이면 주 시작일을 선택하고, 같은 주에 속한 사용자 선택일은 유지한다. Pinpoint 복귀는 저장한 연월도 반영하므로 같은 URL에서 aside 표시 월만 이동한 경우에도 저장 기간의 달력으로 돌아온다. 필터와 Pinpoint 저장 스냅샷은 유지한다.
+
+✓ 본문 조회 연월은 `journalStore.yy/mnth`, aside 달력 표시 연월은 `journalAsideStore.calendarYy/calendarMnth`가 소유한다. 일간의 달력 연월 탐색은 표시 연월만 변경한다. 날짜·주·뷰 이동은 달력을 조회 연월에 맞추며, 같은 날짜 선택·TODAY·Pinpoint 복귀도 달력 표시를 맞춘다. aside 닫기·재열기는 탐색 월을 유지한다. 필터 재조회는 현재 일간 기준일을 전송한다. Pinpoint 저장과 뷰 전환은 본문 조회 기간을 기준으로 한다. 공휴일 조회는 달력 표시 연월을 사용한다.
+
+✓ 날짜 기간 해석은 `journalPeriod.resolveJournalPeriod`, 상태 반영은 `applyJournalPeriod`가 담당한다. 일간·주간·월간·달력의 최초 표시와 저장 후 재조회는 `refreshJournalDaysForRoute`에서 같은 기간을 해석·반영하고 목록을 한 번 조회한다. URL 생성은 `journalPeriodRoute`를 사용하고, aside 표시 월 탐색·라우팅·HTTP·스크롤은 각 호출자가 담당한다.
+
+✓ 일자 목록 조회는 보기 타입 전체에서 마지막으로 시작한 요청만 목록·오류·로딩 종료·메뉴 재바인딩을 반영한다. 미니 달력 공휴일 조회도 마지막 요청만 결과 또는 실패 시 빈 목록을 반영한다. 이전 요청의 성공·실패는 로그를 남기고 상태 반영을 생략한다. HTTP 요청 횟수와 재시도 정책은 유지한다.

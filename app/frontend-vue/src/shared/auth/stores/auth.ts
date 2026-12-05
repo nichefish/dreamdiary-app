@@ -120,7 +120,7 @@ export const useAuthStore = defineStore("auth", () => {
    * 로그인.
    * POST /api/auth/login → DreamdiaryAuthenticationProvider가 인증 + JWT 쿠키 발급.
    * 실패 시 서버가 HTTP 401을 반환하므로 Axios AxiosError로 잡아 message 추출.
-   * 성공 후 강제 verifyAuth()로 사용자 정보 로드.
+   * POST 수락 후 강제 verifyAuth()로 현재 세션의 사용자 정보를 확인해야 성공.
    */
   async function login(credentials: { username: string; password: string }) {
     errors.value = [];
@@ -128,7 +128,12 @@ export const useAuthStore = defineStore("auth", () => {
     try {
       const { data } = await ApiService.post("/api/auth/login", credentials);
       if (data.rslt) {
+        const generation = authVerificationGeneration;
         await verifyAuth({ force: true });
+        if (generation !== authVerificationGeneration || !isAuthenticated.value || !user.value) {
+          console.info("[auth] 로그인 후 현재 세션을 확인하지 못함");
+          throw new AuthVerificationError(t("auth.verification.failure"));
+        }
       } else {
         errors.value = [data.message ?? t("auth.login.failure")];
         setLoginAction(data.rsltMap);

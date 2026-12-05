@@ -100,11 +100,12 @@ import {
   clearPreviewView,
   isPreviewId,
   previewStorageKey,
+  PREVIEW_WAIT_MS,
+  pruneExpiredPreviewViews,
   readPreviewView,
   type JournalEntryPreviewView,
 } from "@/features/journal/utils/journalEntryPreview";
 
-const WAIT_MS = 20000;
 const POLL_MS = 200;
 
 const { t } = useLocaleStore();
@@ -260,8 +261,9 @@ function startWaiting(previewKey: string): void {
       timedOut.value = true;
       console.warn("[JournalEntryPreviewPage] preview payload wait timed out", { previewId: previewKey });
     }
+    clearPreviewView(previewKey);
     stopWaiting();
-  }, WAIT_MS);
+  }, PREVIEW_WAIT_MS);
 }
 
 function onStorage(event: StorageEvent): void {
@@ -270,13 +272,19 @@ function onStorage(event: StorageEvent): void {
   tryRead(waitingPreviewId);
 }
 
+function abandonWaiting(): void {
+  if (waitingPreviewId) clearPreviewView(waitingPreviewId);
+  stopWaiting();
+}
+
 function closePopup(): void {
+  abandonWaiting();
   window.close();
 }
 
 watch(previewId, (id) => {
+  abandonWaiting();
   if (!id) {
-    stopWaiting();
     loading.value = false;
     view.value = null;
     return;
@@ -285,11 +293,12 @@ watch(previewId, (id) => {
 }, { immediate: true });
 
 onMounted(() => {
+  pruneExpiredPreviewViews();
   window.addEventListener("storage", onStorage);
 });
 
 onUnmounted(() => {
   window.removeEventListener("storage", onStorage);
-  stopWaiting();
+  abandonWaiting();
 });
 </script>

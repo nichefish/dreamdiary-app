@@ -19,6 +19,7 @@ import io.nicheblog.dreamdiary.global.util.date.DateUtils;
 import io.nicheblog.dreamdiary.infrastructure.cache.util.EhCacheUtils;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.log4j.Log4j2;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -45,6 +46,7 @@ import java.util.Optional;
  */
 @Service
 @RequiredArgsConstructor
+@Log4j2
 public class UserService
         implements BaseAttachableService<UserDto, UserDto, Integer, UserEntity>, BaseMultipartWritableService<UserDto, UserDto, Integer, UserEntity> {
 
@@ -277,7 +279,11 @@ public class UserService
     }
 
     /**
-     * 사용자 정보 잠금 해제
+     * 사용자 정보 잠금 해제. 실패 집계·잠금 만료를 초기화하고 최종접속일을 갱신해 장기 미접속 판정을 해소한다.
+     *
+     * @param key 잠금을 해제할 계정 식별자
+     * @return 잠금 해제 저장 결과
+     * @throws Exception 계정을 찾거나 저장하지 못한 경우
      */
     @Transactional
     public ServiceResponse userUnlock(final Integer key) throws Exception {
@@ -288,8 +294,11 @@ public class UserService
         // lockedYn 플래그 + 최종접속일 업데이트
         retrievedEntity.acntStus.setLockedYn("N");
         retrievedEntity.acntStus.setLoginFailCnt(0);
+        retrievedEntity.acntStus.setLoginFailWindowStartedAt(null);
+        retrievedEntity.acntStus.setLockExpiresAt(null);
         retrievedEntity.acntStus.setLastLoginAt(DateUtils.getCurrLocalDateTime());
         final UserEntity updatedEntity = repository.saveAndFlush(retrievedEntity);
+        log.info("Administrator unlocked account. userId={}", key);
 
         return ServiceResponse.builder()
                 .rslt(updatedEntity.getId() != null)

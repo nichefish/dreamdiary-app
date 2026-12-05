@@ -349,6 +349,7 @@ function onUseYnChange(event: Event) {
 
 async function submitForm() {
   if (!validateForm()) return;
+  if (store.form.id != null && !await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
   try {
     await store.submitForm();
   } catch (e) {
@@ -367,7 +368,7 @@ async function toggleUse(row: BoardGroupRow) {
 }
 
 async function deleteBoard(row: BoardGroupRow) {
-  if (!await swalConfirm(t("board.group.delete.confirm").replace("{boardName}", row.boardName))) return;
+  if (!await swalConfirm(t("board.group.delete.confirm").replace("{boardName}", row.boardName), { action: "delete" })) return;
   try {
     await store.deleteBoard(row.id);
   } catch (e) {
@@ -385,6 +386,7 @@ async function openPrefixManagement(row: BoardGroupRow) {
 }
 
 async function saveSortOrders() {
+  if (!await swalConfirm(t("common.confirm.mdf"), { action: "modify" })) return;
   try {
     void swalAlert(await store.saveSortOrders());
   } catch (e) {

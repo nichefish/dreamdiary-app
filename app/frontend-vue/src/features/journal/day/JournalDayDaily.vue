@@ -73,7 +73,7 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useJournalStore } from "@/features/journal/stores/journal";
 import { useJournalModalStore } from "@/features/journal/stores/journalModal";
-import { buildDailyFetchParams } from "@/features/journal/utils/journalDayRefresh";
+import { refreshJournalDaysForRoute } from "@/features/journal/utils/journalDayRefresh";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import JournalDayCard from "./components/JournalDayCard.vue";
 import JournalDayViewToolbar from "./components/JournalDayViewToolbar.vue";
@@ -110,14 +110,8 @@ watch(() => store.dayList, () => {
 });
 
 function load(stdrdDt?: string): void {
-  store.setViewType("DAILY");
-  // stdrdDt 에서 yy·mnth 를 추출해 명시적으로 전달한다.
-  // fetchDays 내부의 store.yy/mnth 기본값(현재 날짜)이 적용되면 백엔드 필터와 불일치하여 빈 결과가 반환된다.
-  if (stdrdDt?.trim()) {
-    void store.fetchDays(buildDailyFetchParams(stdrdDt));
-  } else {
-    void store.fetchDays({ viewType: "DAILY" });
-  }
+  // 기준일에서 yy·mnth를 파생하는 공통 일간 조회 규칙을 사용한다.
+  void refreshJournalDaysForRoute(store, route, stdrdDt);
   if (store.showTagCloud) {
     void store.fetchTagCloud();
   }

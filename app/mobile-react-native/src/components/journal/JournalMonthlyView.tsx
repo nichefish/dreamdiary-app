@@ -12,9 +12,11 @@ import {
 import { JournalDatePickerModal } from "./JournalDatePickerModal";
 import { JournalDaySection } from "./JournalDaySection";
 import { JournalPeriodTagCloudPanel } from "./JournalPeriodTagCloudPanel";
+import { useJournalPeriodRefresh } from "../../hooks/useJournalPeriodRefresh";
 import { JournalPeriodThreadPanel } from "./JournalPeriodThreadPanel";
 import { JournalCopyShareBar } from "./JournalCopyShareBar";
 import { buildEntriesCopyText, entriesOfDays } from "../../utils/journalCopy";
+import type { UseSelectedJournalDateResult } from "../../hooks/useSelectedJournalDate";
 import { useJournalMonth } from "../../hooks/useJournalMonth";
 import { colors } from "../../theme/colors";
 import { dayHasEntries } from "../../types/journalDay";
@@ -48,8 +50,9 @@ function shiftMonth(ym: string, delta: number): string {
 export type JournalMonthlyViewProps = {
   /** 날짜 이동 행 왼쪽에 표시하는 일·주·월 보기 선택 컨트롤. */
   modeSelector: ReactNode;
-  /** 진입 시 기준 일자 (YYYY-MM-DD). 이 날짜가 속한 달로 시작한다. */
-  initialDate: string;
+  /** 이 날짜가 속한 달을 보여준다 (YYYY-MM-DD). */
+  selectedDate: string;
+  setSelectedDate: UseSelectedJournalDateResult["setSelectedDate"];
 };
 
 /**
@@ -57,10 +60,11 @@ export type JournalMonthlyViewProps = {
  * 기준 연·월을 달 단위로 이동하며, 해당 달의 저널 일자를 날짜 순서 연속 목록으로 읽는다.
  * 연·월 라벨을 누르면 연·월 피커(월 모드)가 열려 먼 달로 바로 이동할 수 있다.
  */
-export function JournalMonthlyView({ initialDate, modeSelector }: JournalMonthlyViewProps) {
-  const [yearMonth, setYearMonth] = useState<string>(() => toYearMonth(initialDate));
+export function JournalMonthlyView({ selectedDate, setSelectedDate, modeSelector }: JournalMonthlyViewProps) {
+  const yearMonth = toYearMonth(selectedDate);
   const [pickerVisible, setPickerVisible] = useState(false);
   const { days, loading, refreshing, error, load, onRefresh } = useJournalMonth(yearMonth);
+  const periodRefresh = useJournalPeriodRefresh(yearMonth, onRefresh);
 
   const atThisMonth = yearMonth >= currentYearMonth();
   const { year, month } = parseYearMonth(yearMonth);
@@ -69,19 +73,28 @@ export function JournalMonthlyView({ initialDate, modeSelector }: JournalMonthly
   // 엔트리가 있는 일자만 날짜순으로 (훅이 이미 오름차순 정렬)
   const entryDays = useMemo(() => days.filter(dayHasEntries), [days]);
 
+  /** 같은 달을 고르면 날짜를 보존하고, 다른 달은 그 달의 1일을 기준으로 삼는다. */
+  function selectMonth(resolve: (current: string) => string) {
+    setSelectedDate((previous) => {
+      const current = toYearMonth(previous);
+      const requested = resolve(current);
+      const thisMonth = currentYearMonth();
+      const target = requested > thisMonth ? thisMonth : requested;
+      return target === current ? previous : target + "-01";
+    });
+  }
+
   function shiftBy(delta: number) {
-    setYearMonth((prev) => shiftMonth(prev, delta));
+    selectMonth((current) => shiftMonth(current, delta));
   }
 
   function goToThisMonth() {
-    if (!atThisMonth) setYearMonth(currentYearMonth());
+    if (!atThisMonth) selectMonth(currentYearMonth);
   }
 
   /** 피커에서 고른 연·월("YYYY-MM")로 이동. 이번 달 이후는 이번 달로 수렴. */
   function handlePickMonth(nextYearMonth: string) {
-    const thisMonth = currentYearMonth();
-    const normalized = toYearMonth(nextYearMonth);
-    setYearMonth(normalized > thisMonth ? thisMonth : normalized);
+    selectMonth(() => toYearMonth(nextYearMonth));
   }
 
   return (
@@ -130,11 +143,11 @@ export function JournalMonthlyView({ initialDate, modeSelector }: JournalMonthly
     <ScrollView
       contentContainerStyle={styles.container}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />
+        <RefreshControl refreshing={refreshing || periodRefresh.refreshing} onRefresh={periodRefresh.onRefresh} tintColor={colors.accent} />
       }
     >
-      <JournalPeriodTagCloudPanel period={{ yy: year, mnth: month }} title="이 달의 태그" />
-      <JournalPeriodThreadPanel query={{ viewType: "LIST", yy: year, mnth: month }} title="이 달의 스레드" />
+      <JournalPeriodTagCloudPanel refreshRef={periodRefresh.tags} period={{ yy: year, mnth: month }} title="이 달의 태그" />
+      <JournalPeriodThreadPanel refreshRef={periodRefresh.threads} query={{ viewType: "LIST", yy: year, mnth: month }} title="이 달의 스레드" />
 
       {!loading && error == null && entryDays.length > 0 && (
         <JournalCopyShareBar
@@ -148,7 +161,8 @@ export function JournalMonthlyView({ initialDate, modeSelector }: JournalMonthly
         <View style={styles.center}>
           <ActivityIndicator size="large" color={colors.accent} />
         </View>
-      ) : error != null ? (
+      ) : null}
+      {error != null ? (
         <View style={styles.center}>
           <Text style={styles.errorText}>{error}</Text>
           <Pressable
@@ -159,17 +173,18 @@ export function JournalMonthlyView({ initialDate, modeSelector }: JournalMonthly
             <Text style={styles.retryButtonText}>다시 시도</Text>
           </Pressable>
         </View>
-      ) : entryDays.length === 0 ? (
+      ) : !loading && entryDays.length === 0 ? (
         <View style={styles.center}>
           <Text style={styles.emptyText}>이 달의 기록이 없습니다.</Text>
         </View>
-      ) : (
+      ) : null}
+      {entryDays.length > 0 ? (
         <View style={styles.monthList}>
           {entryDays.map((day) => (
             <JournalDaySection key={day.id} day={day} />
           ))}
         </View>
-      )}
+      ) : null}
 
       <JournalDatePickerModal
         visible={pickerVisible}

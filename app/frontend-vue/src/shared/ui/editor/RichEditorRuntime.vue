@@ -13,6 +13,7 @@
       accept="image/*"
       style="display: none"
       @change="handleImageUpload"
+      @cancel="cancelImagePicker"
     />
     <!--end::이미지 업로드 hidden file input-->
   </div>
@@ -22,7 +23,8 @@
 <script setup lang="ts">
 import { swalConfirm, swalAlert } from "@/shared/utils/swal";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import type { Editor as TinyMceEditor } from "tinymce";
 import Editor from "@tinymce/tinymce-vue";
 import axios from "axios";
 /** TinyMCE 6 자체 호스팅 - 번들러(Vite)를 통해 직접 임포트 */
@@ -53,6 +55,8 @@ import "tinymce/plugins/codesample/plugin";
 interface Props {
   /** 에디터 콘텐츠 (v-model). undefined 는 빈 문자열로 정규화. */
   modelValue?: string;
+  /** 현재 초안의 식별자. 작성 내용이 바뀌어도 유지하고 다른 초안을 열 때 교체한다. */
+  uploadSession?: object | number;
   /** 에디터 높이 (px). 기본값 540. */
   height?: number;
   placeholder?: string;
@@ -74,6 +78,43 @@ const { t } = useLocaleStore();
 
 /** 이미지 업로드용 hidden file input 레퍼런스 */
 const imageFileInput = ref<HTMLInputElement | null>(null);
+
+interface ImageUploadOrigin {
+  editor: TinyMceEditor;
+  session: number;
+}
+let currentEditor: TinyMceEditor | undefined;
+let uploadSessionGeneration = 0;
+let imagePicker: ImageUploadOrigin | undefined;
+let hostModal: Element | null | undefined;
+
+function cancelImagePicker(): void {
+  imagePicker = undefined;
+}
+
+function invalidateImageSession(): void {
+  uploadSessionGeneration++;
+  cancelImagePicker();
+}
+
+function onHostModalHide(event: Event): void {
+  if (event.target === hostModal && !event.defaultPrevented) invalidateImageSession();
+}
+
+function ownsImageUpload(origin: ImageUploadOrigin): boolean {
+  return currentEditor === origin.editor && uploadSessionGeneration === origin.session;
+}
+
+watch(() => props.uploadSession, invalidateImageSession, { flush: "sync" });
+onMounted(() => {
+  hostModal = imageFileInput.value?.closest(".modal");
+  hostModal?.addEventListener("hide.bs.modal", onHostModalHide);
+});
+onBeforeUnmount(() => {
+  hostModal?.removeEventListener("hide.bs.modal", onHostModalHide);
+  currentEditor = undefined;
+  invalidateImageSession();
+});
 
 /** 글접기/펼치기 섹션 카운터 (에디터 인스턴스별 독립) */
 let sectionCount = 0;
@@ -130,7 +171,14 @@ const editorInit = computed(() => ({
     };
     clean(args.node);
   },
-  setup(editor: any): void {
+  setup(editor: TinyMceEditor): void {
+    currentEditor = editor;
+    invalidateImageSession();
+    editor.on("remove", () => {
+      if (currentEditor !== editor) return;
+      currentEditor = undefined;
+      invalidateImageSession();
+    });
     /** SaveContent 이벤트: HTML 엔티티 자동 이스케이핑 보정 */
     editor.on("SaveContent", (e: any) => {
       e.content = e.content
@@ -143,7 +191,9 @@ const editorInit = computed(() => ({
       icon: "image",
       tooltip: t("rich-editor.image.insert.tooltip"),
       onAction(): void {
-        imageFileInput.value?.click();
+        if (currentEditor !== editor || !imageFileInput.value) return;
+        imagePicker = { editor, session: uploadSessionGeneration };
+        imageFileInput.value.click();
       },
     });
 
@@ -209,12 +259,15 @@ const editorInit = computed(() => ({
 async function handleImageUpload(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
+  const origin = imagePicker;
+  cancelImagePicker();
   if (!file) return;
+  input.value = "";
+  if (!origin || !ownsImageUpload(origin)) return;
 
   const MAX_SIZE_BYTES = 10 * 1024 * 1024;
   if (file.size > MAX_SIZE_BYTES) {
     void swalAlert(t("rich-editor.image.size-limit"));
-    input.value = "";
     return;
   }
 
@@ -227,6 +280,7 @@ async function handleImageUpload(event: Event): Promise<void> {
       body: fd,
     });
     const data = await res.json();
+    if (!ownsImageUpload(origin)) return;
     if (!data.rslt) {
       void swalAlert(data.message ?? t("rich-editor.image.upload.failure"));
       return;
@@ -236,16 +290,13 @@ async function handleImageUpload(event: Event): Promise<void> {
       '<img src="' + fileInfo.url + '"' +
       ' data-mce-src="' + fileInfo.url + '"' +
       ' data-originalFileName="' + fileInfo.orgnFileNm + '" />';
-    // @ts-ignore - window.tinymce 는 tinymce 임포트로 전역 주입됨
-    (window as any).tinymce?.activeEditor?.execCommand(
+    origin.editor.execCommand(
       "mceInsertContent",
       true,
       imgTag
     );
   } catch {
-    void swalAlert(t("rich-editor.image.upload.error"));
-  } finally {
-    input.value = "";
+    if (ownsImageUpload(origin)) void swalAlert(t("rich-editor.image.upload.error"));
   }
 }
 

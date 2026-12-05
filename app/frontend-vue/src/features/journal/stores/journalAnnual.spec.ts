@@ -216,6 +216,52 @@ describe("상세/엔트리/태그", () => {
 });
 
 describe("결산 리뷰", () => {
+  it.each(["success", "failure"])("닫은 수정 조회의 %s 뒤에도 새 결산에 등록한다", async (outcome) => {
+    const store = useJournalAnnualStore();
+    let resolve!: (value: ReturnType<typeof ok>) => void;
+    let reject!: (error: Error) => void;
+    mockedGet.mockReturnValueOnce(new Promise((yes, no) => { resolve = yes; reject = no; }));
+    const old = store.openReviewModify(10);
+    await vi.waitFor(() => expect(store.reviewRegistLoading).toBe(true));
+    store.closeReviewRegist();
+    await store.openReviewRegist(22, 2030);
+    expect(store.reviewRegistLoading).toBe(false);
+    store.reviewRegistModel!.content = "FIXTURE_NEW_REVIEW";
+    if (outcome === "success") resolve(ok({ rsltObj: { id: 10, journalAnnualId: 11, content: "FIXTURE_OLD_REVIEW" } }));
+    else reject(new Error("FIXTURE_OLD_ERROR"));
+    await old;
+    expect(store.reviewRegistOpen).toBe(true);
+    expect(store.reviewRegistModel).toMatchObject({ journalAnnualId: 22, content: "FIXTURE_NEW_REVIEW" });
+    expect(store.reviewRegistModel?.id).toBeUndefined();
+    mockedPost.mockResolvedValueOnce(ok());
+    expect(await store.submitReviewRegist()).toBe(true);
+    const [url, data] = mockedPost.mock.calls[0];
+    expect(url).toBe("/api/journal/annual/reviews");
+    expect((data as FormData).get("journalAnnualId")).toBe("22");
+  });
+
+  it("다음 수정만 표시하고 닫은 뒤에는 진행 중인 응답으로 폼을 채우지 않는다", async () => {
+    const store = useJournalAnnualStore();
+    let resolvA!: (value: ReturnType<typeof ok>) => void;
+    let resolvB!: (value: ReturnType<typeof ok>) => void;
+    mockedGet.mockReturnValueOnce(new Promise(yes => { resolvA = yes; }))
+      .mockReturnValueOnce(new Promise(yes => { resolvB = yes; }));
+    const before = store.openReviewModify(10);
+    await vi.waitFor(() => expect(mockedGet).toHaveBeenCalledWith("/api/journal/annual/review/10"));
+    const after = store.openReviewModify(20);
+    await vi.waitFor(() => expect(mockedGet).toHaveBeenCalledWith("/api/journal/annual/review/20"));
+    resolvA(ok({ rsltObj: { id: 10, journalAnnualId: 11 } }));
+    await before;
+    expect(store.reviewRegistModel).toBeNull();
+    expect(store.reviewRegistLoading).toBe(true);
+    store.closeReviewRegist();
+    resolvB(ok({ rsltObj: { id: 20, journalAnnualId: 22 } }));
+    await after;
+    expect(store.reviewRegistOpen).toBe(false);
+    expect(store.reviewRegistLoading).toBe(false);
+    expect(store.reviewRegistModel).toBeNull();
+  });
+
   it("openReviewModify 는 리뷰를 조회해 폼을 채운다", async () => {
     const store = useJournalAnnualStore();
     mockedGet.mockResolvedValueOnce(

@@ -2,6 +2,7 @@ import { ref, computed } from "vue";
 import { defineStore } from "pinia";
 import axios from "axios";
 import { formatLocalDateStr, resolveWeekStartDt } from "@/features/journal/utils/journalDate";
+import { dailyPeriod } from "@/features/journal/utils/journalPeriod";
 import { reinitMetronicAfterDom } from "@/shared/utils/metronicReinit";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 import type { JournalDreamSectionDto } from "@/features/journal/utils/journalDream";
@@ -95,6 +96,15 @@ export interface HistoryCmpstn {
 }
 
 
+/** 검색 표시 자료. segment의 text는 HTML이 아닌 텍스트로 렌더한다. */
+export interface JournalSearchMatch {
+  keywords: { value: string; fields: JournalSearchMatchField[] }[];
+  snippets: { field: JournalSearchMatchField; snippets: { segments: { text: string; matched: boolean }[] }[] }[];
+}
+
+/** 서버 matched_queries가 판정한 검색 투영 필드. */
+export type JournalSearchMatchField = "TITLE" | "CONTENT" | "REFLECTION";
+
 /** 저널 엔트리 (일기 / 꿈 / 노트 / 리플렉션) */
 export interface JournalEntryDto {
   id: number;
@@ -106,6 +116,8 @@ export interface JournalEntryDto {
   title?: string;
   content?: string;
   markdownContent?: string;
+  /** 검색 응답 당시 표시 자료. 저장·원문·복사/TXT에는 사용하지 않는다. */
+  searchMatch?: JournalSearchMatch;
   journalDayId?: number;
   journalChapterId?: number;
   stdrdDt?: string;
@@ -403,18 +415,23 @@ export const useJournalStore = defineStore("journal", () => {
   /** aside Keep 목록 조회 실패 메시지 */
   const keepError = ref<string | null>(null);
 
-  /** aside Keep 목록 조회 — 등록/삭제 후에도 호출해 카드를 갱신한다. */
+  let latestKeepListRequest = 0;
+
+  /** aside Keep 목록 조회 — 등록/삭제 후에도 호출하며 최신 조회만 카드를 갱신한다. */
   async function fetchKeeps() {
+    const requestId = ++latestKeepListRequest;
     keepError.value = null;
     try {
       // 활성 Keep은 월에 종속되지 않으므로 저널의 yy/mnth를 전달하지 않는다.
       const res = await axios.get("/api/prospective/keeps");
+      if (requestId !== latestKeepListRequest) return;
       if (!res.data?.rslt) {
         keepError.value = res.data?.message ?? t("prospective.keep.list.load.failure");
         return;
       }
       keepList.value = (res.data?.rsltList ?? []) as ProspectiveKeepItem[];
     } catch (e: unknown) {
+      if (requestId !== latestKeepListRequest) return;
       console.error("[journal] fetchKeeps failed", e);
       keepError.value = t("prospective.keep.list.load.failure");
     }
@@ -437,17 +454,26 @@ export const useJournalStore = defineStore("journal", () => {
     `${yy.value}년 ${String(mnth.value).padStart(2, "0")}월`
   );
 
+  /** 마지막으로 시작한 일자 목록 요청만 결과·오류·로딩을 반영한다. */
+  let dayListRequestSeq = 0;
+
   /**
    * 일자 목록 조회.
    * viewType에 따라 파라미터 구성이 달라진다.
    */
   async function fetchDays(params?: Partial<JournalDaySearchParam>) {
+    const requestSeq = ++dayListRequestSeq;
     loading.value = true;
     error.value = null;
     try {
       const resolvedViewType = params?.viewType ?? viewType.value;
-      const resolvedYy = params?.yy ?? yy.value;
-      const resolvedMnth = params?.mnth ?? mnth.value;
+      const resolvedStdrdDt = resolvedViewType === "DAILY"
+        ? params?.stdrdDt?.trim() || dailyStdrdDt.value
+        : params?.stdrdDt;
+      /** 일간 기준일이 있으면 요청 연월도 같은 날짜의 파생값이다. */
+      const daily = resolvedViewType === "DAILY" && resolvedStdrdDt ? dailyPeriod(resolvedStdrdDt) : null;
+      const resolvedYy = daily?.yy ?? params?.yy ?? yy.value;
+      const resolvedMnth = daily?.mnth ?? params?.mnth ?? mnth.value;
 
       if (resolvedViewType === "DAILY" && params?.stdrdDt?.trim()) {
         dailyStdrdDt.value = params.stdrdDt.trim();
@@ -482,10 +508,14 @@ export const useJournalStore = defineStore("journal", () => {
         ...(resolvedViewType === "WEEKLY" && weekStartDt.value
           ? { weekStartDt: weekStartDt.value }
           : {}),
-        ...(params?.stdrdDt ? { stdrdDt: params.stdrdDt } : {}),
+        ...(resolvedStdrdDt ? { stdrdDt: resolvedStdrdDt } : {}),
         sort: params?.sort ?? sortOrder.value,
       };
       const res = await axios.get("/api/journal/days", { params: query });
+      if (requestSeq !== dayListRequestSeq) {
+        console.info("[journal] stale day list response discarded", { requestSeq, activeRequestSeq: dayListRequestSeq });
+        return;
+      }
       if (!res.data?.rslt) {
         console.error("[journal] fetchDays soft-fail", { viewType: resolvedViewType, message: res.data?.message });
         error.value = res.data?.message ?? t("journal.day.list.load.failure");
@@ -501,12 +531,18 @@ export const useJournalStore = defineStore("journal", () => {
       const rslt: JournalDayDto[] = res.data?.rsltList ?? [];
       dayList.value = (query.sort ?? sortOrder.value) !== "ASC" ? [...rslt].reverse() : rslt;
     } catch (e: unknown) {
+      if (requestSeq !== dayListRequestSeq) {
+        console.info("[journal] stale day list failure discarded", { requestSeq, activeRequestSeq: dayListRequestSeq });
+        return;
+      }
       const vt = params?.viewType ?? viewType.value;
       console.error("[journal] fetchDays failed", { viewType: vt, weekStartDt: weekStartDt.value }, e);
       error.value = t("journal.day.list.load.failure");
     } finally {
-      loading.value = false;
-      void reinitMetronicAfterDom();
+      if (requestSeq === dayListRequestSeq) {
+        loading.value = false;
+        void reinitMetronicAfterDom();
+      }
     }
   }
 

@@ -58,10 +58,7 @@
                     <img v-if="row.profileImageUrl" :src="row.profileImageUrl" alt="" />
                     <i v-else class="bi bi-person-circle"></i>
                   </div>
-                  <div>
-                    <strong>{{ row.userNm || row.nickname || "-" }}</strong>
-                    <span>{{ row.username }}</span>
-                  </div>
+                  <strong class="text-nowrap">{{ row.username }} ({{ row.userNm || row.nickname || "-" }})</strong>
                 </div>
               </td>
               <td class="hidden-table">
@@ -193,7 +190,7 @@ function onPageSizeChange(event: Event) {
 }
 
 async function deleteUser(row: UserRow) {
-  if (!await swalConfirm(t("user.admin.delete.confirm").replace("{username}", row.username))) return;
+  if (!await swalConfirm(t("user.admin.delete.confirm").replace("{username}", row.username), { action: "delete" })) return;
   try {
     await store.deleteUser(row.id);
   } catch (e) {

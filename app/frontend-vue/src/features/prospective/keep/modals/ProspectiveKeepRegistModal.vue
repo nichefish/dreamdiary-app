@@ -171,7 +171,7 @@
                 </label>
               </div>
               <div class="col-12">
-                <RichEditor :model-value="model.content" @update:model-value="model && (model.content = $event)" :height="350" />
+                <RichEditor :upload-session="model" :model-value="model.content" @update:model-value="model && (model.content = $event)" :height="550" />
               </div>
             </div>
             <!--end::내용-->
@@ -446,9 +446,16 @@ onBeforeUnmount(() => {
 onMounted(() => {
   if (modalEl.value) {
     bsModal = new Modal(modalEl.value, { backdrop: "static", keyboard: false });
-    modalEl.value.addEventListener("hidden.bs.modal", () => {
+    // 닫기 시작에서만 기존 열기를 취소하고, 이전 hidden은 새 열기를 취소하지 않는다.
+    modalEl.value.addEventListener("hide.bs.modal", () => {
       resetSafeClose();
-      modalStore.closeRegist();
+      if (modalStore.registOpen) modalStore.closeRegist();
+    });
+    modalEl.value.addEventListener("shown.bs.modal", () => {
+      if (!modalStore.registOpen) bsModal?.hide();
+    });
+    modalEl.value.addEventListener("hidden.bs.modal", () => {
+      if (modalStore.registOpen) bsModal?.show();
     });
   }
 });
@@ -569,7 +576,7 @@ async function submit() {
     return;
   }
 
-  const confirmed = await swalConfirm(isModify.value ? t("common.confirm.mdf") : t("common.confirm.reg"));
+  const confirmed = await swalConfirm(isModify.value ? t("common.confirm.mdf") : t("common.confirm.reg"), { action: isModify.value ? "modify" : undefined });
   if (!confirmed) return;
 
   submitting.value = true;

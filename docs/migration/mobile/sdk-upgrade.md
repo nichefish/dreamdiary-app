@@ -33,7 +33,7 @@
 
 2. **Node 툴체인 하한 상승**
    - RN 0.85+(SDK 56)는 Node 20.19.4+ 요구. 저장소가 핀한 gradle Node는 20.11.1(하한 미달).
-   - 로컬 `expo install`/prebuild와 `docs/DEV_NOTES.md`·[`run-guide.md`](./run-guide.md) §4·CLAUDE.md §8의 Node 참조를 20.19.4+로 올려야 한다. EAS 클라우드 빌드는 자체 Node라 무관.
+   - 로컬 `expo install`/prebuild와 `docs/DEV_NOTES.md`·[`run-guide.md`](./run-guide.md) §4·[프로젝트 특약](../../PROJECT_RULES.md) §8의 Node 참조를 20.19.4+로 올려야 한다. EAS 클라우드 빌드는 자체 Node라 무관.
 
 ### 앱이 사용하지 않아 무관한 SDK 56 breaking
 
@@ -52,7 +52,7 @@
 3. `npx expo install expo@latest` — Expo 코어를 최신(SDK 57)으로 올린다.
 4. `npx expo install --fix` — 나머지 의존성을 SDK 기대치로 정합한다(react-native-safe-area-context·react-native-screens 경고 포함). `--fix` 는 단독 명령이 아니라 `expo install` 의 옵션이다.
 5. `.env`(및 커밋 대상 `.env.example`)에 `EXPO_PUBLIC_USE_RN_FETCH=1` 을 추가해 쿠키 기반 인증을 React Native 내장 fetch 로 유지한다.
-6. gradle Node 핀(`build.gradle` `node.version`)과 문서(run-guide §4·`DEV_NOTES`·AGENTS.md §8)의 Node 참조를 20.19.4+ 로 갱신한다. 이 gradle Node 는 frontend-vue 빌드와 공유하므로 교차 영향을 확인한다.
+6. gradle Node 핀(`build.gradle` `node.version`)과 문서(run-guide §4·`DEV_NOTES`·[프로젝트 특약](../../PROJECT_RULES.md) §8)의 Node 참조를 20.19.4+ 로 갱신한다. 이 gradle Node 는 frontend-vue 빌드와 공유하므로 교차 영향을 확인한다.
 7. `tsc --noEmit` 와 인코딩 게이트 통과를 확인한다.
 8. 실기기 스모크: 쿠키 로그인·일/주/월 조회→상세·검색·Android edge-to-edge.
 

@@ -2,6 +2,11 @@
 /.claude/
 /.codex
 
+# Local attachments / recovery backups
+/.codex-attachments/
+/.codex-remote-attachments/
+/.recovery-backup/
+
 # IDE / editor
 /.idea/
 /.vscode/

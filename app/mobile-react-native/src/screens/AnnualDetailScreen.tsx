@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { getJournalAnnual } from "../api/dreamDiaryApi";
+import { getJournalAnnual } from "../api/journalAnnualApi";
 import { isUnauthorizedError } from "../api/client";
+import { httpLogContext } from "../utils/httpLogContext";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { MENU_URL } from "../navigation/appMenu";
 import { colors } from "../theme/colors";
@@ -34,25 +35,29 @@ function ReviewCard({ review }: { review: JournalAnnualReview }) {
  */
 export function AnnualDetailScreen({ route }: Props) {
   const { yy, title: routeTitle } = route.params;
-  const [annual, setAnnual] = useState<JournalAnnual | null>(null);
+  const [snapshot, setSnapshot] = useState<{ yy: number; annual: JournalAnnual | null } | null>(null);
+  const current = snapshot?.yy === yy ? snapshot : null;
+  const annual = current?.annual ?? null;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failedYear, setFailedYear] = useState<number | null>(null);
+  const failed = failedYear === yy;
   const seqRef = useRef(0);
 
   const load = useCallback(async (silent = false) => {
     const seq = ++seqRef.current;
     if (!silent) setLoading(true);
-    setError(null);
+    setFailedYear(null);
     try {
       const res = await getJournalAnnual(yy);
       if (seq !== seqRef.current) return;
-      setAnnual(res);
-      if (res == null) setError("결산 데이터를 불러올 수 없습니다.");
+      setSnapshot({ yy, annual: res });
     } catch (e) {
       if (seq !== seqRef.current) return;
-      if (!isUnauthorizedError(e)) console.error("[AnnualDetailScreen] annual detail load failed", { yy }, e);
-      setError("결산 데이터를 불러올 수 없습니다.");
+      const unauthorized = isUnauthorizedError(e);
+      if (unauthorized || !silent) setSnapshot(null);
+      if (!unauthorized) console.error("[AnnualDetailScreen] annual detail load failed", httpLogContext(e, { yy }));
+      setFailedYear(yy);
     } finally {
       if (seq === seqRef.current) {
         setLoading(false);
@@ -63,6 +68,7 @@ export function AnnualDetailScreen({ route }: Props) {
 
   useEffect(() => {
     void load();
+    return () => { ++seqRef.current; };
   }, [load]);
 
   function onRefresh() {
@@ -82,17 +88,31 @@ export function AnnualDetailScreen({ route }: Props) {
         contentContainerStyle={styles.container}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
-        {loading && !refreshing ? (
+        {(loading && !refreshing) || (!current && !failed) ? (
           <ActivityIndicator style={styles.loader} color={colors.accent} />
-        ) : error != null || annual == null ? (
+        ) : annual == null ? (
           <View style={styles.stateBox}>
-            <Text style={styles.errorText}>{error ?? "결산 데이터를 불러올 수 없습니다."}</Text>
-            <Pressable accessibilityRole="button" onPress={() => { void load(); }} style={styles.retryButton}>
-              <Text style={styles.retryText}>다시 시도</Text>
-            </Pressable>
+            {failed ? (
+              <>
+                <Text style={styles.errorText}>결산 데이터를 불러올 수 없습니다.</Text>
+                <Pressable accessibilityRole="button" onPress={() => { void load(); }} style={styles.retryButton}>
+                  <Text style={styles.retryText}>다시 시도</Text>
+                </Pressable>
+              </>
+            ) : (
+              <Text style={styles.emptyText}>이 연도의 결산이 없습니다</Text>
+            )}
           </View>
         ) : (
           <>
+            {failed ? (
+              <View style={styles.stateBox}>
+                <Text style={styles.errorText}>새로 고치지 못했습니다. 이전에 불러온 결산을 표시합니다.</Text>
+                <Pressable accessibilityRole="button" onPress={onRefresh} style={styles.retryButton}>
+                  <Text style={styles.retryText}>다시 시도</Text>
+                </Pressable>
+              </View>
+            ) : null}
             <View style={styles.card}>
               <Text style={styles.sectionLabel}>요약</Text>
               <View style={styles.statRow}>

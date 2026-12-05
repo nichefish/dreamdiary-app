@@ -63,6 +63,8 @@ export interface JournalThreadRegistModel {
   id?: number;
   contentType?: string;
   prefixId?: number | null;
+  /** 저장된 말머리 표시 정보. 비활성 과거 선택도 편집 폼에서 표시한다. */
+  prefix?: ThreadPrefix | null;
   title?: string;
   content?: string;
 }

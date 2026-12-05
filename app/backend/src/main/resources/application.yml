@@ -198,6 +198,11 @@ app:
         initial-admin-password: ${SYSTEM_INIT_TEMP_PW}
 
     journal:
+        search:
+            batch-size: 20
+            fixed-delay-ms: 1000
+            initial-delay-ms: 15000
+            retry-delay: 30s
         embedding:
             cache-on-startup: true
             sync-on-startup: true
@@ -215,6 +220,9 @@ app:
         service-entry:
             enabled: false
             log-finish: false
+
+    personal-files:
+        root-dir: ${PERSONAL_FILES_ROOT:files/personal}
 
     file:
         allowed-extensions: jpg|jpeg|gif|png|bmp|webp|wav|mp3|mp4|txt|csv|tsv|json|xls|xlsx|doc|docx|ppt|pptx|hwp|pdf

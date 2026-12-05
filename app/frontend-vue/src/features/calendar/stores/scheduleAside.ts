@@ -6,7 +6,11 @@ const STORAGE_KEY_VISIBLE = "schedule_aside_visible";
 
 function readStoredVisible() {
   if (typeof window === "undefined") return true;
-  return window.localStorage.getItem(STORAGE_KEY_VISIBLE) !== "false";
+  try {
+    return window.localStorage.getItem(STORAGE_KEY_VISIBLE) !== "false";
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -19,7 +23,11 @@ export const useScheduleAsideStore = defineStore("scheduleAside", () => {
   function setVisible(nextVisible: boolean) {
     visible.value = nextVisible;
     if (typeof window !== "undefined") {
-      window.localStorage.setItem(STORAGE_KEY_VISIBLE, String(nextVisible));
+      try {
+        window.localStorage.setItem(STORAGE_KEY_VISIBLE, String(nextVisible));
+      } catch {
+        // 브라우저 저장이 차단되어도 현재 화면의 상태는 유지한다.
+      }
     }
   }
 

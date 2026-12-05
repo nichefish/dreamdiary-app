@@ -83,6 +83,7 @@ public interface ApiUrl {
     String PROSPECTIVE_KEEPS = Prefix.API + "/prospective/keeps";
     String PROSPECTIVE_KEEP = Prefix.API + "/prospective/keep/{id}";
     String PROSPECTIVE_KEEP_PROJECT = Prefix.API + "/prospective/keep/{id}/project";
+    String PROSPECTIVE_KEEP_PREFIX = Prefix.API + "/prospective/keep/{id}/prefix";
     String PROSPECTIVE_KEEP_TAG_CATEGORIES = Prefix.API + "/prospective/keep/tag/categories";
 
     /** Prospective Project */
@@ -132,6 +133,7 @@ public interface ApiUrl {
     String USERS = Prefix.API + "/users";
     String USER = Prefix.API + "/users/{id}";
     String USER_PASSWORD_RESET = Prefix.API + "/users/{id}/password-reset";
+    String USER_UNLOCK = Prefix.API + "/users/{id}/unlock";
     String USERS_XLSX_DOWNLOAD = Prefix.API + "/users/xlsx-download";
     String USERS_DUPLICATE_USERNAME_CHECK = Prefix.API + "/users/duplicate-check/username";
     String USERS_DUPLICATE_EMAIL_CHECK = Prefix.API + "/users/duplicate-check/email";
@@ -234,6 +236,10 @@ public interface ApiUrl {
 
     /** 로그인 사용자의 저널 설정 */
     String JOURNAL_MY_SETTINGS = JOURNAL_SETTINGS + "/me";
+
+    /** 로그인 사용자 개인 파일 보관함 */
+    String USER_MY_FILES = Prefix.API + "/my/files";
+    String USER_MY_FILES_DOWNLOAD = USER_MY_FILES + "/download";
 
     /** (공통) 파일 */
     String FILE_DOWNLOAD_CHK_AJAX = Prefix.API + "/file/file-download-chk";

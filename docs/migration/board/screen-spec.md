@@ -2,6 +2,8 @@
 
 > 전체 라우트 목록: `docs/migration/vue-screen-overview.md`
 
+웹 게시글·댓글 수정 저장과 삭제는 [공통 확인 대기 계약](../common/interaction-spec.md#crud-수정삭제-확인)을 따른다. 등록은 기존 확인 흐름을 유지한다.
+
 ## 라우트·화면 매핑
 
 | 화면 | Vue route | Vue view | 구현 |
@@ -57,9 +59,9 @@
 | 등록 모달 열기 | 뷰 툴바(`BoardPostViewToolbar`) 등록 버튼 클릭 | `store.openRegist()` | 등록 모달 오픈 |
 | 게시글 상세 이동 | 제목 링크 클릭 | `board`/`id`/`notionPageId`로 상세 이동 | 상세 페이지 이동 |
 | 상세 모달 열기 | `bi-stickies` 아이콘 클릭 | `useBoardPostStore.openDetail(id)` | 상세 모달 오픈 |
-| 댓글 모달 | 댓글 수 클릭 | `attachableStore.openCommentList(id, contentType)` | 댓글 목록 모달 |
-| 파일 모달 | 첨부파일 아이콘 클릭 | `attachableStore.openFileList(fileGroupId)` | 파일 목록 모달 |
-| 태그 상세 | 태그 클릭 | `attachableStore.openTagProfile(payload)` | 태그 상세 모달 |
+| 댓글 모달 | 댓글 수 클릭 | `commentStore.openCommentList(id, contentType)` | 댓글 목록 모달 |
+| 파일 모달 | 첨부파일 아이콘 클릭 | `fileListStore.openFileList(fileGroupId)` | 파일 목록 모달 |
+| 태그 상세 | 태그 클릭 | `tagProfileStore.openTagProfile(payload)` | 태그 상세 모달 |
 
 ### Data Displayed
 
@@ -90,3 +92,13 @@
 - `board == 'cmpyLife'` 조건 분기: 회사생활 게시판이면 안내 버튼 추가 렌더
 - 신규 게시글 blink 배지 (`bg-noti blink`)
 - 상세 모달은 `useBoardPostStore.openDetail(id)`로 연다.
+
+## 독립 상세 삭제
+
+- 삭제 성공은 결과 안내와 목록 재조회를 기존대로 수행한다. 목록으로 교체 이동하는 동작은 삭제를 시작한 독립 상세 방문에만 적용한다.
+
+## 상세 댓글
+
+- 게시물 독립 상세와 빠른 보기 모달의 공통 본문은 댓글 제목·건수·본문 목록과 빈 상태를 표시한다. 댓글 등록 버튼은 해당 게시물의 ID와 contentType으로 공통 등록 모달을 열고, 건수 버튼은 공통 댓글 목록 모달을 연다. 식별 정보가 없으면 열기를 차단하고 경고 로그를 남긴다.
+- 등록 성공 안내 확인 뒤 저장 대상 게시판의 현재 목록 페이지와, 같은 게시물이 열려 있으면 그 상세를 재조회한다. 검색 조건과 상세 표면(페이지·모달)을 유지한다. 다른 게시판으로 이동한 뒤 도착한 저장 성공은 현재 게시판을 갱신하지 않는다.
+- 댓글 등록·수정 모달은 공통 attachable 영역에서 저장을 처리하고 저장한 대상의 ID·contentType을 호스트에 전달한다. 게시판 레이아웃이 등록·목록 모달을 마운트한다.

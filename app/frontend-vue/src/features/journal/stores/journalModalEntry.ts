@@ -22,7 +22,7 @@ export interface JournalModalEntryDeps {
     hasFailed: (contentType: string) => boolean;
     fetchOptions: (contentType: string, force?: boolean) => Promise<boolean>;
   };
-  openReflectionRegist: (payload?: JournalReflectionRegistModel) => Promise<void>;
+  openReflectionRegist: (payload?: JournalReflectionRegistModel, isCurrent?: () => boolean) => Promise<void>;
 }
 
 /**
@@ -48,7 +48,26 @@ export function createJournalModalEntry(deps: JournalModalEntryDeps) {
   const entryCategoryMap = computed((): Record<string, string[]> | null => {
     return mapForEntryContentType(entryRegistModel.value?.contentType);
   });
-  let dreamEntryRegistOpening = false;
+  /** 최신 작성·수정·닫기 의도가 공유 폼을 소유한다. */
+  let entryRegistSequence = 0;
+  let dreamEntryRegistSequence: number | null = null;
+
+  /** 쓰기 확인과 완료 시 현재 엔트리 편집 의도인지 다시 판정한다. */
+  const currentEntryRegistIntent = () => entryRegistSequence;
+
+  /** 이전 인증 결과는 폐기하되 현재 인증 오류 처리는 그대로 전달한다. */
+  async function authenticateEntryRegist(isCurrent: () => boolean): Promise<boolean> {
+    try {
+      const authenticated = await assertAuthenticatedBeforeModal();
+      if (!isCurrent()) return false;
+      if (!authenticated) entryRegistLoading.value = false;
+      return authenticated;
+    } catch (e: unknown) {
+      if (!isCurrent()) return false;
+      entryRegistLoading.value = false;
+      throw e;
+    }
+  }
 
   /** 엔트리 유형별 활성 Prefix 선택지를 반환한다. */
   function entryPrefixOptionsFor(contentType?: string): JournalPrefixDto[] {
@@ -76,7 +95,9 @@ export function createJournalModalEntry(deps: JournalModalEntryDeps) {
    * @param payload - contentType, journalDayId, stdrdDt 등 초기값
    */
   async function openEntryRegist(payload: JournalEntryRegistModel) {
-    if (!await assertAuthenticatedBeforeModal()) return;
+    const sequence = ++entryRegistSequence;
+    const isCurrent = () => sequence === entryRegistSequence;
+    if (!await authenticateEntryRegist(isCurrent) || !isCurrent()) return;
     entryRegistOpen.value = true;
     entryRegistLoading.value = true;
     entryRegistModel.value = null;
@@ -93,11 +114,13 @@ export function createJournalModalEntry(deps: JournalModalEntryDeps) {
       const categoryUrl = resolveEntryCategoryMapUrl(payload.contentType);
       await Promise.all([
         showTagForType && categoryUrl ? ensureCategoryMap(categoryUrl) : Promise.resolve(),
-        hydrateEntryPrefixContext(model),
+        hydrateEntryPrefixContext(model, isCurrent),
       ]);
-      entryRegistModel.value = model;
+      if (isCurrent()) entryRegistModel.value = model;
+    } catch (e: unknown) {
+      if (isCurrent()) throw e;
     } finally {
-      entryRegistLoading.value = false;
+      if (isCurrent()) entryRegistLoading.value = false;
     }
   }
 
@@ -110,9 +133,11 @@ export function createJournalModalEntry(deps: JournalModalEntryDeps) {
     stdrdDt: string;
     dreamerName?: string;
   }) {
-    if (dreamEntryRegistOpening) return;
-    if (!await assertAuthenticatedBeforeModal()) return;
-    dreamEntryRegistOpening = true;
+    if (dreamEntryRegistSequence === entryRegistSequence) return;
+    const sequence = ++entryRegistSequence;
+    const isCurrent = () => sequence === entryRegistSequence;
+    if (!await authenticateEntryRegist(isCurrent) || !isCurrent()) return;
+    dreamEntryRegistSequence = sequence;
     entryRegistOpen.value = true;
     entryRegistLoading.value = true;
     entryRegistModel.value = null;
@@ -124,6 +149,7 @@ export function createJournalModalEntry(deps: JournalModalEntryDeps) {
         ensureCategoryMap(CATEGORY_MAP_URL_ENTRY_DREAM),
         prefetchEntryPrefixes("JOURNAL_DREAM"),
       ]);
+      if (!isCurrent()) return;
       const chapter = res.data?.rsltObj;
       entryRegistModel.value = {
         contentType: "JOURNAL_DREAM",
@@ -139,13 +165,14 @@ export function createJournalModalEntry(deps: JournalModalEntryDeps) {
         chapterList: [],
       };
     } catch (e: unknown) {
+      if (!isCurrent()) return;
       console.error("[journalModal] openDreamEntryRegist failed", { journalDayId: params.journalDayId }, e);
       entryRegistModel.value = null;
       entryRegistOpen.value = false;
       void swalRequestError(e, t("journal.entry.dream-regist.load.failure"));
     } finally {
-      entryRegistLoading.value = false;
-      dreamEntryRegistOpening = false;
+      if (isCurrent()) entryRegistLoading.value = false;
+      if (dreamEntryRegistSequence === sequence) dreamEntryRegistSequence = null;
     }
   }
 
@@ -154,11 +181,14 @@ export function createJournalModalEntry(deps: JournalModalEntryDeps) {
    * @param id - 엔트리 ID
    */
   async function openEntryModify(id: number) {
-    if (!await assertAuthenticatedBeforeModal()) return;
+    const sequence = ++entryRegistSequence;
+    const isCurrent = () => sequence === entryRegistSequence;
+    if (!await authenticateEntryRegist(isCurrent) || !isCurrent()) return;
     entryRegistLoading.value = true;
     entryRegistModel.value = null;
     try {
       const res = await axios.get(`/api/journal/entry/${id}`);
+      if (!isCurrent()) return;
       const entry = res.data?.rsltObj;
       if (!entry) {
         entryRegistOpen.value = false;
@@ -173,7 +203,7 @@ export function createJournalModalEntry(deps: JournalModalEntryDeps) {
           refContentType: entry.refContentType,
           journalDayId: entry.journalDayId,
           journalChapterId: entry.journalChapterId,
-        });
+        }, isCurrent);
         return;
       }
       entryRegistOpen.value = true;
@@ -186,16 +216,17 @@ export function createJournalModalEntry(deps: JournalModalEntryDeps) {
       const categoryUrl = resolveEntryCategoryMapUrl(merged.contentType);
       await Promise.all([
         showTagForType && categoryUrl ? ensureCategoryMap(categoryUrl) : Promise.resolve(),
-        hydrateEntryPrefixContext(merged),
+        hydrateEntryPrefixContext(merged, isCurrent),
       ]);
-      entryRegistModel.value = merged;
+      if (isCurrent()) entryRegistModel.value = merged;
     } catch (e: unknown) {
+      if (!isCurrent()) return;
       console.error("[journalModal] openEntryModify failed", { entryId: id }, e);
       entryRegistModel.value = null;
       entryRegistOpen.value = false;
       void swalRequestError(e, t("journal.entry.modify.load.failure"));
     } finally {
-      entryRegistLoading.value = false;
+      if (isCurrent()) entryRegistLoading.value = false;
     }
   }
 
@@ -262,10 +293,11 @@ export function createJournalModalEntry(deps: JournalModalEntryDeps) {
       .filter((chapter) => chapter.id !== undefined && chapter.id !== null && String(chapter.id) !== "");
   }
 
-  async function hydrateEntryChapterOptions(model: JournalEntryRegistModel | null): Promise<void> {
+  async function hydrateEntryChapterOptions(model: JournalEntryRegistModel | null, isCurrent: () => boolean): Promise<void> {
     if (!shouldLoadChapterOptions(model)) return;
     try {
       const res = await axios.get(`/api/journal/day/${model.journalDayId}`);
+      if (!isCurrent()) return;
       const day = res.data?.rsltObj ?? {};
       const rawChapterList = Array.isArray(day.chapterList) && day.chapterList.length > 0
         ? day.chapterList
@@ -283,7 +315,7 @@ export function createJournalModalEntry(deps: JournalModalEntryDeps) {
         model.journalChapterId = options[0].id;
       }
     } catch {
-      console.error("[journalModal] 엔트리 챕터 옵션 조회 실패", model.journalDayId);
+      if (isCurrent()) console.error("[journalModal] 엔트리 챕터 옵션 조회 실패", model.journalDayId);
     }
   }
 
@@ -306,15 +338,18 @@ export function createJournalModalEntry(deps: JournalModalEntryDeps) {
   }
 
   /** 챕터 선택지와 그 챕터 유형의 개인 Prefix 선택지를 순서대로 적재한다. */
-  async function hydrateEntryPrefixContext(model: JournalEntryRegistModel): Promise<void> {
-    await hydrateEntryChapterOptions(model);
+  async function hydrateEntryPrefixContext(model: JournalEntryRegistModel, isCurrent: () => boolean): Promise<void> {
+    await hydrateEntryChapterOptions(model, isCurrent);
+    if (!isCurrent()) return;
     const contentType = resolveEntryPrefixContentType(model);
     model.prefixContentType = contentType;
     await prefetchEntryPrefixes(contentType);
   }
 
-  /** 엔트리 등록/수정 모달을 닫는다. */
+  /** 엔트리 등록/수정 모달을 닫고 대기 중인 결과를 폐기한다. */
   function closeEntryRegist() {
+    ++entryRegistSequence;
+    entryRegistLoading.value = false;
     entryRegistOpen.value = false;
     entryRegistModel.value = null;
   }
@@ -327,38 +362,60 @@ export function createJournalModalEntry(deps: JournalModalEntryDeps) {
   const entryViewLoading = ref(false);
   /** 엔트리 읽기 전용 표시 모델 */
   const entryViewModel = ref<JournalEntryDto | null>(null);
+  /** 최신 원문 선택 또는 닫기가 인증과 조회 결과를 소유한다. */
+  let entryViewSequence = 0;
 
   /**
    * 엔트리 읽기 전용 모달을 연다. 수정 폼이 아니라 목록과 동일한 markdownContent 본문을 보여 준다.
    * @param id - 엔트리 ID
    */
   async function openEntryView(id: number) {
-    if (!await assertAuthenticatedBeforeModal()) return;
+    const sequence = ++entryViewSequence;
+    const isCurrent = () => sequence === entryViewSequence;
+    if (entryViewOpen.value) {
+      entryViewModel.value = null;
+      entryViewLoading.value = true;
+    }
+    try {
+      const authenticated = await assertAuthenticatedBeforeModal();
+      if (!isCurrent()) return;
+      if (!authenticated) {
+        closeEntryView();
+        return;
+      }
+    } catch (e: unknown) {
+      if (!isCurrent()) return;
+      closeEntryView();
+      throw e;
+    }
     closeEntryRegist();
     entryViewOpen.value = true;
     entryViewLoading.value = true;
     entryViewModel.value = null;
     try {
       const res = await axios.get(`/api/journal/entry/${id}`);
+      if (!isCurrent()) return;
       const entry = res.data?.rsltObj as JournalEntryDto | undefined;
       if (!entry) {
-        entryViewOpen.value = false;
+        closeEntryView();
         return;
       }
       entryViewModel.value = entry;
     } catch (e: unknown) {
+      if (!isCurrent()) return;
       console.error("[journalModal] openEntryView failed", { entryId: id }, e);
-      entryViewModel.value = null;
-      entryViewOpen.value = false;
+      closeEntryView();
       void swalRequestError(e, t("journal.entry.view.load.failure"));
     } finally {
-      entryViewLoading.value = false;
+      if (isCurrent()) entryViewLoading.value = false;
     }
   }
 
-  /** 엔트리 읽기 전용 모달을 닫는다. */
+  /** 엔트리 읽기 전용 모달을 닫고 대기 중인 조회를 폐기한다. */
   function closeEntryView() {
+    ++entryViewSequence;
     entryViewOpen.value = false;
+    entryViewLoading.value = false;
     entryViewModel.value = null;
   }
 
@@ -395,6 +452,7 @@ export function createJournalModalEntry(deps: JournalModalEntryDeps) {
     openDreamEntryRegist,
     openEntryModify,
     closeEntryRegist,
+    currentEntryRegistIntent,
     entryViewOpen,
     entryViewLoading,
     entryViewModel,

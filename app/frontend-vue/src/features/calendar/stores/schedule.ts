@@ -136,17 +136,20 @@ export function queryRangeForMonth(anchor: Date): ScheduleQueryRange {
 }
 
 function readFilter(): ScheduleFilter {
-  const raw = window.localStorage.getItem(FILTER_STORAGE_KEY);
-  if (!raw) return { ...DEFAULT_FILTER };
   try {
-    return { ...DEFAULT_FILTER, ...JSON.parse(raw) };
+    const raw = window.localStorage.getItem(FILTER_STORAGE_KEY);
+    return raw ? { ...DEFAULT_FILTER, ...JSON.parse(raw) } : { ...DEFAULT_FILTER };
   } catch {
     return { ...DEFAULT_FILTER };
   }
 }
 
 function writeFilter(filter: ScheduleFilter) {
-  window.localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(filter));
+  try {
+    window.localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(filter));
+  } catch {
+    // 현재 선택은 저장소 쓰기와 독립적으로 동작한다.
+  }
 }
 
 export const useScheduleStore = defineStore("schedule", () => {
@@ -160,7 +163,10 @@ export const useScheduleStore = defineStore("schedule", () => {
   const listTotalPages = ref(0);
   const filter = ref<ScheduleFilter>(readFilter());
   const loading = ref(false);
+  let successfulEventsQuery: string | undefined;
+  let pendingEvents: { key: string; result?: Promise<void> } | undefined;
   const listLoading = ref(false);
+  let listRequestId = 0;
   /** 달력 이벤트 조회 실패 메시지 */
   const eventsError = ref<string | null>(null);
   /** 목록 VIEW 조회 실패 메시지 */
@@ -191,31 +197,63 @@ export const useScheduleStore = defineStore("schedule", () => {
     };
   }
 
-  async function fetchEvents(range: ScheduleQueryRange, searchKeyword = "") {
+  type EventsParams = ReturnType<typeof buildQueryParams>;
+
+  /** 달력 재진입에서는 같은 조회의 진행 중 요청 또는 성공 결과(빈 결과 포함)를 재사용한다. */
+  function fetchEvents(range: ScheduleQueryRange, searchKeyword = "", reuseSuccess = false): Promise<void> {
+    const params = buildQueryParams(range, searchKeyword);
+    const key = JSON.stringify(params);
+    if (pendingEvents?.key === key && pendingEvents.result) return pendingEvents.result;
+    if (reuseSuccess && !pendingEvents && !eventsError.value && successfulEventsQuery === key) {
+      return Promise.resolve();
+    }
+    const request: NonNullable<typeof pendingEvents> = { key };
+    pendingEvents = request;
+    request.result = loadEvents(params, range, request);
+    return request.result;
+  }
+
+  async function loadEvents(
+    params: EventsParams,
+    range: ScheduleQueryRange,
+    request: NonNullable<typeof pendingEvents>,
+  ) {
     loading.value = true;
     eventsError.value = null;
     try {
       const res = await apiGet<ScheduleCalendarEvent>("/api/schedule/cal-list", {
-        params: buildQueryParams(range, searchKeyword),
+        params,
       });
+      if (pendingEvents !== request) return;
       if (!res.rslt) {
         console.error("[schedule] fetchEvents soft-fail", { range, message: res.message });
         eventsError.value = res.message ?? t("schedule.list.load.failure");
         return;
       }
+      successfulEventsQuery = request.key;
       events.value = res.rsltList ?? [];
     } catch (e: unknown) {
+      if (pendingEvents !== request) return;
       console.error("[schedule] fetchEvents failed", { range }, e);
       eventsError.value = e instanceof Error ? e.message : t("schedule.list.load.failure");
     } finally {
-      loading.value = false;
+      if (pendingEvents === request) {
+        pendingEvents = undefined;
+        loading.value = false;
+      }
     }
   }
 
   /**
    * 목록 VIEW 조회. 달력과 동일한 기간·필터를 사용한다.
    */
-  async function fetchList(range: ScheduleQueryRange, searchKeyword = "", page?: number) {
+  async function fetchList(
+    range: ScheduleQueryRange,
+    searchKeyword = "",
+    page?: number,
+    onCurrentFailure?: (message: string) => void,
+  ) {
+    const requestId = ++listRequestId;
     listLoading.value = true;
     listError.value = null;
     const targetPage = page ?? listCurrentPage.value;
@@ -230,16 +268,21 @@ export const useScheduleStore = defineStore("schedule", () => {
         },
         failureMessage: t("schedule.list.load.failure"),
       });
+      if (requestId !== listRequestId) return;
       listRows.value = pageResult.content;
       listTotalElements.value = pageResult.totalElements;
       listTotalPages.value = pageResult.totalPages;
       listCurrentPage.value = pageResult.number;
       listPageSize.value = pageResult.size;
     } catch (error) {
-      listError.value = error instanceof Error ? error.message : t("schedule.list.load.failure");
-      throw error;
+      if (requestId !== listRequestId) return;
+      const message = error instanceof Error ? error.message : t("schedule.list.load.failure");
+      listError.value = message;
+      if (!onCurrentFailure) throw error;
+      // 호출자 경고도 최신 요청의 실패를 처리하는 시점에만 표시한다.
+      onCurrentFailure(message);
     } finally {
-      listLoading.value = false;
+      if (requestId === listRequestId) listLoading.value = false;
     }
   }
 

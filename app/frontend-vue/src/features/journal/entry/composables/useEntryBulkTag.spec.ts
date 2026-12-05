@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 import axios from "axios";
+import { swalAlert } from "@/shared/utils/swal";
 import type { JournalEntryDto } from "@/features/journal/stores/journal";
 import { useEntryBulkTag, type SearchTagDto } from "./useEntryBulkTag";
 
@@ -43,7 +44,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     tagCatalog,
     tagCategoryMap,
     tagCategoryLabelMap: ref<Record<string, string>>({}),
-    ensureTagSelectorData: vi.fn().mockResolvedValue(undefined),
+    ensureTagSelectorData: vi.fn().mockResolvedValue(true),
     findKnownTagName: (s: string) => s.trim(),
     cacheTagName: vi.fn(),
     cacheTagCategory: vi.fn(),
@@ -103,6 +104,15 @@ describe("useEntryBulkTag :: 일괄 태그 입력", () => {
     expect(bulk.isBulkTagCategoryChoicePending.value).toBe(false);
   });
 
+  it("현재 유형의 카탈로그를 못 불러오면 일괄 새 태그도 선택하지 않는다", async () => {
+    const deps = makeDeps({ ensureTagSelectorData: vi.fn().mockResolvedValue(false) });
+    const bulk = useEntryBulkTag(deps as never);
+    bulk.bulkTagInput.value = FIXTURE_TAG_SINGLE;
+    await bulk.addBulkTagFromInput();
+    expect(bulk.bulkTagIds.value).toEqual([]);
+    expect(swalAlert).toHaveBeenCalledWith("journal.entry.search.tag.catalog.load.failure");
+  });
+
   it("removeBulkTag 는 일괄 태그를 제거한다", async () => {
     const bulk = useEntryBulkTag(makeDeps() as never);
     bulk.bulkTagInput.value = FIXTURE_TAG_SINGLE;
@@ -151,6 +161,34 @@ describe("useEntryBulkTag :: 적용/Undo", () => {
       operation: "ADD",
       contentType: "JOURNAL_DIARY",
       pairs: [{ entryId: 1, tagId: 12 }],
+    });
+  });
+
+  it.each([
+    ["DIARY", "DREAM", "JOURNAL_DIARY"],
+    ["DREAM", "DIARY", "JOURNAL_DREAM"],
+  ])("보낸 %s 작업의 응답 전에 %s으로 바꿔도 원래 유형으로 되돌린다", async (from, to, contentType) => {
+    const deps = makeDeps();
+    deps.type.value = from;
+    const pairs = [{ entryId: 1, tagId: 12 }];
+    type BulkResponse = { data: { rsltObj: { changedPairs: typeof pairs } } };
+    let resolve!: (value: BulkResponse) => void;
+    vi.mocked(axios.post).mockReturnValueOnce(new Promise<BulkResponse>(done => { resolve = done; }))
+      .mockResolvedValueOnce({ data: { rsltObj: { changedLinkCount: 1 } } });
+    const bulk = useEntryBulkTag(deps as never);
+    bulk.toggleEntrySelection(1);
+    bulk.bulkTagInput.value = FIXTURE_TAG_SINGLE;
+    await bulk.addBulkTagFromInput();
+    const applying = bulk.applyBulkTag("ADD");
+    await vi.waitFor(() => expect(axios.post).toHaveBeenCalledWith("/api/journal/entries/tags/bulk", {
+      operation: "ADD", contentType, entryIds: [1], tagIds: [12],
+    }));
+    deps.type.value = to;
+    resolve({ data: { rsltObj: { changedPairs: pairs } } });
+    await applying;
+    await bulk.undoLastBulk();
+    expect(axios.post).toHaveBeenLastCalledWith("/api/journal/entries/tags/bulk/undo", {
+      operation: "ADD", contentType, pairs,
     });
   });
 

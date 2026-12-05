@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import axios from "axios";
 import { useUserAdminStore } from "./userAdmin";
+import { assertAuthenticatedBeforeModal } from "@/shared/auth/sessionPing";
 
 vi.mock("axios", () => ({
   default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
@@ -100,6 +101,57 @@ describe("openDetail / openEdit", () => {
     expect(store.detailOpen).toBe(true);
     expect(store.detail?.id).toBe(7);
     expect(store.detailLoading).toBe(false);
+  });
+
+  it("늦은 수정 응답은 새 계정의 등록 초안을 덮지 않는다", async () => {
+    const store = useUserAdminStore();
+    let resolve!: (data: ReturnType<typeof ok>) => void;
+    mockedGet.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    const old = store.openEdit(5);
+    await vi.waitFor(() => expect(mockedGet).toHaveBeenCalledWith("/api/users/5"));
+    await store.openCreate();
+    store.form.username = "FIXTURE_NEW_ACCOUNT";
+    resolve(ok({ rsltObj: { id: 5, username: "FIXTURE_OLD_ACCOUNT" } }));
+    await old;
+    expect(store.formOpen).toBe(true);
+    expect(store.isEdit).toBe(false);
+    expect(store.form.username).toBe("FIXTURE_NEW_ACCOUNT");
+    expect(mockedPost).not.toHaveBeenCalled();
+  });
+
+  it("인증이 늦은 등록이나 닫은 폼의 조회가 다시 열리지 않는다", async () => {
+    const store = useUserAdminStore();
+    let authorize!: (value: boolean) => void;
+    vi.mocked(assertAuthenticatedBeforeModal).mockReturnValueOnce(new Promise<boolean>(done => { authorize = done; }));
+    const old = store.openCreate();
+    mockedGet.mockResolvedValueOnce(ok({ rsltObj: { id: 5, username: "FIXTURE_EDIT" } }));
+    await store.openEdit(5);
+    authorize(true);
+    await old;
+    expect(store.form.id).toBe(5);
+    let reply!: (data: ReturnType<typeof ok>) => void;
+    mockedGet.mockReturnValueOnce(new Promise(done => { reply = done; }));
+    const closing = store.openEdit(6);
+    await vi.waitFor(() => expect(mockedGet).toHaveBeenCalledWith("/api/users/6"));
+    store.closeForm();
+    reply(ok({ rsltObj: { id: 6, username: "FIXTURE_CLOSED" } }));
+    await closing;
+    expect(store.formOpen).toBe(false);
+    expect(store.isEdit).toBe(false);
+  });
+
+  it("이전 수정 오류는 무시하고 현재 오류는 호출자에게 전달한다", async () => {
+    const store = useUserAdminStore();
+    let reject!: (reason: Error) => void;
+    mockedGet.mockReturnValueOnce(new Promise((_done, fail) => { reject = fail; }));
+    const obsolete = store.openEdit(5);
+    void obsolete.catch(() => {});
+    await vi.waitFor(() => expect(mockedGet).toHaveBeenCalledWith("/api/users/5"));
+    await store.openCreate();
+    reject(new Error("FIXTURE_STALE_EDIT_ERROR"));
+    await expect(obsolete).resolves.toBeUndefined();
+    mockedGet.mockRejectedValueOnce(new Error("FIXTURE_CURRENT_EDIT_ERROR"));
+    await expect(store.openEdit(6)).rejects.toThrow("FIXTURE_CURRENT_EDIT_ERROR");
   });
 
   it("openEdit 는 조회 결과를 폼으로 정규화한다(이메일 분리·역할)", async () => {

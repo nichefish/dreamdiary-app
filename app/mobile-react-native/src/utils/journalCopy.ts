@@ -1,3 +1,4 @@
+import { HTML_NAMED_REFERENCES } from "./htmlNamedReferences";
 import type { JournalDay, JournalEntry } from "../types/journalDay";
 import { chapterEntries, dreamEntriesFromDay } from "../types/journalDay";
 
@@ -20,36 +21,6 @@ const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"];
 /** 리플렉션 포함 범위 — full: 전부, no-pending: 보류 제외, body: 본문만 (웹 CopyReflectionMode) */
 export type CopyReflectionMode = "full" | "no-pending" | "body";
 
-const NAMED_ENTITIES: Record<string, string> = {
-  nbsp: "\u00a0",
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: "\"",
-  apos: "'",
-  hellip: "…",
-  middot: "·",
-  ndash: "–",
-  mdash: "—",
-  lsquo: "‘",
-  rsquo: "’",
-  ldquo: "“",
-  rdquo: "”",
-  laquo: "«",
-  raquo: "»",
-  bull: "•",
-  copy: "©",
-  reg: "®",
-  trade: "™",
-  times: "×",
-  divide: "÷",
-  deg: "°",
-  rarr: "→",
-  larr: "←",
-  uarr: "↑",
-  darr: "↓"
-};
-
 /** 이름·10진·16진 HTML 엔티티를 한 번 디코딩한다. 모르는 이름은 그대로 둔다. */
 function decodeEntities(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (match, code: string) => {
@@ -58,7 +29,7 @@ function decodeEntities(text: string): string {
       const n = hex ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
       return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : match;
     }
-    return NAMED_ENTITIES[code.toLowerCase()] ?? match;
+    return Object.hasOwn(HTML_NAMED_REFERENCES, code) ? HTML_NAMED_REFERENCES[code] : match;
   });
 }
 

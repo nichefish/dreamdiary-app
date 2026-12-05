@@ -1,6 +1,6 @@
 import { ref } from "vue";
 import { defineStore } from "pinia";
-import { apiGet, apiPost, apiPut, apiPatch } from "@/shared/api/client";
+import { apiGet, apiPost, apiPut, apiPatch, assertOk } from "@/shared/api/client";
 import { usePersonalPrefixOptionsStore } from "@/features/attachable/stores/personalPrefixOptions";
 import { useLocaleStore } from "@/shared/i18n/stores/locale";
 
@@ -26,6 +26,8 @@ export const useUserPrefixesStore = defineStore("userPrefixes", () => {
   const loading = ref(false);
   const saving = ref(false);
   let fetchSequence = 0;
+  let viewSequence = 0;
+  let visibleContentType: string | null = null;
 
   /**
    * 현재 표시 목록을 비우고 진행 중인 이전 대상 조회를 무효화한다.
@@ -33,11 +35,17 @@ export const useUserPrefixesStore = defineStore("userPrefixes", () => {
    */
   function clearPrefixes() {
     fetchSequence += 1;
+    viewSequence += 1;
+    visibleContentType = null;
     prefixes.value = [];
     loading.value = false;
   }
 
   async function fetchPrefixes(contentType: string) {
+    if (visibleContentType !== contentType) {
+      visibleContentType = contentType;
+      viewSequence += 1;
+    }
     const requestSequence = ++fetchSequence;
     loading.value = true;
     try {
@@ -72,22 +80,25 @@ export const useUserPrefixesStore = defineStore("userPrefixes", () => {
   async function savePrefix(contentType: string, payload: UserPrefix) {
     saving.value = true;
     try {
-      if (payload.id) {
-        await apiPut(`/api/my/prefixes/${payload.id}`, payload, { params: { contentType } });
-      } else {
-        await apiPost("/api/my/prefixes", payload, { params: { contentType } });
-      }
+      const response = payload.id
+        ? await apiPut(`/api/my/prefixes/${payload.id}`, payload, { params: { contentType } })
+        : await apiPost("/api/my/prefixes", payload, { params: { contentType } });
+      assertOk(response, t("common.result.failure"));
       personalPrefixOptionsStore.invalidate(contentType);
-      await fetchPrefixes(contentType);
     } finally {
       saving.value = false;
     }
   }
 
-  async function setPrefixActive(contentType: string, prefixId: number, active: boolean) {
+  async function setPrefixActive(contentType: string, prefixId: number, active: boolean): Promise<boolean> {
+    const owner = viewSequence;
     await apiPatch(`/api/my/prefixes/${prefixId}/active`, null, { params: { contentType, active } });
     personalPrefixOptionsStore.invalidate(contentType);
-    await fetchPrefixes(contentType);
+    if (owner !== viewSequence || (visibleContentType != null && visibleContentType !== contentType)) return false;
+    const reload = fetchPrefixes(contentType);
+    const reloadOwner = viewSequence;
+    await reload;
+    return viewSequence === reloadOwner;
   }
 
   return { prefixes, loading, saving, clearPrefixes, fetchPrefixes, savePrefix, setPrefixActive };
